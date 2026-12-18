@@ -1,10 +1,15 @@
 """One test per row of the edge-case matrix in SPEC.md section 10."""
 
+import re
+import time
 from pathlib import Path
+from types import SimpleNamespace as N
 
+import pytest
 from support import (
     Checked,
     check,
+    run_cli,
 )
 
 NAN = float("nan")
@@ -145,3 +150,109 @@ def test_case_15_same_unknown_call(tmp_path: Path) -> None:
 def test_case_16_other_unknown_call(tmp_path: Path) -> None:
     result = check("is_valid(x)", "is_ok(x)", cwd=tmp_path, verdict="MAYBE")
     assert_assumes(result, "is_valid(x)", "is_ok(x)")
+
+
+def test_case_17_mirrored_opaque_part(tmp_path: Path) -> None:
+    result = check("a < b", "b > a", cwd=tmp_path, verdict="SAME")
+    assert_assumes(result, "a < b")
+
+
+def test_case_18_arithmetic_is_opaque(tmp_path: Path) -> None:
+    result = check("x + y > 10", "x > 10", cwd=tmp_path, verdict="MAYBE")
+    assert_assumes(result, "x + y > 10")
+
+
+def test_case_19_walrus(tmp_path: Path) -> None:
+    result = check("(n := 5) > 3", "True", cwd=tmp_path, verdict="UNSUPPORTED")
+    assert ":=" in result.data["reason"]
+    assert ":=" in result.text.out
+    assert re.search(r"line 1, column \d+", result.text.out)
+
+
+def test_case_20_over_budget(tmp_path: Path) -> None:
+    names = [f"a{i}" for i in range(25)]
+    old, new = " and ".join(names), " and ".join(reversed(names))
+    started = time.monotonic()
+    result = run_cli("check", old, new, cwd=tmp_path)
+    assert time.monotonic() - started < 5
+    assert result.code == 3
+    assert result.first_line == f"UNKNOWN: over budget ({2**25} cases)"
+
+
+def test_case_21_identical_text(tmp_path: Path) -> None:
+    condition = "x > 18 and not data['banned']"
+    check(condition, condition, cwd=tmp_path, verdict="SAME")
+
+
+def test_case_22_deep_nesting(tmp_path: Path) -> None:
+    result = check("not " * 5000 + "x", "x", cwd=tmp_path, verdict="UNSUPPORTED")
+    assert "too deeply nested" in result.data["reason"]
+
+
+@pytest.mark.parametrize(
+    "condition",
+    ["", "x <", "x\0 > 1"],
+    ids=["empty", "syntax_error", "null_byte"],
+)
+def test_case_23_bad_input(tmp_path: Path, condition: str) -> None:
+    for pair in ((condition, "x"), ("x", condition)):
+        result = run_cli("check", *pair, cwd=tmp_path, via_stdin=True)
+        assert result.code == 64
+        assert re.search(r"error: .+ at line \d+, column \d+", result.text)
+
+
+def test_case_24_int_steps(tmp_path: Path) -> None:
+    check(
+        "x < 5",
+        "x <= 4",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="fraction",
+        witness={"x": 4.5},
+    )
+
+
+def test_case_25_text_membership(tmp_path: Path) -> None:
+    check('x == "a"', 'x in ("a",)', cwd=tmp_path, verdict="SAME")
+
+
+def test_case_26_mirrored_comparison(tmp_path: Path) -> None:
+    check("1 < x", "x > 1", cwd=tmp_path, verdict="SAME")
+
+
+def test_case_27_int_and_float_literal(tmp_path: Path) -> None:
+    check("x == 1", "x == 1.0", cwd=tmp_path, verdict="SAME")
+
+
+def test_case_28_text_ordering_is_opaque(tmp_path: Path) -> None:
+    result = check('s < "b"', 's <= "a"', cwd=tmp_path, verdict="MAYBE")
+    assert len(result.data["assumptions"]) == 2
+
+
+def test_case_29_lengths_are_whole(tmp_path: Path) -> None:
+    check("len(x) > 3", "len(x) >= 4", cwd=tmp_path, verdict="SAME")
+
+
+def test_case_30_substring_is_opaque(tmp_path: Path) -> None:
+    result = check('x in "abc"', 'x == "a"', cwd=tmp_path, verdict="MAYBE")
+    assert_assumes(result, "x in 'abc'")
+
+
+def test_case_31_dict_key(tmp_path: Path) -> None:
+    check(
+        'data["event"] == "push"',
+        'data["event"] != "pull"',
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+    )
+
+
+def test_case_32_attribute_path(tmp_path: Path) -> None:
+    check(
+        "self.user.age > 18",
+        "self.user.age >= 18",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="boundary",
+        witness={"self": N(user=N(age=18))},
+    )
