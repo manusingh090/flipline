@@ -1,0 +1,261 @@
+"""Witness labels, which witnesses to show, notes, and replay (SPEC.md 5.5, 5.6, 6.3)."""
+
+import ast
+import math
+import shlex
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
+from typing import Final, Literal
+
+from flipline.evaluate import evaluate_model
+from flipline.parse import Condition, Pair, Reference
+from flipline.types import Err, Ok, Outcome, Value, Witness
+from flipline.values.ranking import has_missing
+
+Label = Literal[
+    "crash",
+    "missing key/attribute",
+    "NaN",
+    "fraction",
+    "membership",
+    "truthiness",
+    "boundary",
+]
+
+_FALSE_TEXTS: Final = frozenset({"None", "0", '""', "False"})
+
+# Names the replay program itself uses.
+REPLAY_NAMES: Final = frozenset(
+    {"types", "N", "r", "print", "bool", "type", "Exception", "float", "object"}
+)
+
+_PRELUDE: Final = (
+    "import types; N = types.SimpleNamespace\n"
+    "def r(f):\n"
+    "  try: return bool(f())\n"
+    '  except Exception as e: return f"ERROR({type(e).__name__})"'
+)
+
+
+def label(pair: Pair, values: Mapping[str, Value], old: Outcome, new: Outcome) -> Label:
+    """Return why the witness differs: the first rule of SPEC.md 5.5 that matches."""
+    if isinstance(old, Err) != isinstance(new, Err):
+        return "crash"
+    if any(has_missing(value) for value in values.values()):
+        return "missing key/attribute"
+    if any(_contains(value.py, _is_nan) for value in values.values()):
+        return "NaN"
+    if any(_contains(value.py, _is_fraction) for value in values.values()):
+        return "fraction"
+    if _membership_differs(pair, {name: value.py for name, value in values.items()}):
+        return "membership"
+    if values and all(
+        value.replay in _FALSE_TEXTS and _used_alone(pair, name)
+        for name, value in values.items()
+    ):
+        return "truthiness"
+    return "boundary"
+
+
+def _used_alone(pair: Pair, name: str) -> bool:
+    unknown = pair.unknowns.get(name)
+    uses = unknown.uses if unknown else pair.references.get(Reference(name), ())
+    return any(use.kind == "truth" and not use.with_len for use in uses)
+
+
+def _membership_differs(pair: Pair, values: Mapping[str, object]) -> bool:
+    # The comparisons that differ are those of a subject (a reference or call)
+    # whose comparisons give other answers in the two conditions.
+    old = _outcomes_by_subject(pair.old, values)
+    new = _outcomes_by_subject(pair.new, values)
+    for subject in old.keys() | new.keys():
+        one, other = old.get(subject, []), new.get(subject, [])
+        answers = [outcome for _, outcome in one], [outcome for _, outcome in other]
+        if answers[0] != answers[1] and any(is_in for is_in, _ in one + other):
+            return True
+    return False
+
+
+def _outcomes_by_subject(
+    condition: Condition, values: Mapping[str, object]
+) -> dict[str, list[tuple[bool, Outcome]]]:
+    found: dict[str, list[tuple[bool, Outcome]]] = {}
+    for node, outcome in _reached(condition, condition.tree, values):
+        subject, is_in = _subject(condition, node)
+        found.setdefault(subject, []).append((is_in, outcome))
+    return found
+
+
+def _reached(
+    condition: Condition, node: ast.expr, values: Mapping[str, object]
+) -> Iterator[tuple[ast.expr, Outcome]]:
+    """Yield each comparison and operand Python evaluates, with its outcome."""
+    match node:
+        case ast.BoolOp(op=op, values=operands):
+            for operand in operands:
+                yield from _reached(condition, operand, values)
+                outcome = _outcome(condition, operand, values)
+                if isinstance(outcome, Err) or outcome.value is isinstance(op, ast.Or):
+                    return
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            yield from _reached(condition, operand, values)
+        case _:
+            yield node, _outcome(condition, node, values)
+
+
+def _outcome(
+    condition: Condition, node: ast.expr, values: Mapping[str, object]
+) -> Outcome:
+    return evaluate_model(replace(condition, tree=node), values, values)
+
+
+def _subject(condition: Condition, node: ast.expr) -> tuple[str, bool]:
+    """Return the text of what a comparison tests, and whether it uses `in`."""
+    key = condition.unknown_nodes.get(node)
+    if not isinstance(node, ast.Compare):
+        return key or ast.unparse(node), False
+    is_in = any(isinstance(op, (ast.In, ast.NotIn)) for op in node.ops)
+    if key is not None:
+        return key, is_in
+    operands = [node.left, *node.comparators]
+    subject = next((o for o in operands if not _is_literal(o)), node.left)
+    return ast.unparse(subject), is_in
+
+
+def _is_literal(node: ast.expr) -> bool:
+    match node:
+        case ast.Constant() | ast.UnaryOp(op=ast.USub(), operand=ast.Constant()):
+            return True
+    return False
+
+
+def _contains(value: object, wanted: Callable[[object], bool]) -> bool:
+    if isinstance(value, SimpleNamespace):
+        return any(_contains(child, wanted) for child in vars(value).values())
+    if isinstance(value, dict):
+        return any(_contains(child, wanted) for child in value.values())
+    return wanted(value)
+
+
+def _is_nan(value: object) -> bool:
+    return isinstance(value, float) and math.isnan(value)
+
+
+def _is_fraction(value: object) -> bool:
+    return isinstance(value, float) and math.isfinite(value) and not value.is_integer()
+
+
+@dataclass
+class Findings:
+    """The disagreeing combinations found so far, simplest first (SPEC.md 5.5, 5.6)."""
+
+    pair: Pair
+    wanted: int
+    count: int = 0
+    first: list[Witness] = field(default_factory=list)
+    by_label: dict[str, tuple[int, Witness]] = field(default_factory=dict)
+    nan_in_all: set[str] | None = None
+    nan_in_any: set[str] = field(default_factory=set)
+    nan_everywhere: bool = True
+    fraction_everywhere: bool = True
+
+    def add(self, values: dict[str, Value], old: Outcome, new: Outcome) -> None:
+        """Record one disagreeing combination, found after all earlier ones."""
+        witness = Witness(values, old, new, label(self.pair, values, old, new))
+        if len(self.first) < self.wanted:
+            self.first.append(witness)
+        self.by_label.setdefault(witness.label, (self.count, witness))
+        self.count += 1
+        nan = {name for name, v in values.items() if _contains(v.py, _is_nan)}
+        self.nan_in_all = nan if self.nan_in_all is None else self.nan_in_all & nan
+        self.nan_in_any |= nan
+        self.nan_everywhere &= bool(nan)
+        if not any(_contains(v.py, _is_fraction) for v in values.values()):
+            self.fraction_everywhere = False
+
+    @property
+    def complete(self) -> bool:
+        """Tell whether later combinations can change neither witnesses nor notes.
+
+        Once as many labels as wanted witnesses are found, the shown witnesses are
+        fixed, because a label found later has a later, less simple witness.
+        """
+        notes_decided = not self.nan_everywhere and not self.fraction_everywhere
+        return len(self.by_label) >= self.wanted and notes_decided
+
+    def shown(self) -> tuple[Witness, ...]:
+        """Return the simplest witness of each label, then the next simplest ones."""
+        firsts = [witness for _, witness in sorted(self.by_label.values(), key=_index)]
+        shown = firsts[: self.wanted]
+        for witness in self.first:
+            if len(shown) == self.wanted:
+                break
+            if all(witness is not other for other in shown):
+                shown.append(witness)
+        return tuple(shown)
+
+    def notes(self) -> list[str]:
+        """Return the `only if` notes; valid once every combination was checked."""
+        notes = []
+        if self.count and self.nan_everywhere:
+            names = sorted(self.nan_in_all or self.nan_in_any)
+            if self.nan_in_all:
+                verb = "is" if len(names) == 1 else "are"
+                notes.append(f"only if {' and '.join(names)} {verb} NaN")
+            else:
+                notes.append(f"only if {' or '.join(names)} is NaN")
+        if self.count and self.fraction_everywhere:
+            notes.append("only for fractions")
+        return notes
+
+
+def _index(item: tuple[int, Witness]) -> int:
+    return item[0]
+
+
+def outcome_text(outcome: Outcome) -> str:
+    """Return the outcome as the replay prints it: `True`, `False` or `ERROR(...)`."""
+    if isinstance(outcome, Ok):
+        return str(outcome.value)
+    return f"ERROR({outcome.type_name})"
+
+
+def assignments(values: Mapping[str, Value]) -> str:
+    """Return the witness as `age=18, banned=False`."""
+    return ", ".join(f"{name}={value.replay}" for name, value in values.items())
+
+
+def replay_command(old: str, new: str, values: Mapping[str, Value]) -> str:
+    """Return the `python -c` command that shows the difference, quoted for POSIX."""
+    return "python -c " + shlex.quote(replay_program(old, new, values))
+
+
+def replay_program(old: str, new: str, values: Mapping[str, Value]) -> str:
+    """Return a program that prints the outcome of each condition on the witness."""
+    assigned, old_text = evaluation(old, values, REPLAY_NAMES)
+    _, new_text = evaluation(new, values, REPLAY_NAMES)
+    printed = [f"print(r(lambda: {text}))" for text in (old_text, new_text)]
+    return "\n".join([_PRELUDE, *assigned, *printed])
+
+
+def evaluation(
+    condition: str, values: Mapping[str, Value], taken: frozenset[str]
+) -> tuple[list[str], str]:
+    """Return lines that assign the witness, and an expression for the condition.
+
+    `taken` are names the surrounding program needs. If the witness has one of
+    them, its values become parameters of a lambda instead of assignments.
+    """
+    if taken.isdisjoint(values):
+        assigned = [f"{name} = {value.replay}" for name, value in values.items()]
+        return assigned, _bracketed(condition)
+    parameters = ", ".join(f"{name}={value.replay}" for name, value in values.items())
+    return [], f"(lambda {parameters}: {_bracketed(condition)})()"
+
+
+def _bracketed(condition: str) -> str:
+    if "\n" in condition or "\r" in condition or "#" in condition:
+        # A comment or a line break must not swallow the closing bracket.
+        return f"(\n{condition}\n)"
+    return f"({condition.strip()})"

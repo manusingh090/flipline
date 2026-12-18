@@ -60,3 +60,9 @@ def test_replay_builds_the_value(value: object) -> None:
 def test_replay_of_text_uses_double_quotes() -> None:
     assert replay("push") == '"push"'
     assert replay("a" * 21) == '"a" * 21'
+
+
+def test_ints_too_large_for_a_float_are_ranked_by_size() -> None:
+    huge = 10**400
+    found = [value.py for value in ranked([huge + 1, math.inf, huge, 0, math.nan])]
+    assert found == [0, huge, huge + 1, math.inf, math.nan]
