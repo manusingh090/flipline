@@ -93,6 +93,8 @@ def _kind(value: object) -> int:
 
 
 def _size(value: object) -> float:
+    if isinstance(value, float) and math.isnan(value):
+        return 0
     if isinstance(value, (int, float)):
-        return 0 if math.isnan(value) else abs(value)
+        return abs(value)  # an int too large for a float still compares exactly
     return len(value) if isinstance(value, (str, list)) else 0
