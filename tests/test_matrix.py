@@ -27,6 +27,7 @@ from support import (
     is_nan,
     run_cli,
     run_twice,
+    same_value,
 )
 
 NAN = float("nan")
@@ -66,15 +67,20 @@ def test_case_3_de_morgan(tmp_path: Path) -> None:
     check("not (a and b)", "not a or not b", cwd=tmp_path, verdict="SAME")
 
 
-def test_case_4_fraction_between_ints(tmp_path: Path) -> None:
-    check(
+def test_case_4_text_before_fraction(tmp_path: Path) -> None:
+    result = check(
         "0 < x < 1",
         "False",
+        "--witnesses",
+        "2",
         cwd=tmp_path,
         verdict="DIFFERENT",
-        label="fraction",
-        witness={"x": 0.5},
+        label="crash",
+        witness={"x": "a"},
     )
+    second = result.data["witnesses"][1]
+    assert second["label"] == "fraction"
+    assert same_value(second["witness"]["x"], 0.5)
 
 
 def test_case_5_negated_comparison(tmp_path: Path) -> None:
@@ -153,7 +159,7 @@ def test_case_14_django_batch_size(tmp_path: Path) -> None:
         cwd=tmp_path,
         verdict="DIFFERENT",
         label="boundary",
-        witness={"batch_size": 0},
+        witness={"batch_size": False},
     )
 
 
@@ -311,14 +317,14 @@ def test_case_36_two_attributes(tmp_path: Path) -> None:
     )
 
 
-def test_case_38_text_probe(tmp_path: Path) -> None:
+def test_case_38_truthy_int(tmp_path: Path) -> None:
     check(
         "x < 5",
         "x or x < 5",
         cwd=tmp_path,
         verdict="DIFFERENT",
-        label="crash",
-        witness={"x": "a"},
+        label="boundary",
+        witness={"x": 5},
     )
 
 
@@ -553,14 +559,14 @@ def test_case_77_split_chain(tmp_path: Path) -> None:
     check("0 < x < 1", "x > 0 and x < 1", cwd=tmp_path, verdict="SAME")
 
 
-def test_case_78_length_of_none(tmp_path: Path) -> None:
+def test_case_78_length_of_bool(tmp_path: Path) -> None:
     check(
         "len(x) > 0",
         "x",
         cwd=tmp_path,
         verdict="DIFFERENT",
         label="crash",
-        witness={"x": None},
+        witness={"x": False},
     )
 
 
@@ -640,7 +646,7 @@ def test_case_93_truthy_without_length(tmp_path: Path) -> None:
         cwd=tmp_path,
         verdict="DIFFERENT",
         label="crash",
-        witness={"x": 1},
+        witness={"x": True},
     )
 
 
