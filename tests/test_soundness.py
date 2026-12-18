@@ -16,6 +16,10 @@ candidate has it, although the value shows that real Python does. With S for
 
 Any two conditions made of these uses that disagree on the value end in one of
 those three ways, so passing all of them rules out a wrong `SAME` caused by it.
+
+The candidate lists are also looked at directly, without `check`, as section 12
+asks. This is the only place that calls `flipline.values`, and only as the thing
+under test: what each use does is always decided by `eval`.
 """
 
 import itertools
@@ -26,11 +30,23 @@ import oracle
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from test_fuzz import searching
+from test_fuzz import judge, searching
 from test_fuzz_grammar import conditions, vocabularies
 
 BUDGET = 20_000
 VALUES_PER_ROOT = 12
+
+
+def candidates(text: str) -> dict[str, list[object]]:
+    """Flipline's own candidate values for each root name of a condition."""
+    from flipline.parse import Reference, parse_pair
+    from flipline.values import values_for
+
+    references = parse_pair(text, "True").references
+    return {
+        root: [value.py for value in values_for(Reference(root), references)]
+        for root in sorted({reference.root for reference in references})
+    }
 
 
 def probes(uses: list[str], outcomes: list[oracle.Outcome]) -> Iterator[tuple]:
@@ -86,6 +102,58 @@ def assert_sound(text: str) -> int:
     return decided
 
 
+def acts_like(value: list[oracle.Outcome], candidate: list[oracle.Outcome]) -> bool:
+    """Whether the candidate gives every truth value that the value gives."""
+    return all(
+        wanted.error or wanted == got
+        for wanted, got in zip(value, candidate, strict=True)
+    )
+
+
+def assert_no_value_is_missed(text: str) -> None:
+    """Each value the oracle made up must act like the candidates do.
+
+    A condition stops at its first error, so a pair of conditions can notice at
+    most two errors of one value, and two of the same type look the same. So the
+    value needs a candidate with the same truth values and each single error, and
+    one with each two errors of different types.
+    """
+    found = candidates(text)
+    pair = oracle.Pair(text, "True")
+    rng = random.Random(text)
+    assert set(found) == set(pair.uses)
+    for root, uses in pair.uses.items():
+
+        def outcomes(value: object, root=root, uses=uses) -> tuple[oracle.Outcome, ...]:
+            return tuple(oracle.run(use, {root: value}) for use in uses.values())
+
+        covered = {outcomes(value) for value in found[root]}
+        made_up = oracle.distinct_values(pair.variables[root], rng)
+        for behaviour, value in {outcomes(value): value for value in made_up}.items():
+            alike = [other for other in covered if acts_like(behaviour, other)]
+            errors = [i for i, outcome in enumerate(behaviour) if outcome.error]
+            needed = [(i,) for i in errors] or [()]
+            needed += [
+                (i, j)
+                for i, j in itertools.combinations(errors, 2)
+                if behaviour[i] != behaviour[j]
+            ]
+            for places in needed:
+                assert any(
+                    all(behaviour[i] == other[i] for i in places) for other in alike
+                ), (
+                    f"no candidate acts like {root}={value!r}: "
+                    f"{dict(zip(uses, behaviour, strict=True))}"
+                )
+
+
+@searching(500)
+@given(st.data())
+def test_no_value_is_missed_by_the_candidates(data: st.DataObject) -> None:
+    text = data.draw(conditions(data.draw(vocabularies())), label="condition")
+    assert_no_value_is_missed(text)
+
+
 @searching(300)
 @given(st.data())
 def test_candidates_cover_every_behaviour(data: st.DataObject) -> None:
@@ -117,6 +185,37 @@ def test_candidates_cover_every_behaviour(data: st.DataObject) -> None:
 def test_candidates_cover_rare_uses(text: str) -> None:
     """Uses a short random run can miss, written down so that it never does."""
     assert_sound(text)
+    assert_no_value_is_missed(text)
+
+
+GUARDED = "x in (None, '') or x"
+EMPTY = "len(x) == 0 and x not in {''}"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "value"),
+    [
+        ("x in (None, 1)", "x in (1,)", None),
+        ("x in ()", "True", 1),
+        ("x in (True,) or not x", "True", 5),
+        ("x and x in {1}", "x and x == 1", [0]),
+        ("len(x) == 2 and x in {1}", "len(x) == 2 and x in (1,)", [0, 0]),
+        ("len(x)", "len(x) and False", "a"),
+        (f"{GUARDED} or x > 0.5", GUARDED, []),
+        (EMPTY, f"{EMPTY} and False", ()),
+        (
+            "x and (0.5 > x and False or x['n']) and False",
+            "x and (x['n'] and False or 0.5 > x) and False",
+            {"k": 0},
+        ),
+        ("len(x) == 3 and x == 'aaa'", "len(x) == 3", "bbb"),
+    ],
+)
+def test_pairs_that_the_values_once_missed(old: str, new: str, value: object) -> None:
+    """Each pair differs on the value, so `SAME` would be wrong."""
+    values = {"x": value}
+    assert oracle.real_outcome(old, values) != oracle.real_outcome(new, values)
+    assert judge(old, new).kind == "DIFFERENT"
 
 
 def test_the_search_reaches_decisions() -> None:
