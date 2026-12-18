@@ -77,7 +77,7 @@ class Variable:
 def run(code: CodeType, values: dict[str, object]) -> Outcome:
     try:
         return Outcome(bool(eval(code, {"__builtins__": {}, "len": len}, values)))
-    except (TypeError, AttributeError, LookupError) as error:
+    except (TypeError, AttributeError, LookupError, ArithmeticError) as error:
         return Outcome(None, type(error).__name__)
 
 
@@ -117,8 +117,8 @@ def path(node: ast.expr) -> Path | None:
     if isinstance(node, ast.Attribute):
         above = path(node.value)
         return above and (above[0], (*above[1], ("attr", node.attr)))
-    if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
-        key = node.slice.value
+    if isinstance(node, ast.Subscript):
+        key = literal(node.slice)[1]
         above = path(node.value)
         if above and isinstance(key, (str, int)) and not isinstance(key, bool):
             return above[0], (*above[1], ("key", key))

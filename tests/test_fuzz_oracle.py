@@ -52,6 +52,7 @@ CAN_DISAGREE = [
     ("self.user['x'] > 1", "self.user['x'] >= 2"),
     ("user.profile.age > 18", "user.profile is not None and user.profile.age > 18"),
     ("items[0] > 1", "items[0] >= 2"),
+    ("items[-1] > 1", "items[-1] >= 2"),
     ("len(x) > 0", "x"),
     ("not x or len(x) > 0", "True"),
     ("len(x) == 3 and x == 'aaa'", "len(x) == 3"),

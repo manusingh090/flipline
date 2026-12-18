@@ -25,7 +25,7 @@ FAMILIES = (
     ("user", "user.profile", "user.profile.age"),
     ("data", "data['event']", "data['n']", "data['a'].b"),
     ("self", "self.user", "self.user['x']", "len(self.user['y'])"),
-    ("items", "items[0]", "items[1]"),
+    ("items", "items[0]", "items[-1]"),
     ("is_valid(x)", "is_valid(y)", "obj.count()", "x"),
 )
 # Uses that section 3.2 rejects when one pair mixes them.
