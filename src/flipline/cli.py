@@ -53,6 +53,15 @@ def _common_options() -> _Parser:
     return common
 
 
+def _add_repo_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--repo",
+        default=".",
+        metavar="PATH",
+        help="the Git repository (default: the current folder)",
+    )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="flipline",
@@ -91,6 +100,47 @@ def _build_parser() -> argparse.ArgumentParser:
         help="write the shown inputs to PATH as a pytest file",
     )
     check.set_defaults(run=_not_implemented)
+
+    diff = commands.add_parser(
+        "diff",
+        parents=[common],
+        allow_abbrev=False,
+        help="what did a commit change in its conditions?",
+        description="Show how conditions changed in a commit or between two revisions.",
+    )
+    diff.add_argument(
+        "revisions",
+        metavar="COMMIT|REV1..REV2",
+        help="a commit, compared with its first parent, or two revisions",
+    )
+    _add_repo_option(diff)
+    diff.set_defaults(run=_not_implemented)
+
+    blame = commands.add_parser(
+        "blame",
+        parents=[common],
+        allow_abbrev=False,
+        help="at which commits did the answer for one case flip?",
+        description="Show the commits where a condition's answer for one case flipped.",
+    )
+    blame.add_argument(
+        "location",
+        metavar="FILE:LINE",
+        help="the line of an if, elif or while keyword",
+    )
+    blame.add_argument(
+        "--case",
+        required=True,
+        metavar="ASSIGNMENTS",
+        help="the case to follow, as comma-separated name=value",
+    )
+    _add_repo_option(blame)
+    blame.add_argument(
+        "--rev",
+        default="HEAD",
+        help="revision FILE:LINE refers to (default: %(default)s)",
+    )
+    blame.set_defaults(run=_not_implemented)
     return parser
 
 

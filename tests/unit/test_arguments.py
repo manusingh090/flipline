@@ -5,9 +5,17 @@ import pytest
 from flipline import cli
 
 
-def test_help_lists_check(capsys: pytest.CaptureFixture[str]) -> None:
+def test_help_lists_every_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["--help"]) == 0
-    assert "check" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    for command in ("check", "diff", "blame"):
+        assert f"\n    {command} " in out
+
+
+@pytest.mark.parametrize("command", ["check", "diff", "blame"])
+def test_command_help(command: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main([command, "--help"]) == 0
+    assert capsys.readouterr().out.startswith(f"usage: flipline {command} ")
 
 
 @pytest.mark.parametrize(
@@ -18,6 +26,10 @@ def test_help_lists_check(capsys: pytest.CaptureFixture[str]) -> None:
         ["check", "x", "y", "--budget", "1", "--witnesses", "20"],
         ["check", "x", "y", "--emit-test", "out.py"],
         ["check", "-5 < x", "x > -5"],
+        ["diff", "767e6b994"],
+        ["diff", "main..feature", "--repo", "celery", "--json", "--debug"],
+        ["blame", "a.py:1", "--case", "x=1"],
+        ["blame", "a.py:1", "--case", "x=1", "--repo", "r", "--rev", "v1", "--json"],
     ],
 )
 def test_accepted_arguments(
@@ -43,6 +55,10 @@ def test_accepted_arguments(
         ["check", "x", "y", "--witnesses", "21"],
         ["check", "x", "y", "--witnesses", "abc"],
         ["check", "x", "y", "--budg", "5"],
+        ["diff"],
+        ["diff", "a", "b"],
+        ["blame", "--case", "x=1"],
+        ["blame", "a.py:1"],
     ],
 )
 def test_bad_usage(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
