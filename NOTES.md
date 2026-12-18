@@ -20,7 +20,6 @@ Decisions not already in `SPEC.md`, one line each.
 - Step 3: anything that is neither modelled nor listed in `SPEC.md` section 3.2 is an opaque part, such as bytes, `...`, a slice, or a membership list of over 1,000 elements. Syntax newer than Python 3.13 (t-strings) is `UNSUPPORTED`.
 - Step 3: `f(x) == f(x)` is modelled like `x == x`, since the same call text always has the same answer.
 - Step 3: `len(...)` of anything but a name with attribute and key steps is an unknown call, including `len(len(x))`.
-- Step 3: the attribute/key and `len()`/key conflicts are checked on every step of a path, and only between references: `x["a"]` inside an unknown call or opaque part conflicts with nothing.
+- Step 3: the conflicts between attributes, keys and `len()` are checked on every step of a path, and only between references: `x["a"]` inside an unknown call or opaque part conflicts with nothing.
 - Step 3: an identity check models `None`, `True` or `False` only on the right, as `SPEC.md` says, so `None is x` is an opaque part.
 - Step 4: paths through `__class__` or `__dict__` are opaque parts. `SimpleNamespace` always answers these two itself, so `x.__class__.__name__ == "A"` would be false for every candidate and could give a wrong `SAME`.
-- Step 4: `len(x)` together with `x.a` is accepted, as `SPEC.md` section 3.2 says, but no candidate has both a length and the attribute. Such a pair can give a `SAME` that a custom object with both would break.

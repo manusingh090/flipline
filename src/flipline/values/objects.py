@@ -90,8 +90,7 @@ def _patterns(node: Node) -> Iterator[tuple[Step, ...]]:
 def _other_values(node: Node) -> list[Value]:
     """Return the candidates that are not an object or dict with its children."""
     own = values_for_uses(node.uses, has_steps=True) if node.uses else []
-    plain = [v.py for v in own if not isinstance(v.py, SimpleNamespace)]
-    values = ranked([None, *plain])
+    values = ranked([None, *(value.py for value in own)])
     if _has_keys(node) and any(use.kind == "truth" for use in node.uses):
         values.append(_filled_without_children(node))
     return values

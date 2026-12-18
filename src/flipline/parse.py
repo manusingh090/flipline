@@ -50,8 +50,9 @@ _MIRRORED: Final[dict[type[ast.cmpop], type[ast.cmpop]]] = {
 }
 
 _CONFLICTS: Final = {
-    "attribute": "reached both by attribute and by key",
-    "len": "used both with len() and with a key",
+    ("attribute", "key"): "reached both by attribute and by key",
+    ("len", "key"): "used both with len() and with a key",
+    ("len", "attribute"): "used both with len() and with an attribute",
 }
 
 # A stand-in object can't have its own value for these, so they can't be modelled.
@@ -154,15 +155,15 @@ def parse_pair(old: str, new: str) -> Pair:
 
 
 def _check_shapes(*conditions: Condition) -> None:
-    # One candidate value can't be both an object and a dict, nor a text and a dict.
+    # A candidate is a text (which has a length), an object or a dict, never two of them.
     seen: set[tuple[Reference, str]] = set()
     for condition in conditions:
         for reference, uses in condition.references.items():
             for use in uses:
                 for node, shape in _shapes(reference, use):
                     seen.add((node, shape))
-                    for other, conflict in _CONFLICTS.items():
-                        if {(node, "key"), (node, other)} <= seen:
+                    for (one, other), conflict in _CONFLICTS.items():
+                        if {(node, one), (node, other)} <= seen:
                             kind = f"{node} {conflict}"
                             raise _unsupported(kind, condition.source, use.node)
 
