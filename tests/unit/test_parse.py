@@ -1,0 +1,445 @@
+import time
+import warnings
+
+import pytest
+
+from flipline.errors import InputError, Unsupported, exit_code
+from flipline.parse import Attribute, Key, Reference, Use, parse, parse_pair
+
+
+@pytest.mark.parametrize(
+    ("source", "line", "column"),
+    [
+        ("", 1, 1),
+        (" \t\n", 1, 1),
+        ("x <", 1, 4),
+        ("  x <", 1, 6),
+        ("x\0", 1, 2),
+        ("(x\nand \0)", 2, 5),
+        ("(x and\n é <)", 2, 5),
+        ("é == 1 y", 1, 8),
+        ("(x < 1", 1, 1),
+        ("x = 5", 1, 3),
+        ("x < 1\ny < 2", 2, 1),
+        ("# only a comment", 1, 1),
+        ("x == '\ud800'", 1, 7),
+        ("9" * 5_000, 1, 1),
+    ],
+)
+def test_input_errors_give_a_position(source: str, line: int, column: int) -> None:
+    with pytest.raises(InputError) as caught:
+        parse(source)
+    assert (caught.value.line, caught.value.column) == (line, column)
+    assert exit_code(caught.value) == 64
+
+
+def test_spaces_around_a_condition_are_allowed() -> None:
+    tree = parse("  x < 5 ").tree
+    assert (tree.lineno, tree.col_offset, tree.end_col_offset) == (1, 2, 7)
+
+
+def test_python_warnings_stay_silent() -> None:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        parse(r"x == '\d'")
+    assert caught == []
+
+
+def test_length_limit() -> None:
+    assert parse("x".ljust(10_000))
+    with pytest.raises(Unsupported, match="^input too long: x"):
+        parse("x".ljust(10_001))
+
+
+def test_case_50_a_million_characters_is_rejected_instantly() -> None:
+    start = time.perf_counter()
+    with pytest.raises(Unsupported) as caught:
+        parse("x" * 1_000_000)
+    assert time.perf_counter() - start < 0.5
+    assert caught.value.kind == "input too long"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "not " * 200 + "x",
+        "x" + ".a" * 200,
+        "x" + " + 1" * 199 + " > 0",
+        " or ".join(["x"] * 1_000),
+        "(" * 150 + "x" + ")" * 150,
+    ],
+)
+def test_nesting_up_to_the_limit_is_allowed(source: str) -> None:
+    assert parse(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "not " * 201 + "x",
+        "not " * 2_000 + "x",
+        "-" * 9_000 + "x",
+        "(" * 201 + "x" + ")" * 201,
+        "(" * 9_000,
+        "x" + ".a" * 4_900,
+        "x" + "[0]" * 3_000,
+        "x" + " + x" * 2_400,
+        "f(" * 201 + "x" + ")" * 201,
+    ],
+)
+def test_case_22_deep_nesting_is_rejected_without_a_crash(source: str) -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse(source)
+    assert caught.value.kind == "too deeply nested"
+
+
+def test_case_22_exact_text_is_rejected_without_a_crash() -> None:
+    # 20,001 characters, so the length limit rejects it before its nesting is seen.
+    with pytest.raises(Unsupported):
+        parse("not " * 5_000 + "x")
+
+
+def test_deep_nesting_names_the_first_part_past_the_limit() -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse("é or (\n" + "not " * 201 + "x)")
+    error = caught.value
+    assert (error.text, error.line, error.column) == ("not x", 2, 801)
+
+
+@pytest.mark.parametrize(
+    ("source", "kind", "text", "line", "column"),
+    [
+        ("(n := 5) > 3", ":=", "n := 5", 1, 2),
+        ("x or (lambda: 1)", "lambda", "lambda: 1", 1, 7),
+        ("x and (await y)", "await", "await y", 1, 8),
+        ("(yield x)", "yield", "yield x", 1, 2),
+        ("(yield from x)", "yield from", "yield from x", 1, 2),
+        ("[i for i in x]", "list comprehension", "[i for i in x]", 1, 1),
+        ("x in {i for i in y}", "set comprehension", "{i for i in y}", 1, 6),
+        ("{i: 1 for i in x}", "dict comprehension", "{i: 1 for i in x}", 1, 1),
+        ("any(i for i in x)", "generator expression", "(i for i in x)", 1, 4),
+        ("f(*x)", "starred expression", "*x", 1, 3),
+        ("x == 'é' and (\n  é in [*y])", "starred expression", "*y", 2, 9),
+        ("f'{(n := 5)}'", ":=", "n := 5", 1, 5),
+    ],
+)
+def test_unsupported_syntax_is_named_and_located(
+    source: str, kind: str, text: str, line: int, column: int
+) -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse(source)
+    error = caught.value
+    assert (error.kind, error.text) == (kind, text)
+    assert (error.line, error.column) == (line, column)
+
+
+def test_case_19_names_the_walrus() -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse("(n := 5) > 3")
+    assert str(caught.value) == ":=: n := 5 at line 1, column 2"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "x + y * 2 > ~z",
+        "x if y else z",
+        "f'{x!r:>{width}}' == y",
+        "x[1:2] == [1, (2, 3), {4}, {'a': 5, **y}]",
+        "f(x, key=1, **options)",
+        "sys.version_info >= (3, 8)",
+        "x == b'a' or x is ... or x == 1j",
+    ],
+)
+def test_other_expressions_are_allowed(source: str) -> None:
+    assert parse(source)
+
+
+def described(use: Use) -> str:
+    # As text, because 1, 1.0 and True are equal but are different literals.
+    subject = "len " if use.with_len else ""
+    container = " in set" if use.in_set else ""
+    return f"{subject}{use.kind} {list(use.literals)}{container}"
+
+
+def uses(source: str) -> dict[str, list[str]]:
+    references = parse(source).references
+    return {
+        str(name): [described(u) for u in found] for name, found in references.items()
+    }
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("age", {"age": ["truth []"]}),
+        ("not age", {"age": ["truth []"]}),
+        (
+            "a and (b or not c)",
+            {"a": ["truth []"], "b": ["truth []"], "c": ["truth []"]},
+        ),
+        ("True or False", {}),
+        ("x > 18", {"x": ["order [18]"]}),
+        ("18 < x", {"x": ["order [18]"]}),
+        ("x < -5", {"x": ["order [-5]"]}),
+        ("x >= -1.5", {"x": ["order [-1.5]"]}),
+        ("0 < x < 1", {"x": ["order [0]", "order [1]"]}),
+        ("0 < x == 1.0", {"x": ["order [0]", "equality [1.0]"]}),
+        ("x == 'a'", {"x": ["equality ['a']"]}),
+        ("None != x", {"x": ["equality [None]"]}),
+        ("x == x", {"x": ["equality []"]}),
+        ("d['a'] != d[\"a\"]", {"d['a']": ["equality []"]}),
+        ("len(x) == len(x)", {"x": ["len equality []"]}),
+        ("x is None", {"x": ["identity [None]"]}),
+        ("x is not True", {"x": ["identity [True]"]}),
+        ("x in (1, -2, 'a', None)", {"x": ["membership [1, -2, 'a', None]"]}),
+        ("x not in [1]", {"x": ["membership [1]"]}),
+        ("x in {1, 2}", {"x": ["membership [1, 2] in set"]}),
+        ("x in ()", {"x": ["membership []"]}),
+        ("len(x) > 3", {"x": ["len order [3]"]}),
+        ("len(x) and x", {"x": ["len truth []", "truth []"]}),
+        ("len(x.a) in (1, 2)", {"x.a": ["len membership [1, 2]"]}),
+        (
+            "x == 1 or x == 1.0 or x == True",
+            {"x": ["equality [1]", "equality [1.0]", "equality [True]"]},
+        ),
+    ],
+)
+def test_uses_and_literals_of_each_reference(
+    source: str, expected: dict[str, list[str]]
+) -> None:
+    assert uses(source) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "reference"),
+    [
+        ("age", Reference("age")),
+        ("self.user.age", Reference("self", (Attribute("user"), Attribute("age")))),
+        ("data['event']", Reference("data", (Key("event"),))),
+        ("items[0]", Reference("items", (Key(0),))),
+        ("items[-1]", Reference("items", (Key(-1),))),
+        ("data['a'].b[2]", Reference("data", (Key("a"), Attribute("b"), Key(2)))),
+    ],
+)
+def test_reference_steps(source: str, reference: Reference) -> None:
+    assert list(parse(source).references) == [reference]
+    assert str(reference) == source
+
+
+def test_membership_is_modelled_up_to_1000_elements() -> None:
+    assert "x" in uses(f"x in ({'1,' * 1_000})")
+    assert uses(f"x in ({'1,' * 1_001})") == {}
+
+
+def unknowns(source: str) -> dict[str, list[str]]:
+    found = parse(source).unknowns
+    return {key: [described(use) for use in found[key].uses] for key in found}
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("is_valid(x)", {"is_valid(x)": ["truth []"]}),
+        ("not is_valid( x )", {"is_valid(x)": ["truth []"]}),
+        ("f(x) and f(y)", {"f(x)": ["truth []"], "f(y)": ["truth []"]}),
+        ("f(\"a\") or f('a')", {"f('a')": ["truth []", "truth []"]}),
+        ("obj.count() > 3", {"obj.count()": ["order [3]"]}),
+        ("3 < f() < 5 or f()", {"f()": ["order [3]", "order [5]", "truth []"]}),
+        ("f() in {1, 2}", {"f()": ["membership [1, 2] in set"]}),
+        ("f() is None", {"f()": ["identity [None]"]}),
+        ("f() == f()", {"f()": ["equality []"]}),
+        ("a.b().c()", {"a.b().c()": ["truth []"]}),
+        ("len(f(x)) > 3", {"len(f(x))": ["order [3]"]}),
+        ("len(x, y)", {"len(x, y)": ["truth []"]}),
+        ("len(len(x))", {"len(len(x))": ["truth []"]}),
+    ],
+)
+def test_unknown_calls_and_their_uses(
+    source: str, expected: dict[str, list[str]]
+) -> None:
+    assert unknowns(source) == expected
+
+
+def test_names_inside_an_unknown_call_are_not_references() -> None:
+    assert uses("is_valid(x) and y") == {"y": ["truth []"]}
+
+
+def test_every_unknown_node_leads_to_its_key() -> None:
+    condition = parse("f( x ) > 1 and f(x)")
+    nodes = [use.node for use in condition.unknowns["f(x)"].uses]
+    assert condition.unknown_nodes == dict.fromkeys(nodes, "f(x)")
+    assert [node.col_offset for node in nodes] == [0, 15]
+
+
+def test_both_sides_of_a_call_compared_with_itself_have_a_key() -> None:
+    condition = parse("f() == f() or len(x) == len(x)")
+    assert list(condition.unknown_nodes.values()) == ["f()", "f()"]
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ("0x" + "f" * 4_000, "0x" + "e" * 4_000),
+        ("f'{\"\u200b\"}'", "f'{\"\u200c\"}'"),
+    ],
+)
+def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> None:
+    assert len(parse(f"f({one}) or f({one})").unknowns) == 1
+    assert len(parse(f"f({one}) or f({other})").unknowns) == 2
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "a < b",
+        "'.' in name",
+        "x in 'abc'",
+        "0 < x in (1, 2)",
+        "x in [y]",
+        "x in {1: 2}",
+        "a < b < 3",
+        "x < 5 < 7",
+        "1 < 2",
+        "3 > 2",
+        "x < x",
+        "None",
+        "5",
+        "-x",
+        "x + y",
+        "x[i]",
+        "x[1:2]",
+        "x[True]",
+        "x[1.5]",
+        "f(x).name",
+        "x if y else z",
+        "f'{x}'",
+        "(1, 2)",
+        "[x]",
+    ],
+)
+def test_what_cannot_be_modelled_is_one_opaque_part(source: str) -> None:
+    condition = parse(source)
+    assert condition.references == {}
+    assert unknowns(source) == {source: ["truth []"]}
+    assert condition.unknown_nodes == {condition.tree: source}
+
+
+@pytest.mark.parametrize(
+    ("source", "key"),
+    [
+        ("b > a", "a < b"),
+        ("b>=a", "a <= b"),
+        ("b < a", "a > b"),
+        ("b <= a", "a >= b"),
+        ("b == a", "a == b"),
+        ("b != a", "a != b"),
+        ("b is a", "a is b"),
+        ("b is not a", "a is not b"),
+        ("b in a", "b in a"),
+        ("b not in a", "b not in a"),
+        ("c > b > a", "c > b > a"),
+        ("x + y > 10", "10 < x + y"),
+        ("x < None", "None > x"),
+        ("x < True", "True > x"),
+        ("x is 5", "5 is x"),
+        ('s < "b"', "'b' > s"),
+        ("sys.version_info >= (3, 8)", "(3, 8) <= sys.version_info"),
+        ("y > (a if c else d)", "(a if c else d) < y"),
+    ],
+)
+def test_opaque_comparisons_are_normalised(source: str, key: str) -> None:
+    (found,) = parse(source).unknowns
+    assert found == key
+
+
+def test_opaque_parts_keep_the_text_as_written() -> None:
+    (part,) = parse("x+y > 10").unknowns.values()
+    assert part.text == "x + y > 10"
+
+
+def test_same_opaque_part_written_twice_is_found_once() -> None:
+    assert unknowns("a < b and x or b > a") == {"a < b": ["truth []", "truth []"]}
+    assert uses("a < b and x or b > a") == {"x": ["truth []"]}
+
+
+def test_not_is_outside_the_opaque_part() -> None:
+    assert list(parse("not b > a").unknowns) == ["a < b"]
+
+
+ATTRIBUTE_AND_KEY = "x reached both by attribute and by key"
+LEN_AND_KEY = "items used both with len() and with a key"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "kind", "text", "column"),
+    [
+        ("x.a > 1", 'x["a"] > 1', ATTRIBUTE_AND_KEY, 'x["a"]', 1),
+        ('x["a"] > 1', "y and x.b", ATTRIBUTE_AND_KEY, "x.b", 7),
+        ('x.a and x["b"].c', "x", ATTRIBUTE_AND_KEY, 'x["b"].c', 9),
+        ("x", "x.a.b in (1, 2) or x[0]", ATTRIBUTE_AND_KEY, "x[0]", 20),
+        ("x.y.a", "x.y[0]", "x.y reached both by attribute and by key", "x.y[0]", 1),
+        (
+            "len(items) > 0 and items[0] > 1",
+            "items[0] > 1",
+            LEN_AND_KEY,
+            "items[0]",
+            20,
+        ),
+        ("items[0]", "len(items) > 1", LEN_AND_KEY, "len(items)", 1),
+        (
+            "a[0][1]",
+            "len(a[0])",
+            "a[0] used both with len() and with a key",
+            "len(a[0])",
+            1,
+        ),
+    ],
+)
+def test_cases_98_and_101_conflicting_shapes(
+    old: str, new: str, kind: str, text: str, column: int
+) -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse_pair(old, new)
+    error = caught.value
+    assert (error.kind, error.text) == (kind, text)
+    assert (error.line, error.column) == (1, column)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('self.user["x"] > 1', "self.name"),
+        ('data["a"].b', 'data["b"]["c"]'),
+        ("len(items[0]) > 1", "items[1]"),
+        ("x.a > 1", 'f(x["a"])'),
+        ("x.a > 1", 'x["a"] > y'),
+        ("len(x) > 1", "x"),
+    ],
+)
+def test_shapes_that_do_not_conflict(old: str, new: str) -> None:
+    assert parse_pair(old, new)
+
+
+def test_a_pair_combines_the_uses_of_both_conditions() -> None:
+    pair = parse_pair("x > 1 and a < b", "b > a or x == 2 or f(x)")
+    found = {str(name): pair.references[name] for name in pair.references}
+    assert {name: [described(use) for use in found[name]] for name in found} == {
+        "x": ["order [1]", "equality [2]"]
+    }
+    assert {key: len(pair.unknowns[key].uses) for key in pair.unknowns} == {
+        "a < b": 2,
+        "f(x)": 1,
+    }
+
+
+@pytest.mark.parametrize("source", ["", "x <", "x\0"])
+def test_case_23_input_errors_on_either_side(source: str) -> None:
+    for pair in ((source, "x"), ("x", source)):
+        with pytest.raises(InputError, match="at line 1, column"):
+            parse_pair(*pair)
+
+
+def test_broken_multi_line_f_string_is_an_input_error() -> None:
+    with pytest.raises(InputError, match=r"at line \d+, column \d+$"):
+        parse(" f'''{(\n (% b\"q\"\n)\n)!r:>{(x)}}é\n{(1)}'''")

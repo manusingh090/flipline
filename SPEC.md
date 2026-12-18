@@ -57,6 +57,7 @@ Only these are `UNSUPPORTED`, naming the node kind, source text, line and column
 - `:=`, `lambda`, `await`, `yield`, comprehensions and generator expressions, starred expressions
 - one root reached both by attribute and by key (`x.a` and `x["a"]` in the same pair)
 - one reference used both with `len()` and with subscripts in the same pair
+- one reference used both with `len()` and with attribute steps in the same pair (`len(x) > 0 and x.a > 1`): no candidate value has both a length and an attribute, so `SAME` could be wrong
 - nesting deeper than 200 levels (checked before any recursion)
 - a condition longer than 10,000 characters
 
@@ -154,6 +155,7 @@ The number of combinations is computed **before** enumerating: the product, over
 | input error | Bad command, syntax error, empty input, null byte, bad `--case`, `blame` line with no condition or more than one. | 64 |
 | Git / file error | Not a Git repo, unknown commit, file missing. | 66 |
 | internal error | A bug in Flipline. Prints `internal error, please report`; traceback only with `--debug`. | 70 |
+| interrupted | Ctrl-C. Prints nothing. | 130 |
 
 All error-to-exit mapping lives in `errors.py`. No command ever prints a raw traceback without `--debug`.
 
@@ -469,6 +471,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 107 | blame on `if count < limit:` with `--case 'count=5, limit=10'`; and on `if total + tax > 100:` with `--case 'total=90, tax=20'` | — | evaluated for real (True, True); not unsupported |
 | 108 | a pair needing the full 200,000 combinations with no mismatch; and row 1 | — | first under 20 s; row 1 under 1 s, stopping early |
 | 109 | `x > 18` | `x >= 18` with `--witnesses 1` | stops early after the first ordinary mismatch: `cases_checked` is less than the total combination count |
+| 110 | `len(x) > 0 and x.a > 1` | `len(x) > 0 and x.a > 2` | UNSUPPORTED, `x` used with both `len()` and an attribute |
 
 Any bug found later (by fuzzing or review) becomes a new numbered row and test.
 
