@@ -38,6 +38,18 @@ _NODE_KINDS: Final[dict[type[ast.AST], str]] = {
 _ORDER: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 _EQUALITY: Final = (ast.Eq, ast.NotEq)
 
+# `in` is missing on purpose: no operator means the same with its operands swapped.
+_MIRRORED: Final[dict[type[ast.cmpop], type[ast.cmpop]]] = {
+    ast.Lt: ast.Gt,
+    ast.LtE: ast.GtE,
+    ast.Gt: ast.Lt,
+    ast.GtE: ast.LtE,
+    ast.Eq: ast.Eq,
+    ast.NotEq: ast.NotEq,
+    ast.Is: ast.Is,
+    ast.IsNot: ast.IsNot,
+}
+
 LiteralValue = int | float | str | bool | None
 UseKind = Literal["truth", "order", "equality", "identity", "membership"]
 
@@ -88,7 +100,7 @@ class Use:
 
 @dataclass(frozen=True)
 class Unknown:
-    """A call whose answer Flipline can't work out."""
+    """An unknown call or opaque part (SPEC.md 3.1), with its text as first written."""
 
     text: str
     uses: tuple[Use, ...]
@@ -226,10 +238,15 @@ class _Collector:
             case ast.Constant(value=bool()):
                 pass
             case ast.Compare():
-                for use in _comparison_uses(self.source, node) or []:
+                uses = _comparison_uses(self.source, node)
+                if uses is None:
+                    self.add_opaque_part(node)
+                for use in uses or []:
                     self.add(use)
             case _ if _is_subject(node):
                 self.add(_use("truth", node))
+            case _:
+                self.add_opaque_part(node)
 
     def add(self, use: Use) -> None:
         reference = _reference(use.node) or _len_argument(use.node)
@@ -237,6 +254,9 @@ class _Collector:
             self.references[reference] = (*self.references.get(reference, ()), use)
         else:
             self.add_unknown(_text(self.source, use.node), use)
+
+    def add_opaque_part(self, node: ast.expr) -> None:
+        self.add_unknown(_opaque_key(self.source, node), _use("truth", node))
 
     def add_unknown(self, key: str, use: Use) -> None:
         known = self.unknowns.get(key) or Unknown(_text(self.source, use.node), ())
@@ -290,6 +310,19 @@ def _step_use(
     if elements is None:
         return None
     return _use("membership", left, elements, in_set=isinstance(right, ast.Set))
+
+
+def _opaque_key(source: str, node: ast.expr) -> str:
+    """Return the normalised text, with `b > a` written as `a < b`."""
+    match node:
+        case ast.Compare(left=left, ops=[op], comparators=[right]) if (
+            type(op) in _MIRRORED
+            and not (_literal(left) and _literal(right))
+            and _text(source, right) < _text(source, left)
+        ):
+            mirrored = ast.Compare(right, [_MIRRORED[type(op)]()], [left])
+            return _text(source, ast.copy_location(mirrored, node))
+    return _text(source, node)
 
 
 def _text(source: str, node: ast.expr) -> str:

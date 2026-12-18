@@ -276,3 +276,81 @@ def test_every_unknown_node_leads_to_its_key() -> None:
 def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> None:
     assert len(parse(f"f({one}) or f({one})").unknowns) == 1
     assert len(parse(f"f({one}) or f({other})").unknowns) == 2
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "a < b",
+        "'.' in name",
+        "x in 'abc'",
+        "0 < x in (1, 2)",
+        "x in [y]",
+        "x in {1: 2}",
+        "a < b < 3",
+        "x < 5 < 7",
+        "1 < 2",
+        "3 > 2",
+        "x < x",
+        "None",
+        "5",
+        "-x",
+        "x + y",
+        "x[i]",
+        "x[1:2]",
+        "x[True]",
+        "x[1.5]",
+        "f(x).name",
+        "x if y else z",
+        "f'{x}'",
+        "(1, 2)",
+        "[x]",
+    ],
+)
+def test_what_cannot_be_modelled_is_one_opaque_part(source: str) -> None:
+    condition = parse(source)
+    assert condition.references == {}
+    assert unknowns(source) == {source: ["truth []"]}
+    assert condition.unknown_nodes == {condition.tree: source}
+
+
+@pytest.mark.parametrize(
+    ("source", "key"),
+    [
+        ("b > a", "a < b"),
+        ("b>=a", "a <= b"),
+        ("b < a", "a > b"),
+        ("b <= a", "a >= b"),
+        ("b == a", "a == b"),
+        ("b != a", "a != b"),
+        ("b is a", "a is b"),
+        ("b is not a", "a is not b"),
+        ("b in a", "b in a"),
+        ("b not in a", "b not in a"),
+        ("c > b > a", "c > b > a"),
+        ("x + y > 10", "10 < x + y"),
+        ("x < None", "None > x"),
+        ("x < True", "True > x"),
+        ("x is 5", "5 is x"),
+        ('s < "b"', "'b' > s"),
+        ("sys.version_info >= (3, 8)", "(3, 8) <= sys.version_info"),
+        ("y > (a if c else d)", "(a if c else d) < y"),
+    ],
+)
+def test_opaque_comparisons_are_normalised(source: str, key: str) -> None:
+    (found,) = parse(source).unknowns
+    assert found == key
+
+
+def test_opaque_parts_keep_the_text_as_written() -> None:
+    (part,) = parse("x+y > 10").unknowns.values()
+    assert part.text == "x + y > 10"
+
+
+def test_same_opaque_part_written_twice_is_found_once() -> None:
+    assert unknowns("a < b and x or b > a") == {"a < b": ["truth []", "truth []"]}
+    assert uses("a < b and x or b > a") == {"x": ["truth []"]}
+
+
+def test_not_is_outside_the_opaque_part() -> None:
+    assert list(parse("not b > a").unknowns) == ["a < b"]
