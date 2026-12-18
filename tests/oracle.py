@@ -158,6 +158,7 @@ class Pair:
     def __init__(self, old: str, new: str) -> None:
         self.variables: dict[str, Variable] = {}
         self.unknowns: dict[str, str] = {}
+        self.uses: dict[str, dict[str, CodeType]] = {}  # per root name
         self.old = self._read(old)
         self.new = self._read(new)
 
@@ -222,7 +223,11 @@ class Pair:
             self._unknown(term, yes_no_only=False)
             variable = self.variables[self.unknowns[unknown_key(term)]]
         else:
-            variable = self._find(inside or path(term))
+            reference = inside or path(term)
+            variable = self._find(reference)
+            use = build(term)
+            uses = self.uses.setdefault(reference[0], {})
+            uses.setdefault(ast.unparse(use), _compile(use))
         if inside:
             local = ast.Call(ast.Name("len", ast.Load()), [local], [])
         _add_test(variable, build(local))
