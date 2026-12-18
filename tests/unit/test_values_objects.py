@@ -76,6 +76,16 @@ def test_a_dict_used_alone_can_be_true_without_the_keys() -> None:
     assert '{"other_": 0}' in texts("x", "x and x['other']")
 
 
+@pytest.mark.parametrize("size", range(1, 7))
+def test_a_true_dict_without_the_keys_exists_at_every_size(size: int) -> None:
+    keys = [f"d['{name}']" for name in "abcdef"[:size]]
+    for root, start in (("d", ""), ("x", "x.")):
+        sources = [start + source for source in ["d", *keys]]
+        found = texts(root, *sources)
+        for needed in ('{"other": 0}', "{}"):
+            assert (needed if root == "d" else f"N(d={needed})") in found
+
+
 def test_only_paths_below_the_reference_count() -> None:
     uses = parse_pair("x.a.b > 1 and x.c", "y.a.b").references
     (a,) = [name for name in uses if str(name) == "x.a.b"]
@@ -89,6 +99,16 @@ def test_only_paths_below_the_reference_count() -> None:
 def test_huge_trees_are_counted_without_building_them() -> None:
     source = " and ".join(f"x.a{i} > {i}" for i in range(30))
     assert count_values(Reference("x"), parse(source).references) > 10**20
+
+
+def test_fewer_missing_children_come_first() -> None:
+    found = texts("x", "x.a == 1", "x.b == 1", "x.c.d")
+    missing = [
+        (0 if "a=" in t else 1) + (0 if "b=" in t else 1) + (0 if "c=" in t else 1)
+        for t in found
+        if t.startswith("N(") and "c=N()" not in t
+    ]
+    assert missing == sorted(missing)
 
 
 def test_missing_parts_rank_after_present_ones() -> None:

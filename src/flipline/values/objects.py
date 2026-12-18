@@ -11,7 +11,7 @@ from flipline.parse import Attribute, Key, Reference, Use
 from flipline.types import Value
 from flipline.values.ranking import (
     KIND_STEP,
-    MISSING,
+    MISSING_STEP,
     OBJECT,
     in_order,
     ranked,
@@ -105,7 +105,7 @@ def _filled_without_children(node: Node) -> Value:
 
 
 def _built(children: Mapping[Step, Value], missing: int, has_keys: bool) -> Value:
-    rank = (OBJECT + missing * MISSING) * KIND_STEP
+    rank = OBJECT * KIND_STEP + missing * MISSING_STEP
     rank += sum(child.rank for child in children.values())
     if has_keys:
         keys = {s.value: v for s, v in children.items() if isinstance(s, Key)}

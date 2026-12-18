@@ -7,10 +7,13 @@ from typing import Final
 
 from flipline.types import Value
 
-BOOL, INT, TEXT, NONE, OBJECT, FRACTION, INFINITE, NAN, MISSING = range(9)
+BOOL, INT, TEXT, NONE, OBJECT, FRACTION, INFINITE, NAN = range(8)
 
 # Far above any number of candidates, so the kind of value always counts first.
 KIND_STEP: Final = 1_000_000
+
+# Far above any sum of kinds, so objects with fewer missing children come first.
+MISSING_STEP: Final = 100_000 * KIND_STEP
 
 _SHOWN_LENGTH: Final = 20
 
