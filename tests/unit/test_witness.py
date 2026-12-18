@@ -1,0 +1,171 @@
+import math
+import subprocess
+import sys
+
+import pytest
+
+from flipline.parse import Reference, parse_pair
+from flipline.types import Err, Ok, Outcome, Value
+from flipline.values import values_for
+from flipline.values.ranking import ranked
+from flipline.witness import (
+    Findings,
+    assignments,
+    label,
+    outcome_text,
+    replay_command,
+    replay_program,
+)
+
+
+def value(py: object) -> Value:
+    (found,) = ranked([py])
+    return found
+
+
+def candidate(root: str, old: str, new: str, replay: str) -> Value:
+    pair = parse_pair(old, new)
+    found = values_for(Reference(root), pair.references)
+    return next(v for v in found if v.replay == replay)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "values", "outcomes", "expected"),
+    [
+        ("x < 1", "False", {"x": "a"}, (Err("TypeError"), Ok(False)), "crash"),
+        ("x < 1", "x > 1", {"x": "a"}, (Err("TypeError"), Err("TypeError")), None),
+        ("x == x", "True", {"x": math.nan}, (Ok(False), Ok(True)), "NaN"),
+        ("x < 5", "x <= 4", {"x": 4.5}, (Ok(True), Ok(False)), "fraction"),
+        (
+            "x in (1, 2, 3)",
+            "x in (1, 2)",
+            {"x": 3},
+            (Ok(True), Ok(False)),
+            "membership",
+        ),
+        (
+            "x in ('a', 'b')",
+            "x == 'a'",
+            {"x": "b"},
+            (Ok(True), Ok(False)),
+            "membership",
+        ),
+        ("not x", "x is None", {"x": False}, (Ok(True), Ok(False)), "truthiness"),
+        (
+            "x > 18",
+            "x >= 18 or x == 0",
+            {"x": False},
+            (Ok(False), Ok(True)),
+            "boundary",
+        ),
+        ("x > 18", "x >= 18", {"x": 18}, (Ok(False), Ok(True)), "boundary"),
+        ("True", "False", {}, (Ok(True), Ok(False)), "boundary"),
+    ],
+)
+def test_labels(
+    old: str,
+    new: str,
+    values: dict[str, object],
+    outcomes: tuple[Outcome, Outcome],
+    expected: str | None,
+) -> None:
+    pair = parse_pair(old, new)
+    found = label(pair, {name: value(py) for name, py in values.items()}, *outcomes)
+    # Two different errors are not a crash on one side only.
+    assert found == (expected or "boundary")
+
+
+def test_missing_attribute_comes_before_nan() -> None:
+    old, new = "x.a == x.a and x.b", "x.b and x.a == x.a"
+    missing = candidate("x", old, new, 'N(a=float("nan"))')
+    pair = parse_pair(old, new)
+    assert label(pair, {"x": missing}, Ok(False), Ok(True)) == "missing key/attribute"
+
+
+def test_membership_needs_the_membership_to_differ() -> None:
+    pair = parse_pair("x in (1, 2) and y > 3", "x in (1, 2, 3) and y >= 3")
+    values = {"x": value(1), "y": value(3)}
+    assert label(pair, values, Ok(False), Ok(True)) == "boundary"
+
+
+def findings_for(
+    old: str, new: str, wanted: int, mismatches: list[dict[str, object]]
+) -> Findings:
+    pair = parse_pair(old, new)
+    findings = Findings(pair, wanted)
+    for found in mismatches:
+        findings.add({k: value(v) for k, v in found.items()}, Ok(True), Ok(False))
+    return findings
+
+
+def test_one_witness_is_complete_once_the_notes_are_decided() -> None:
+    findings = findings_for("x < 5", "x <= 4 or x != x", 1, [{"x": 4.5}])
+    assert not findings.complete
+    assert findings.notes() == ["only for fractions"]
+    findings.add({"x": value(math.nan)}, Ok(False), Ok(True))
+    assert findings.complete
+    assert findings.notes() == []
+
+
+def test_simplest_of_each_label_first_then_by_simplicity() -> None:
+    mismatches: list[dict[str, object]] = [{"x": 1}, {"x": 2}, {"x": 4.5}, {"x": 3}]
+    findings = findings_for("x < 5", "x <= 4", 3, mismatches)
+    assert [assignments(w.values) for w in findings.shown()] == [
+        "x=1",
+        "x=4.5",
+        "x=2",
+    ]
+
+
+def test_nan_note_names_the_variable_nan_in_every_mismatch() -> None:
+    nan = math.nan
+    every = findings_for("x", "y", 1, [{"x": nan, "y": 1}, {"x": nan, "y": nan}])
+    assert every.notes() == ["only if x is NaN"]
+    both = findings_for("x", "y", 1, [{"x": nan, "y": nan}])
+    assert both.notes() == ["only if x and y are NaN"]
+    either = findings_for("x", "y", 1, [{"x": nan, "y": 1}, {"x": 1, "y": nan}])
+    assert either.notes() == ["only if x or y is NaN"]
+    later = findings_for("x", "y", 1, [{"x": 1, "y": 1}, {"x": nan, "y": 1}])
+    assert later.notes() == []
+
+
+def test_outcome_text() -> None:
+    assert [outcome_text(o) for o in (Ok(True), Ok(False), Err("KeyError"))] == [
+        "True",
+        "False",
+        "ERROR(KeyError)",
+    ]
+
+
+def run(program: str) -> list[str]:
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", program],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "values", "expected"),
+    [
+        ("x > 18", "x >= 18", {"x": 18}, ["False", "True"]),
+        ("x and x['a']", "True", {"x": {"b": 1}}, ["ERROR(KeyError)", "True"]),
+        ("r and print", "r", {"r": True, "print": False}, ["False", "True"]),
+        ("float == 1", "N", {"float": 1, "N": False}, ["True", "False"]),
+        ("(x and\n  y)  # note", "x", {"x": True, "y": 0}, ["False", "True"]),
+        ("e == 'it''s'", "False", {"e": "its"}, ["True", "False"]),
+    ],
+)
+def test_replay_prints_both_outcomes(
+    old: str, new: str, values: dict[str, object], expected: list[str]
+) -> None:
+    named = {name: value(py) for name, py in values.items()}
+    assert run(replay_program(old, new, named)) == expected
+
+
+def test_replay_command_is_posix_quoted() -> None:
+    command = replay_command("x == 'a'", "x", {"x": value("a")})
+    assert command.startswith("python -c 'import types; N = types.SimpleNamespace\n")
+    assert "'\"'\"'a'\"'\"'" in command

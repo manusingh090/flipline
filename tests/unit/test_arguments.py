@@ -1,8 +1,7 @@
-import argparse
-
 import pytest
 
-from flipline import cli
+from flipline import cli, compare
+from flipline.types import Verdict
 
 
 def test_help_lists_every_command(capsys: pytest.CaptureFixture[str]) -> None:
@@ -18,14 +17,34 @@ def test_command_help(command: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.startswith(f"usage: flipline {command} ")
 
 
+def _same(old: str, new: str, budget: int, max_witnesses: int) -> Verdict:
+    return Verdict("SAME", None, (), None, cases_checked=budget * max_witnesses)
+
+
+@pytest.mark.parametrize(
+    ("argv", "cases"),
+    [
+        (["check", "x", "y"], 200_000),
+        (["check", "x", "y", "--debug"], 200_000),
+        (["check", "x", "y", "--budget", "1", "--witnesses", "20"], 20),
+        (["check", "-5 < x", "x > -5"], 200_000),
+        (["check", "x", "y", "--emit-test", "never-written.py"], 200_000),
+    ],
+)
+def test_check_arguments(
+    argv: list[str],
+    cases: int,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(compare, "check", _same)
+    assert cli.main(argv) == 0
+    assert capsys.readouterr().out == f"SAME\n  checked {cases} cases\n"
+
+
 @pytest.mark.parametrize(
     "argv",
     [
-        ["check", "x", "y"],
-        ["check", "x", "y", "--json", "--debug"],
-        ["check", "x", "y", "--budget", "1", "--witnesses", "20"],
-        ["check", "x", "y", "--emit-test", "out.py"],
-        ["check", "-5 < x", "x > -5"],
         ["diff", "767e6b994"],
         ["diff", "main..feature", "--repo", "celery", "--json", "--debug"],
         ["blame", "a.py:1", "--case", "x=1"],
@@ -69,26 +88,26 @@ def test_bad_usage(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
     assert "\nerror: " in captured.err
 
 
-def _crash(args: argparse.Namespace) -> int:
+def _crash(*args: object) -> Verdict:
     raise RuntimeError("a bug")
 
 
 def test_internal_error_hides_traceback(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli, "_not_implemented", _crash)
+    monkeypatch.setattr(compare, "check", _crash)
     assert cli.main(["check", "x", "y"]) == 70
     assert capsys.readouterr().err == "error: internal error, please report\n"
 
 
-def _interrupt(args: argparse.Namespace) -> int:
+def _interrupt(*args: object) -> Verdict:
     raise KeyboardInterrupt
 
 
 def test_ctrl_c_exits_quietly(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli, "_not_implemented", _interrupt)
+    monkeypatch.setattr(compare, "check", _interrupt)
     assert cli.main(["check", "x", "y"]) == 130
     captured = capsys.readouterr()
     assert captured.out == ""
@@ -98,7 +117,7 @@ def test_ctrl_c_exits_quietly(
 def test_internal_error_with_debug_shows_traceback(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli, "_not_implemented", _crash)
+    monkeypatch.setattr(compare, "check", _crash)
     assert cli.main(["check", "x", "y", "--debug"]) == 70
     err = capsys.readouterr().err
     assert "Traceback" in err

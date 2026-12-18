@@ -30,3 +30,6 @@ markers = ["slow: long fuzz runs, excluded by default; run with -m slow"]
 
 [tool.ruff]
 extend-exclude = ["*.md"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["flipline"]
