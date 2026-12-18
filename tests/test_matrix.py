@@ -202,7 +202,9 @@ def test_case_21_identical_text(tmp_path: Path) -> None:
 
 
 def test_case_22_deep_nesting(tmp_path: Path) -> None:
-    result = check("not " * 5000 + "x", "x", cwd=tmp_path, verdict="UNSUPPORTED")
+    # 5,000 is also over the length limit (3.2), so either reason is right there.
+    check("not " * 5000 + "x", "x", cwd=tmp_path, verdict="UNSUPPORTED")
+    result = check("not " * 2000 + "x", "x", cwd=tmp_path, verdict="UNSUPPORTED")
     assert "too deeply nested" in result.data["reason"]
 
 
