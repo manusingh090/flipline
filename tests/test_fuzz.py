@@ -58,7 +58,14 @@ def judge(old: str, new: str, max_witnesses: int = 1):
 
     verdict = check(old, new, budget=BUDGET, max_witnesses=max_witnesses)
     unknown = oracle.unknown_parts(old, new)
-    if verdict.kind == "SAME":
+    conflicting = oracle.conflicts(old, new)
+    if verdict.kind == "UNSUPPORTED" or conflicting:
+        assert conflicting, f"UNSUPPORTED without cause: {verdict.reason}"
+        assert verdict.kind == "UNSUPPORTED", f"{verdict.kind} despite {conflicting}"
+        assert verdict.reason
+        assert verdict.witness is None
+        assert verdict.cases_checked is None
+    elif verdict.kind == "SAME":
         assert verdict.cases_checked
         assert bool(verdict.assumptions) or not unknown
         found = oracle.find_disagreement(old, new)
@@ -104,6 +111,9 @@ def judge_many(counts: Counter[str], examples: int, shard: int | None = None) ->
     @given(pairs())
     def search(pair: tuple[str, str]) -> None:
         verdict = judge(*pair)
+        if verdict.kind == "UNSUPPORTED":
+            counts["UNSUPPORTED"] += 1
+            return
         names = {"pairs", *constructs(*pair)}
         if has_nan(verdict):
             names.add("NaN")
@@ -120,6 +130,7 @@ def table(counts: Counter[str]) -> str:
     for name in (*CONSTRUCTS, "NaN", "pairs"):
         cells = "".join(f"{counts[f'{name} {kind}']:>11}" for kind in kinds)
         lines.append(f"{name:<20}{counts[name]:>9}{cells}")
+    lines.append(f"also {counts['UNSUPPORTED']} pairs expected to be UNSUPPORTED")
     return "\n".join(lines)
 
 
@@ -128,6 +139,7 @@ def assert_covered(counts: Counter[str], each: int) -> None:
     answered = sum(counts[f"pairs {kind}"] for kind in ANSWERED)
     assert answered >= 0.8 * counts["pairs"], table(counts)
     assert counts["NaN"] >= max(1, each // 5), table(counts)
+    assert counts["UNSUPPORTED"] >= max(1, each // 5), table(counts)
     for name in (*CONSTRUCTS, *(f"pairs {kind}" for kind in ANSWERED)):
         assert counts[name] >= each, f"{name}\n{table(counts)}"
 
@@ -149,7 +161,7 @@ def test_verdicts_hold_in_real_python_at_length(
     finally:
         with capsys.disabled():
             print(f"\nshard {shard + 1} of {SLOW_SHARDS}\n{table(counts)}")
-    assert counts["pairs"] >= SLOW_EXAMPLES_PER_SHARD
+    assert counts["pairs"] >= 0.9 * SLOW_EXAMPLES_PER_SHARD  # 108,000 in all
     assert_covered(counts, each=100)
 
 
