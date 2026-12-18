@@ -312,6 +312,8 @@ def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> 
         "x[True]",
         "x[1.5]",
         "f(x).name",
+        "x.__class__.__name__",
+        "x.__dict__",
         "x if y else z",
         "f'{x}'",
         "(1, 2)",
@@ -369,6 +371,7 @@ def test_not_is_outside_the_opaque_part() -> None:
 
 ATTRIBUTE_AND_KEY = "x reached both by attribute and by key"
 LEN_AND_KEY = "items used both with len() and with a key"
+LEN_AND_ATTRIBUTE = "x used both with len() and with an attribute"
 
 
 @pytest.mark.parametrize(
@@ -386,6 +389,15 @@ LEN_AND_KEY = "items used both with len() and with a key"
             "items[0]",
             20,
         ),
+        ("len(x) > 0 and x.a > 1", "x", LEN_AND_ATTRIBUTE, "x.a", 16),
+        ("x.a.b", "len(x) > 2", LEN_AND_ATTRIBUTE, "len(x)", 1),
+        (
+            "len(x.y) or x.y.z",
+            "x",
+            "x.y used both with len() and with an attribute",
+            "x.y.z",
+            13,
+        ),
         ("items[0]", "len(items) > 1", LEN_AND_KEY, "len(items)", 1),
         (
             "a[0][1]",
@@ -396,7 +408,7 @@ LEN_AND_KEY = "items used both with len() and with a key"
         ),
     ],
 )
-def test_cases_98_and_101_conflicting_shapes(
+def test_cases_98_101_and_110_conflicting_shapes(
     old: str, new: str, kind: str, text: str, column: int
 ) -> None:
     with pytest.raises(Unsupported) as caught:
@@ -412,6 +424,9 @@ def test_cases_98_and_101_conflicting_shapes(
         ('self.user["x"] > 1', "self.name"),
         ('data["a"].b', 'data["b"]["c"]'),
         ("len(items[0]) > 1", "items[1]"),
+        ("len(x.a) > 1", "x.b"),
+        ("len(x) > 1", "f(x.a)"),
+        ("len(x) > 1", "x.a > y"),
         ("x.a > 1", 'f(x["a"])'),
         ("x.a > 1", 'x["a"] > y'),
         ("len(x) > 1", "x"),

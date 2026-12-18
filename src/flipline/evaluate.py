@@ -1,0 +1,230 @@
+"""Evaluate a parsed condition exactly as Python would (SPEC.md 5.1)."""
+
+import ast
+import operator
+import sys
+from collections.abc import Callable, Iterator, Mapping
+from typing import Any, Final
+
+from flipline.errors import Undecided
+from flipline.parse import Condition, is_unknown_call, normalised_text
+from flipline.types import Err, Ok, Outcome
+
+_COMPARE: Final[dict[type[ast.cmpop], Callable[[Any, Any], object]]] = {
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+    ast.Is: operator.is_,
+    ast.IsNot: operator.is_not,
+    ast.In: lambda item, container: item in container,
+    ast.NotIn: lambda item, container: item not in container,
+}
+
+_UNARY: Final[dict[type[ast.unaryop], Callable[[Any], object]]] = {
+    ast.Not: operator.not_,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+    ast.Invert: operator.invert,
+}
+
+_BINARY: Final[dict[type[ast.operator], Callable[[Any, Any], object]]] = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.MatMult: operator.matmul,
+    ast.LShift: operator.lshift,
+    ast.RShift: operator.rshift,
+    ast.BitAnd: operator.and_,
+    ast.BitOr: operator.or_,
+    ast.BitXor: operator.xor,
+}
+
+_CONVERSIONS: Final[dict[int, Callable[[object], object]]] = {
+    -1: lambda value: value,
+    ord("s"): str,
+    ord("r"): repr,
+    ord("a"): ascii,
+}
+
+MAX_RESULT_SIZE: Final = 1_000_000
+
+
+class MissingValue(Exception):
+    """The condition needs a name or the answer of a call that was not given."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.text = text
+
+
+def evaluate_model(
+    condition: Condition, values: Mapping[str, object], answers: Mapping[str, object]
+) -> Outcome:
+    """Evaluate for `check`: unknown calls and opaque parts take the given answer.
+
+    `values` is keyed by root name, `answers` by the keys of `condition.unknowns`.
+    """
+    return _outcome(condition.tree, _Values(values, answers, condition.unknown_nodes))
+
+
+def evaluate_concrete(
+    condition: Condition, values: Mapping[str, object], answers: Mapping[str, object]
+) -> Outcome:
+    """Evaluate for `blame`: everything runs for real except unknown calls.
+
+    `values` is keyed by name, `answers` by the normalised text of each call.
+    """
+    calls = {
+        call: normalised_text(condition.source, call)
+        for call in unknown_calls(condition.tree)
+    }
+    return _outcome(condition.tree, _Values(values, answers, calls))
+
+
+def unknown_calls(tree: ast.AST) -> Iterator[ast.expr]:
+    """Yield the calls that concrete mode needs an answer for, in source order."""
+    if isinstance(tree, ast.expr) and is_unknown_call(tree):
+        yield tree
+        return
+    for child in ast.iter_child_nodes(tree):
+        yield from unknown_calls(child)
+
+
+def _outcome(tree: ast.expr, values: "_Values") -> Outcome:
+    try:
+        return Ok(bool(values.of(tree)))
+    except (MissingValue, Undecided):
+        raise
+    except Exception as error:  # noqa: BLE001 - whatever Python raises is the outcome
+        return Err(type(error).__name__)
+
+
+class _Values:
+    """The value of every node, given the names and the outside answers."""
+
+    def __init__(
+        self,
+        names: Mapping[str, object],
+        answers: Mapping[str, object],
+        answered: Mapping[ast.expr, str],
+    ) -> None:
+        self.names = names
+        self.answers = answers
+        self.answered = answered
+
+    def of(self, node: ast.expr) -> Any:
+        key = self.answered.get(node)
+        if key is not None:
+            return _given(self.answers, key)
+        match node:
+            case ast.Name(id=name):
+                return _given(self.names, name)
+            case ast.Constant(value=value):
+                return value
+            case ast.Compare():
+                return self.comparison(node)
+            case ast.BoolOp(op=op, values=operands):
+                return self.boolean(isinstance(op, ast.Or), operands)
+            case ast.UnaryOp(op=unary, operand=operand):
+                return _UNARY[type(unary)](self.of(operand))
+            case ast.Attribute(value=owner, attr=name):
+                return getattr(self.of(owner), name)
+            case ast.Subscript(value=owner, slice=index):
+                return operator.getitem(self.of(owner), self.of(index))
+            case ast.Call(args=[argument]):
+                return len(self.of(argument))  # every other call is answered
+            case ast.IfExp(test=test, body=body, orelse=orelse):
+                return self.of(body) if self.of(test) else self.of(orelse)
+            case ast.BinOp(left=left, op=binary, right=right):
+                return _binary(binary, self.of(left), self.of(right))
+            case _:
+                return self.display(node)
+
+    def comparison(self, node: ast.Compare) -> object:
+        left = self.of(node.left)
+        result: object = True
+        for op, operand in zip(node.ops, node.comparators):
+            right = self.of(operand)
+            result = _COMPARE[type(op)](left, right)
+            if not result:
+                break
+            left = right
+        return result
+
+    def boolean(self, stops_at: bool, operands: list[ast.expr]) -> object:
+        value: object = None
+        for operand in operands:
+            value = self.of(operand)
+            if bool(value) is stops_at:
+                break
+        return value
+
+    def display(self, node: ast.expr) -> object:
+        """Return the value of a collection, slice or f-string."""
+        match node:
+            case ast.Tuple(elts=elements):
+                return tuple([self.of(element) for element in elements])
+            case ast.List(elts=elements):
+                return [self.of(element) for element in elements]
+            case ast.Set(elts=elements):
+                return {self.of(element) for element in elements}
+            case ast.Dict(keys=keys, values=values):
+                return self.dictionary(keys, values)
+            case ast.Slice(lower=lower, upper=upper, step=step):
+                return slice(*(part and self.of(part) for part in (lower, upper, step)))
+            case ast.JoinedStr(values=parts):
+                return "".join([self.of(part) for part in parts])
+            case ast.FormattedValue(
+                value=part, conversion=conversion, format_spec=spec
+            ):
+                value = _CONVERSIONS[conversion](self.of(part))
+                return format(value, self.of(spec) if spec else "")
+        raise AssertionError(f"not an allowed node: {type(node).__name__}")
+
+    def dictionary(
+        self, keys: list[ast.expr | None], values: list[ast.expr]
+    ) -> dict[object, object]:
+        result: dict[object, object] = {}
+        for key, value in zip(keys, values):
+            if key is None:
+                result = {**result, **self.of(value)}
+            else:
+                name = self.of(key)
+                result[name] = self.of(value)
+        return result
+
+
+def _given(values: Mapping[str, object], name: str) -> object:
+    try:
+        return values[name]
+    except KeyError:
+        raise MissingValue(name) from None
+
+
+def _binary(op: ast.operator, left: Any, right: Any) -> object:
+    if _is_huge(op, left, right):
+        raise Undecided("a result is too large to compute")
+    return _BINARY[type(op)](left, right)
+
+
+def _is_huge(op: ast.operator, left: object, right: object) -> bool:
+    # Python would hang or run out of memory on these instead of raising an error.
+    if isinstance(op, ast.Mult):
+        if isinstance(left, int):
+            left, right = right, left
+        if isinstance(right, int) and isinstance(left, (str, bytes, list, tuple)):
+            # Beyond sys.maxsize Python does raise an error, at once.
+            return right <= sys.maxsize and len(left) * right > MAX_RESULT_SIZE
+    if isinstance(left, int) and isinstance(right, int) and left != 0:
+        if isinstance(op, ast.Pow) and abs(left) > 1:
+            return left.bit_length() * right > MAX_RESULT_SIZE
+        if isinstance(op, ast.LShift):
+            return right > MAX_RESULT_SIZE
+    return False
