@@ -9,6 +9,9 @@ description = "Shows which commit changed what an if condition decides."
 requires-python = ">=3.11"
 dependencies = []
 
+[project.scripts]
+flipline = "flipline.cli:main"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=9.2,<10",

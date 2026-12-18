@@ -6,3 +6,6 @@ Decisions not already in `SPEC.md`, one line each.
 - Step 1: `ruff` skips Markdown; it would otherwise reformat the code blocks in `SPEC.md`, which nobody may edit.
 - Step 1: CI runs on every push to any branch, on Python 3.11 (the minimum) and 3.14.
 - Step 1: internal errors use the common `error: ` prefix too: `error: internal error, please report`.
+- Step 1: `cli.main` also accepts no argument (then it reads `sys.argv`), because the `flipline` console script calls it that way.
+- Step 1: results go to stdout; usage lines and errors go to stderr.
+- Step 1: option names cannot be shortened (`--budg` is an error), so adding an option later never changes what an existing command means.
