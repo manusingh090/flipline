@@ -25,9 +25,8 @@ Label = Literal[
 
 _FALSE_TEXTS: Final = frozenset({"None", "0", '""', "False"})
 
-# Names the replay program itself uses. A witness variable with one of these names
-# is passed as a parameter of the lambda instead, so it can't replace them.
-_REPLAY_NAMES: Final = frozenset(
+# Names the replay program itself uses.
+REPLAY_NAMES: Final = frozenset(
     {"types", "N", "r", "print", "bool", "type", "Exception", "float", "object"}
 )
 
@@ -234,18 +233,25 @@ def replay_command(old: str, new: str, values: Mapping[str, Value]) -> str:
 
 def replay_program(old: str, new: str, values: Mapping[str, Value]) -> str:
     """Return a program that prints the outcome of each condition on the witness."""
-    lines = [_PRELUDE]
-    if _REPLAY_NAMES.isdisjoint(values):
-        lines += [f"{name} = {value.replay}" for name, value in values.items()]
-        lines += [f"print(r(lambda: {_bracketed(text)}))" for text in (old, new)]
-    else:
-        parameters = ", ".join(
-            f"{name}={value.replay}" for name, value in values.items()
-        )
-        lines += [
-            f"print(r(lambda {parameters}: {_bracketed(text)}))" for text in (old, new)
-        ]
-    return "\n".join(lines)
+    assigned, old_text = evaluation(old, values, REPLAY_NAMES)
+    _, new_text = evaluation(new, values, REPLAY_NAMES)
+    printed = [f"print(r(lambda: {text}))" for text in (old_text, new_text)]
+    return "\n".join([_PRELUDE, *assigned, *printed])
+
+
+def evaluation(
+    condition: str, values: Mapping[str, Value], taken: frozenset[str]
+) -> tuple[list[str], str]:
+    """Return lines that assign the witness, and an expression for the condition.
+
+    `taken` are names the surrounding program needs. If the witness has one of
+    them, its values become parameters of a lambda instead of assignments.
+    """
+    if taken.isdisjoint(values):
+        assigned = [f"{name} = {value.replay}" for name, value in values.items()]
+        return assigned, _bracketed(condition)
+    parameters = ", ".join(f"{name}={value.replay}" for name, value in values.items())
+    return [], f"(lambda {parameters}: {_bracketed(condition)})()"
 
 
 def _bracketed(condition: str) -> str:

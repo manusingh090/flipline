@@ -5,18 +5,22 @@ import io
 import json
 import sys
 import traceback
+from pathlib import Path
 from typing import NoReturn
 
 from flipline import compare
+from flipline.emit import regression_tests
 from flipline.errors import (
     EXIT_INTERNAL,
     EXIT_INTERRUPTED,
     VERDICT_EXIT_CODES,
+    GitError,
     InputError,
     error_message,
     exit_code,
 )
 from flipline.report import verdict_json, verdict_lines
+from flipline.types import Verdict
 
 DEFAULT_BUDGET = 200_000
 MAX_WITNESSES = 20
@@ -51,13 +55,34 @@ def _witness_count(text: str) -> int:
 
 
 def _run_check(args: argparse.Namespace) -> int:
+    emit_to = Path(args.emit_test) if args.emit_test else None
+    if emit_to is not None and emit_to.exists():
+        raise InputError(f"{emit_to} already exists")
     # Looked up on the module at each call, so tests can replace it.
     verdict = compare.check(args.old, args.new, args.budget, args.witnesses)
     if args.json:
         print_json(verdict_json(verdict, args.old, args.new))
     else:
         print("\n".join(verdict_lines(verdict, args.old, args.new)))
+    if emit_to is not None:
+        _emit(emit_to, verdict, args.old, args.new)
     return VERDICT_EXIT_CODES[verdict.kind]
+
+
+def _emit(path: Path, verdict: Verdict, old: str, new: str) -> None:
+    if verdict.kind != "DIFFERENT":
+        print(f"no test written: the verdict is {verdict.kind}", file=sys.stderr)
+        return
+    content = regression_tests(old, new, verdict.witnesses)
+    try:
+        with path.open("x", encoding="utf-8", newline="\n") as file:
+            file.write(content)
+    except FileExistsError:
+        raise InputError(f"{path} already exists") from None
+    except OSError as error:
+        raise GitError(f"cannot write {path}: {error.strerror}") from None
+    count = len(verdict.witnesses)
+    print(f"wrote {count} test{'s' * (count > 1)} to {path}", file=sys.stderr)
 
 
 def print_json(data: object) -> None:

@@ -28,6 +28,7 @@ def _same(old: str, new: str, budget: int, max_witnesses: int) -> Verdict:
         (["check", "x", "y", "--debug"], 200_000),
         (["check", "x", "y", "--budget", "1", "--witnesses", "20"], 20),
         (["check", "-5 < x", "x > -5"], 200_000),
+        (["check", "x", "y", "--emit-test", "never-written.py"], 200_000),
     ],
 )
 def test_check_arguments(
