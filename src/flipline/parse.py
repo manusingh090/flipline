@@ -12,6 +12,27 @@ MAX_LENGTH: Final = 10_000
 MAX_DEPTH: Final = 200
 TOO_DEEP: Final = "too deeply nested"
 
+_ALLOWED_NODES: Final = (
+    *(ast.BoolOp, ast.UnaryOp, ast.BinOp, ast.Compare, ast.IfExp),
+    *(ast.Name, ast.Attribute, ast.Subscript, ast.Slice, ast.Call, ast.keyword),
+    *(ast.Constant, ast.JoinedStr, ast.FormattedValue),
+    *(ast.List, ast.Tuple, ast.Set, ast.Dict),
+    *(ast.boolop, ast.unaryop, ast.operator, ast.cmpop, ast.expr_context),
+)
+
+_NODE_KINDS: Final[dict[type[ast.AST], str]] = {
+    ast.NamedExpr: ":=",
+    ast.Lambda: "lambda",
+    ast.Await: "await",
+    ast.Yield: "yield",
+    ast.YieldFrom: "yield from",
+    ast.ListComp: "list comprehension",
+    ast.SetComp: "set comprehension",
+    ast.DictComp: "dict comprehension",
+    ast.GeneratorExp: "generator expression",
+    ast.Starred: "starred expression",
+}
+
 
 @dataclass(frozen=True)
 class Condition:
@@ -28,6 +49,7 @@ def parse(source: str) -> Condition:
     _check_characters(source)
     tree = _syntax_tree(source)
     _check_depth(source, tree)
+    _check_nodes(source, tree)
     return Condition(source, tree)
 
 
@@ -91,6 +113,16 @@ def _check_depth(source: str, tree: ast.expr) -> None:
             raise _unsupported(TOO_DEEP, source, node)
         for child in ast.iter_child_nodes(node):
             waiting.append((child, depth + isinstance(child, ast.expr)))
+
+
+def _check_nodes(source: str, tree: ast.expr) -> None:
+    # ast.walk visits parents first, so the node reported is always an expression
+    # and never a part of one, such as the arguments of a lambda.
+    for node in ast.walk(tree):
+        if not isinstance(node, _ALLOWED_NODES):
+            assert isinstance(node, ast.expr)
+            kind = _NODE_KINDS.get(type(node), type(node).__name__)
+            raise _unsupported(kind, source, node)
 
 
 def _unsupported(kind: str, source: str, node: ast.expr) -> Unsupported:

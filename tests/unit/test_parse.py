@@ -98,3 +98,52 @@ def test_deep_nesting_names_the_first_part_past_the_limit() -> None:
         parse("é or (\n" + "not " * 201 + "x)")
     error = caught.value
     assert (error.text, error.line, error.column) == ("not x", 2, 801)
+
+
+@pytest.mark.parametrize(
+    ("source", "kind", "text", "line", "column"),
+    [
+        ("(n := 5) > 3", ":=", "n := 5", 1, 2),
+        ("x or (lambda: 1)", "lambda", "lambda: 1", 1, 7),
+        ("x and (await y)", "await", "await y", 1, 8),
+        ("(yield x)", "yield", "yield x", 1, 2),
+        ("(yield from x)", "yield from", "yield from x", 1, 2),
+        ("[i for i in x]", "list comprehension", "[i for i in x]", 1, 1),
+        ("x in {i for i in y}", "set comprehension", "{i for i in y}", 1, 6),
+        ("{i: 1 for i in x}", "dict comprehension", "{i: 1 for i in x}", 1, 1),
+        ("any(i for i in x)", "generator expression", "(i for i in x)", 1, 4),
+        ("f(*x)", "starred expression", "*x", 1, 3),
+        ("x == 'é' and (\n  é in [*y])", "starred expression", "*y", 2, 9),
+        ("f'{(n := 5)}'", ":=", "n := 5", 1, 5),
+    ],
+)
+def test_unsupported_syntax_is_named_and_located(
+    source: str, kind: str, text: str, line: int, column: int
+) -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse(source)
+    error = caught.value
+    assert (error.kind, error.text) == (kind, text)
+    assert (error.line, error.column) == (line, column)
+
+
+def test_case_19_names_the_walrus() -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse("(n := 5) > 3")
+    assert str(caught.value) == ":=: n := 5 at line 1, column 2"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "x + y * 2 > ~z",
+        "x if y else z",
+        "f'{x!r:>{width}}' == y",
+        "x[1:2] == [1, (2, 3), {4}, {'a': 5, **y}]",
+        "f(x, key=1, **options)",
+        "sys.version_info >= (3, 8)",
+        "x == b'a' or x is ... or x == 1j",
+    ],
+)
+def test_other_expressions_are_allowed(source: str) -> None:
+    assert parse(source)
