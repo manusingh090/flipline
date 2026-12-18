@@ -1,0 +1,6 @@
+# Decision log
+
+Decisions not already in `SPEC.md`, one line each.
+
+- Step 1: dev tools are capped at the next breaking release, so a new `ruff` or `mypy` cannot turn CI red on its own.
+- Step 1: `ruff` skips Markdown; it would otherwise reformat the code blocks in `SPEC.md`, which nobody may edit.
