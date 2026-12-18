@@ -779,6 +779,16 @@ def test_case_109_stops_early(tmp_path: Path) -> None:
     assert result.data["cases_checked"] < 8
 
 
+def test_case_110_length_and_attribute(tmp_path: Path) -> None:
+    result = check(
+        "len(x) > 0 and x.a > 1",
+        "len(x) > 0 and x.a > 2",
+        cwd=tmp_path,
+        verdict="UNSUPPORTED",
+    )
+    assert re.search(r"\bx\b", result.data["reason"])
+
+
 # --- diff (section 7) -------------------------------------------------------------
 
 BOUNDARY = ("x > 18", "x >= 18")
