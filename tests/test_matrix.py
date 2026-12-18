@@ -11,6 +11,12 @@ from types import SimpleNamespace as N
 from typing import Any
 
 import pytest
+from git_support import (
+    Repo,
+    assert_skipped,
+    module,
+    reported_pairs,
+)
 from support import (
     JSON_KEYS,
     Checked,
@@ -768,3 +774,189 @@ def test_case_109_stops_early(tmp_path: Path) -> None:
     )
     # 17, 18, 19, -inf, inf, 0, NaN and "a" (4.1, 4.4).
     assert result.data["cases_checked"] < 8
+
+
+# --- diff (section 7) -------------------------------------------------------------
+
+BOUNDARY = ("x > 18", "x >= 18")
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Repo:
+    return Repo.create(tmp_path / "repo")
+
+
+def test_case_37_unrelated_conditions(repo: Repo) -> None:
+    repo.commit({"a.py": module(f="user.is_admin")})
+    repo.commit({"a.py": module(f="len(queue) > 40")})
+    result = repo.diff("HEAD")
+    assert result.code == 3
+    assert "removed" in result.out
+    assert "user.is_admin" in result.out
+    assert "added" in result.out
+    assert "len(queue) > 40" in result.out
+    assert "UNKNOWN: ambiguous condition match" in result.out
+    assert reported_pairs(result.out) == []
+
+
+def two_or_three_ifs(*conditions: str) -> str:
+    body = "".join(f"    if {c}:\n        return 1\n" for c in conditions)
+    return f"def f(x, y):\n{body}    return 0\n"
+
+
+def test_case_46_duplicates_with_other_count(repo: Repo) -> None:
+    repo.commit({"a.py": two_or_three_ifs("x > 18", "x > 18")})
+    repo.commit({"a.py": two_or_three_ifs("x > 18", "x >= 18")})
+    result = repo.diff("HEAD")
+    assert result.code == 3
+    assert "UNKNOWN: duplicate conditions" in result.out
+
+
+def test_case_46_duplicates_with_same_count(repo: Repo) -> None:
+    repo.commit({"a.py": two_or_three_ifs("x > 18", "x > 18", "total < 5")})
+    repo.commit({"a.py": two_or_three_ifs("x > 18", "x > 18", "total <= 5")})
+    result = repo.diff("HEAD")
+    assert result.code == 1
+    (pair,) = reported_pairs(result.out)
+    assert (pair.old, pair.new, pair.line) == ("total < 5", "total <= 5", 6)
+    assert "UNKNOWN" not in result.out
+
+
+def test_case_48_diff_without_repository_or_commit(tmp_path: Path, repo: Repo) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    repo.commit({"a.py": module(f="x > 18")})
+    outside = run_cli("diff", "HEAD", "--repo", str(plain), cwd=plain)
+    unknown = repo.diff("0123456789")
+    for result in (outside, unknown):
+        assert result.code == 66
+        assert re.search(r"^error: \S", result.text, re.MULTILINE)
+
+
+def test_case_58_file_too_large(repo: Repo) -> None:
+    padding = "#" + "x" * (6 * 1024 * 1024) + "\n"
+    repo.commit({"a.py": module(f="x in (1, 2)"), "big.py": padding})
+    repo.commit({"a.py": module(f="x in (2, 1)"), "big.py": padding + "y = 1\n"})
+    result = repo.diff("HEAD")
+    assert result.code == 3
+    assert_skipped(result, "big.py", "file too large")
+    (pair,) = reported_pairs(result.out)
+    assert (pair.file, pair.verdict) == ("a.py", "SAME")
+
+
+def test_case_59_file_does_not_parse(repo: Repo) -> None:
+    old, new = BOUNDARY
+    repo.commit({"a.py": module(f=old), "broken.py": "y = 1\n"})
+    repo.commit({"a.py": module(f=new), "broken.py": "y = 1\nz = 2\ndef f(:\n"})
+    result = repo.diff("HEAD")
+    assert result.code == 1
+    assert_skipped(result, "broken.py", "does not parse at line 3")
+    (pair,) = reported_pairs(result.out)
+    assert (pair.file, pair.verdict) == ("a.py", "DIFFERENT")
+
+
+def test_case_73_change_and_change_back(repo: Repo) -> None:
+    start = repo.commit({"a.py": module(f="x > 18", g="y > 18")})
+    repo.commit({"a.py": module(f="x > 21", g="y > 18")})
+    repo.commit({"a.py": module(f="x > 21", g="y >= 18")})
+    end = repo.commit({"a.py": module(f="x > 18", g="y >= 18")})
+    result = repo.diff(f"{start}..{end}")
+    assert result.code == 1
+    (pair,) = reported_pairs(result.out)
+    assert (pair.function, pair.old, pair.new) == ("g", "y > 18", "y >= 18")
+
+
+@pytest.fixture
+def named_revisions(repo: Repo) -> Repo:
+    old, new = BOUNDARY
+    repo.commit({"a.py": module(f=old)})
+    repo.git("tag", "v1")
+    repo.git("switch", "--quiet", "--create", "feature")
+    repo.commit({"a.py": module(f=new)})
+    repo.git("tag", "v2")
+    return repo
+
+
+@pytest.mark.parametrize("revisions", ["main..feature", "v1..v2"])
+def test_case_74_branch_and_tag_names(named_revisions: Repo, revisions: str) -> None:
+    result = named_revisions.diff(revisions)
+    assert result.code == 1
+    (pair,) = reported_pairs(result.out)
+    assert (pair.old, pair.new) == BOUNDARY
+
+
+@pytest.mark.parametrize(
+    ("revisions", "code"),
+    [
+        ("v1..nosuchrev", 66),
+        ("nosuchrev..v1", 66),
+        ("v1..v2..main", 64),
+        ("v1...v2", 64),
+        ("..v2", 64),
+        ("v1..", 64),
+    ],
+)
+def test_case_74_bad_revisions(
+    named_revisions: Repo, revisions: str, code: int
+) -> None:
+    assert named_revisions.diff(revisions).code == code
+
+
+def test_case_76_renamed_file(repo: Repo) -> None:
+    old, new = BOUNDARY
+    filler = "".join(f"NAME_{i} = {i}\n" for i in range(40))
+    start = repo.commit({"before.py": module(f=old) + filler})
+    repo.git("mv", "before.py", "after.py")
+    end = repo.commit({"after.py": module(f=new) + filler})
+    result = repo.diff(f"{start}..{end}")
+    assert result.code == 1
+    (pair,) = reported_pairs(result.out)
+    assert (pair.file, pair.line, pair.function) == ("after.py", 2, "f")
+    assert (pair.old, pair.new) == BOUNDARY
+
+
+def test_case_84_git_not_on_path(tmp_path: Path, repo: Repo) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    result = run_cli(
+        *("diff", "HEAD", "--repo", str(repo.path)),
+        cwd=tmp_path,
+        env={"PATH": str(empty)},
+    )
+    assert result.code == 66
+    assert "git not found" in result.text
+
+
+def test_case_85_diff_in_shallow_clone(tmp_path: Path, repo: Repo) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    repo.commit({"a.py": module(f="x >= 18")})
+    result = repo.shallow_clone(tmp_path / "shallow").diff("HEAD")
+    assert result.code == 66
+    assert "git fetch --unshallow" in result.text
+
+
+def test_case_86_source_encodings(repo: Repo) -> None:
+    old, new = BOUNDARY
+    cookie, text = b"# -*- coding: latin-1 -*-\n", b"name = 'caf\xe9'\n"
+    for condition in (old, new):
+        source = module(f=condition).encode()
+        repo.commit({"good.py": cookie + text + source, "bad.py": text + source})
+    result = repo.diff("HEAD")
+    assert result.code == 1
+    assert_skipped(result, "bad.py", "does not parse")
+    (pair,) = reported_pairs(result.out)
+    assert (pair.file, pair.line) == ("good.py", 4)
+    assert (pair.old, pair.new, pair.verdict) == (old, new, "DIFFERENT")
+
+
+def test_case_99_unsupported_pair(repo: Repo) -> None:
+    old, new = "(n := 5) > 3", "(n := 5) > 4"
+    repo.commit({"a.py": module(f=old)})
+    repo.commit({"a.py": module(f=new)})
+    result = repo.diff("HEAD")
+    assert result.code == 4
+    (pair,) = reported_pairs(result.out)
+    assert (pair.file, pair.line, pair.function) == ("a.py", 2, "f")
+    assert (pair.old, pair.new, pair.verdict) == (old, new, "UNSUPPORTED")
+    assert ":=" in pair.verdict_line
