@@ -7,6 +7,7 @@ import pytest
 from git_support import (
     Repo,
     assert_skipped,
+    assert_timeline,
     module,
     reported_pairs,
 )
@@ -314,3 +315,110 @@ def test_diff_bad_input(tmp_path: Path, repo: Repo) -> None:
         assert_error(repo.diff(malformed), 64)
     missing = str(tmp_path / "missing")
     assert_error(run_cli("diff", "HEAD", "--repo", missing, cwd=tmp_path), 66)
+
+
+# --- blame: exit rules and report (8) ---------------------------------------------
+
+PLAIN = "x > 0 and x < 100"
+
+
+def test_blame_exit_0_without_flip(repo: Repo) -> None:
+    first = repo.commit({"a.py": module(f="x > 18")})
+    second = repo.commit({"a.py": module(f="x >= 18")})
+    result = repo.blame("a.py:2", "x=19")
+    assert result.code == 0
+    assert_timeline(repo, result, [(second, "True"), (first, "True")])
+
+
+def test_blame_exit_1_with_two_flips(repo: Repo) -> None:
+    first = repo.commit({"a.py": module(f="x > 18")})
+    second = repo.commit({"a.py": module(f="x >= 18")})
+    third = repo.commit({"a.py": module(f="x >= 19")})
+    result = repo.blame("a.py:2", "x=18")
+    assert result.code == 1
+    versions = [(third, "False"), (second, "True"), (first, "False")]
+    assert_timeline(repo, result, versions)
+
+
+def test_blame_at_an_older_revision(repo: Repo) -> None:
+    first = repo.commit({"a.py": module(f="x > 18")})
+    second = repo.commit({"a.py": module(f="x >= 18")})
+    repo.commit({"a.py": "\n\n" + module(f="x >= 19")})
+    result = repo.blame("a.py:2", "x=18", "--rev", second)
+    assert result.code == 1
+    assert_timeline(repo, result, [(second, "True"), (first, "False")])
+
+
+@pytest.mark.parametrize(
+    ("oldest", "code"),
+    [(f"{PLAIN} and is_valid(x)", 3), ("(n := x) > 0 and x < 100", 4)],
+    ids=["unknown", "unsupported"],
+)
+def test_blame_stop_reason_sets_the_exit_code(
+    repo: Repo, oldest: str, code: int
+) -> None:
+    repo.commit({"a.py": module(f=oldest)})
+    repo.commit({"a.py": module(f=PLAIN)})
+    assert repo.blame("a.py:2", "x=100").code == code
+    # A flip before the walk stops wins over the reason for stopping.
+    repo.commit({"a.py": module(f="x > 0 and x <= 100")})
+    result = repo.blame("a.py:2", "x=100")
+    assert result.code == 1
+    assert result.out.count("<- answer flipped") == 1
+    assert "introduced" not in result.out
+
+
+def test_blame_call_answer_is_used(repo: Repo) -> None:
+    first = repo.commit({"a.py": module(f=f"{PLAIN} and is_valid(x)")})
+    second = repo.commit({"a.py": module(f=PLAIN)})
+    result = repo.blame("a.py:2", "x=1, is_valid(x)=False")
+    assert result.code == 1
+    assert_timeline(repo, result, [(second, "True"), (first, "False")])
+
+
+def test_blame_outcome_can_be_an_error(repo: Repo) -> None:
+    first = repo.commit({"a.py": module(f="x is not None and x > 18")})
+    second = repo.commit({"a.py": module(f="x is None or x > 18")})
+    result = repo.blame("a.py:2", 'x="a"')
+    # Both versions raise TypeError, which counts as the same outcome (5.2).
+    assert result.code == 0
+    versions = [(second, "TypeError"), (first, "TypeError")]
+    assert_timeline(repo, result, versions)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["", "x", "x=1 y=2", "x=y", "x=1, zz=2", "x=lambda: 1", "x=[1", "x=f(1)"],
+)
+def test_blame_bad_case_exits_64(repo: Repo, case: str) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    assert_error(repo.blame("a.py:2", case), 64)
+
+
+@pytest.mark.parametrize("place", ["a.py", "a.py:", "a.py:two", "a.py:0", "a.py:-2"])
+def test_blame_bad_place_exits_64(repo: Repo, place: str) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    assert_error(repo.blame(place, "x=1"), 64)
+
+
+def test_blame_git_errors_exit_66(tmp_path: Path, repo: Repo) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "a.py").write_text(module(f="x > 18"), encoding="utf-8")
+    assert_error(repo.blame("missing.py:2", "x=1"), 66)
+    assert_error(repo.blame("a.py:2", "x=1", "--rev", "nosuchrev"), 66)
+    outside = run_cli(
+        *("blame", "a.py:2", "--case", "x=1", "--repo", str(plain)), cwd=plain
+    )
+    assert_error(outside, 66)
+
+
+@pytest.mark.parametrize("options", [[], ["--json"]], ids=["text", "json"])
+def test_diff_and_blame_are_repeatable(repo: Repo, options: list[str]) -> None:
+    commit_pairs(repo, *PAIRS)
+    commands = [["diff", "HEAD"], ["blame", "a.py:7", "--case", "x=18"]]
+    for command in commands:
+        where = ["--repo", str(repo.path)]
+        result = run_twice(*command, *where, *options, cwd=repo.path.parent)
+        assert result.code == 1
