@@ -4,6 +4,7 @@ from flipline.errors import (
     VERDICT_EXIT_CODES,
     GitError,
     InputError,
+    Unsupported,
     error_message,
     exit_code,
 )
@@ -43,3 +44,13 @@ def test_message_without_position() -> None:
 def test_unexpected_error_hides_its_details() -> None:
     message = error_message(RuntimeError("secret detail"))
     assert message == "error: internal error, please report"
+
+
+def test_unsupported_names_kind_text_and_position() -> None:
+    error = Unsupported("lambda", "lambda: 1", line=1, column=3)
+    assert str(error) == "lambda: lambda: 1 at line 1, column 3"
+
+
+def test_unsupported_shows_long_text_shortened_on_one_line() -> None:
+    error = Unsupported("input too long", "x or\n" * 100_000, line=1, column=1)
+    assert str(error) == f"input too long: {'x or ' * 12}... at line 1, column 1"
