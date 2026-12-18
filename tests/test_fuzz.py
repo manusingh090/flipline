@@ -7,6 +7,7 @@ missing or broken module fails them instead of stopping collection.
 
 import ast
 import io
+import random
 import sys
 import warnings
 from collections import Counter
@@ -30,6 +31,15 @@ BUDGET = 3_000
 NORMAL_EXAMPLES = 500
 SLOW_SHARDS = 12
 SLOW_EXAMPLES_PER_SHARD = 10_000
+VALUES_PER_CONDITION = 20
+# What section 8 lists for concrete mode, between operands of any type.
+CONCRETE = (
+    *("a < b", "a == b", "not b >= a", "a != b < x", "a", "not x"),
+    *("a + b > x", "a - 1 < b", "a * 2 == b", "a / b > 1", "a // b", "a % b != 0"),
+    *("x ** 2 > a", "-a < b", "a in b", "a not in (b, x)", "'a' in x", "x in [a, 1]"),
+    *("a is b", "a is not None", "(a if x else b) == 1", "0 < a in (1, 2)"),
+    *("x[0] == a", "x['a']", "x.a > b", "len(x) > 1", "0 < x < 1", "x in {1, 2}"),
+)
 ANSWERED = ("SAME", "DIFFERENT", "MAYBE")
 
 
@@ -176,6 +186,55 @@ def test_reported_outcomes_are_pythons_own(data: st.DataObject) -> None:
     text = data.draw(conditions(data.draw(vocabularies())), label="condition")
     judge(text, f"not ({text})", max_witnesses=20)
     judge(text, "True", max_witnesses=20)
+
+
+def evaluated(
+    text: str, values: dict[str, object], answers: dict[str, object], concrete: bool
+) -> object:
+    """Flipline's own evaluation of one condition: an `Ok` or an `Err`."""
+    from flipline.evaluate import evaluate_concrete, evaluate_model
+    from flipline.parse import parse_pair
+
+    evaluate = evaluate_concrete if concrete else evaluate_model
+    return evaluate(parse_pair(text, "True").old, values, answers)
+
+
+@searching(NORMAL_EXAMPLES)
+@given(st.data())
+def test_model_mode_agrees_with_eval(data: st.DataObject) -> None:
+    """Property (c), directly. Unknown parts take a given answer on both sides."""
+    text = data.draw(conditions(data.draw(vocabularies())), label="condition")
+    pair = oracle.Pair(text, "True")
+    rng = random.Random(text)
+    choices = {
+        name: oracle.distinct_values(variable, rng)
+        for name, variable in pair.variables.items()
+    }
+    for _ in range(VALUES_PER_CONDITION):
+        chosen = {name: rng.choice(options) for name, options in choices.items()}
+        answers = {key: chosen[name] for key, name in pair.unknowns.items()}
+        roots = {name: chosen[name] for name in pair.uses}
+        real = oracle.run(pair.old, chosen)
+        reported = evaluated(text, roots, answers, concrete=False)
+        assert same_outcome(real, reported), (real, reported, roots, answers)
+
+
+@searching(NORMAL_EXAMPLES)
+@given(st.sampled_from(CONCRETE), st.sampled_from(CONCRETE), st.booleans())
+def test_concrete_mode_agrees_with_eval(left: str, right: str, both: bool) -> None:
+    """Property (c) for `blame`, where opaque parts are evaluated for real."""
+    text = f"{left} {'and' if both else 'or'} {right}"
+    if oracle.conflicts(text, "True"):
+        return  # blame stops at what section 3.2 rejects, as check does
+    rng = random.Random(text)
+    for _ in range(VALUES_PER_CONDITION):
+        values = {
+            name: rng.choice(oracle.plain_values(oracle.Variable(), rng))
+            for name in ("a", "b", "x")
+        }
+        real = oracle.real_outcome(text, values)
+        reported = evaluated(text, values, {}, concrete=True)
+        assert same_outcome(real, reported), (real, reported, values)
 
 
 # --- property (d): nothing typed by a user may crash the parser ---------------
