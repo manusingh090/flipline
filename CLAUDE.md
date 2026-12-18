@@ -63,10 +63,10 @@ Author and trailers:
 Message format:
 
 ```
-<step>: <what changed> [<role>]
+<what changed> [<role>]
 ```
 
-Example: `step 4: witness ranking and labels [builder]`.
+Example: `witness ranking and labels [builder]`. Never put a step number in a commit message.
 
 Add one line to `NOTES.md` for any decision not already in `SPEC.md`.
 
