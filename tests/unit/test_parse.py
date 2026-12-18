@@ -93,6 +93,12 @@ def test_case_22_deep_nesting_is_rejected_without_a_crash(source: str) -> None:
     assert caught.value.kind == "too deeply nested"
 
 
+def test_case_22_exact_text_is_rejected_without_a_crash() -> None:
+    # 20,001 characters, so the length limit rejects it before its nesting is seen.
+    with pytest.raises(Unsupported):
+        parse("not " * 5_000 + "x")
+
+
 def test_deep_nesting_names_the_first_part_past_the_limit() -> None:
     with pytest.raises(Unsupported) as caught:
         parse("é or (\n" + "not " * 201 + "x)")
@@ -427,3 +433,8 @@ def test_case_23_input_errors_on_either_side(source: str) -> None:
     for pair in ((source, "x"), ("x", source)):
         with pytest.raises(InputError, match="at line 1, column"):
             parse_pair(*pair)
+
+
+def test_broken_multi_line_f_string_is_an_input_error() -> None:
+    with pytest.raises(InputError, match=r"at line \d+, column \d+$"):
+        parse(" f'''{(\n (% b\"q\"\n)\n)!r:>{(x)}}é\n{(1)}'''")

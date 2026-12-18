@@ -228,6 +228,9 @@ def _syntax_tree(source: str) -> ast.expr:
     except (MemoryError, RecursionError):
         # Python's own parser gives up on very deep input, without a position.
         raise Unsupported(TOO_DEEP, source, 1, 1) from None
+    except SystemError:
+        # Python 3.11 fails to report some syntax errors in multi-line f-strings.
+        raise InputError("invalid syntax", 1, 1) from None
     except SyntaxError as error:
         line = error.lineno or 1
         column = max(error.offset or 1, 1) + (indent if line == 1 else 0)
