@@ -9,3 +9,4 @@ Decisions not already in `SPEC.md`, one line each.
 - Step 1: `cli.main` also accepts no argument (then it reads `sys.argv`), because the `flipline` console script calls it that way.
 - Step 1: results go to stdout; usage lines and errors go to stderr.
 - Step 1: option names cannot be shortened (`--budg` is an error), so adding an option later never changes what an existing command means.
+- Step 1: `src/flipline/__main__.py` is added to the layout in `SPEC.md` section 9, so `python -m flipline` works as `BUILD_STEPS.md` step 2 expects.
