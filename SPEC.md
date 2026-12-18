@@ -154,6 +154,7 @@ The number of combinations is computed **before** enumerating: the product, over
 | input error | Bad command, syntax error, empty input, null byte, bad `--case`, `blame` line with no condition or more than one. | 64 |
 | Git / file error | Not a Git repo, unknown commit, file missing. | 66 |
 | internal error | A bug in Flipline. Prints `internal error, please report`; traceback only with `--debug`. | 70 |
+| interrupted | Ctrl-C. Prints nothing. | 130 |
 
 All error-to-exit mapping lives in `errors.py`. No command ever prints a raw traceback without `--debug`.
 
