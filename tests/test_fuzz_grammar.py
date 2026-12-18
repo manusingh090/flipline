@@ -28,6 +28,15 @@ FAMILIES = (
     ("items", "items[0]", "items[1]"),
     ("is_valid(x)", "is_valid(y)", "obj.count()", "x"),
 )
+# Uses that section 3.2 rejects when one pair mixes them.
+CONFLICTING = (
+    ("len(x)", "x.a"),
+    ("len(x)", "x[0]"),
+    ("x.a", "x['a']"),
+    ("len(user.tags)", "user.tags.a"),
+    ("len(data['a'])", "data['a']['b']"),
+    ("self.user.x", "self.user['x']"),
+)
 OPAQUE = (
     "a < b",
     "b > a",
@@ -126,7 +135,7 @@ def atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
         return f"{term} {op} {opening.format(inside)}"
     if shape == 11:
         return f"{term} {draw(st.sampled_from(('is', 'is not')))} {draw(SINGLETONS)}"
-    if shape == 12 and not oracle.unknown_parts(term, "True"):
+    if shape == 12:
         return f"{term} {draw(st.sampled_from(EQUAL))} {term}"
     if shape == 13:
         rare = (*OPAQUE, "True", "False", f"{term} in ()")
@@ -281,8 +290,12 @@ def edited(draw: st.DrawFn, text: str, meaning: bool) -> str:
 def pairs(draw: st.DrawFn) -> tuple[str, str]:
     """An old and a new condition, usually near-equal."""
     terms = draw(vocabularies())
-    if draw(st.integers(0, 30)) == 0:
+    special = draw(st.integers(0, 30))
+    if special == 0:
         old = draw(st.sampled_from(CROWDED))
+    elif special == 1:
+        both = draw(st.sampled_from(CONFLICTING))
+        old = " and ".join(f"({draw(atoms((term,)))})" for term in both)
     else:
         old = draw(conditions(terms))
         if draw(st.integers(0, 9)) == 0:
@@ -332,6 +345,9 @@ def test_pairs_cover_the_grammar_and_both_answers() -> None:
     )
     @given(pairs())
     def collect(pair: tuple[str, str]) -> None:
+        if oracle.conflicts(*pair):
+            seen["conflicting"] += 1
+            return
         seen.update(constructs(*pair))
         seen["pairs"] += 1
         if oracle.find_disagreement(*pair) is None:
@@ -340,4 +356,5 @@ def test_pairs_cover_the_grammar_and_both_answers() -> None:
     collect()
     assert seen["pairs"] >= 300
     assert all(seen[name] >= 5 for name in CONSTRUCTS), seen
+    assert 3 <= seen["conflicting"] <= 40, seen
     assert 0.15 <= seen["agree"] / seen["pairs"] <= 0.85, seen
