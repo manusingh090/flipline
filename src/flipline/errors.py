@@ -5,6 +5,7 @@ from typing import Final
 EXIT_INPUT: Final = 64
 EXIT_GIT_OR_FILE: Final = 66
 EXIT_INTERNAL: Final = 70
+EXIT_INTERRUPTED: Final = 130
 
 VERDICT_EXIT_CODES: Final[dict[str, int]] = {
     "SAME": 0,
