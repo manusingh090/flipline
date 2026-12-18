@@ -1,6 +1,7 @@
 """One test per row of the edge-case matrix in SPEC.md section 10."""
 
 import math
+import os
 import re
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import pytest
 from git_support import (
     Repo,
     assert_skipped,
+    assert_timeline,
     module,
     reported_pairs,
 )
@@ -960,3 +962,261 @@ def test_case_99_unsupported_pair(repo: Repo) -> None:
     assert (pair.file, pair.line, pair.function) == ("a.py", 2, "f")
     assert (pair.old, pair.new, pair.verdict) == (old, new, "UNSUPPORTED")
     assert ":=" in pair.verdict_line
+
+
+# --- blame (section 8) ------------------------------------------------------------
+
+
+def test_case_43_nan_case(repo: Repo) -> None:
+    first = repo.commit({"a.py": module(f="price > 18")})
+    second = repo.commit({"a.py": module(f="not price <= 18")})
+    result = repo.blame("a.py:2", 'price=float("nan")')
+    assert result.code == 1
+    assert_timeline(repo, result, [(second, "True"), (first, "False")])
+
+
+def test_case_43_unknown_name(repo: Repo) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    result = repo.blame("a.py:2", "zz=1")
+    assert result.code == 64
+    assert "zz" in result.text
+
+
+def test_case_47_shallow_clone(tmp_path: Path, repo: Repo) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    repo.commit({"a.py": module(f="x >= 18")})
+    result = repo.shallow_clone(tmp_path / "shallow").blame("a.py:2", "x=18")
+    assert result.code == 3
+    wanted = "UNKNOWN: history truncated, run git fetch --unshallow"
+    assert wanted in result.out
+
+
+def test_case_49_moved_condition(repo: Repo) -> None:
+    repo.commit({"a.py": module(first="x > 18")})
+    moved = "def first(x):\n    return 0\n\n\n" + module(second="x > 18")
+    repo.commit({"a.py": moved})
+    result = repo.blame("a.py:6", "x=18")
+    assert result.code == 3
+    assert "UNKNOWN: condition moved" in result.out
+
+
+def json_items(data: Any) -> list[dict[str, Any]]:
+    """SPEC 6.4 leaves the outer shape open: a list, or an object around one list."""
+    if isinstance(data, dict):
+        (data,) = [v for v in data.values() if isinstance(v, list)]
+    return data
+
+
+def test_case_54_diff_and_blame_json(repo: Repo) -> None:
+    repo.commit({"a.py": module(f="x > 18", g="price > 18")})
+    repo.commit({"a.py": module(f="x >= 18", g="not price <= 18")})
+    commands = [
+        ["diff", "HEAD"],
+        ["blame", "a.py:2", "--case", "x=18"],
+    ]
+    for command in commands:
+        result = run_twice(
+            *command, "--repo", str(repo.path), "--json", cwd=repo.path.parent
+        )
+        assert result.code == 1
+        items = json_items(result.json)
+        assert len(items) >= 2
+        for item in items:
+            assert [key for key in item if key in JSON_KEYS] == JSON_KEYS
+            extra = [key for key in item if key not in JSON_KEYS]
+            assert extra == ["file", "line", "commit", "date"]
+        assert len({tuple(item) for item in items}) == 1
+
+
+MULTI_LINE = """\
+def f(age, member):
+    if (
+        age {} 18
+        and member
+    ):
+        return 1
+    return 0
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [("x = 1\n", 1), (MULTI_LINE.format(">"), 3), (MULTI_LINE.format(">"), 99)],
+    ids=["plain_statement", "middle_of_condition", "past_the_end"],
+)
+def test_case_60_line_without_condition(repo: Repo, source: str, line: int) -> None:
+    repo.commit({"a.py": source})
+    result = repo.blame(f"a.py:{line}", "age=19, member=True")
+    assert result.code == 64
+    assert re.search(rf"\bline {line}\b", result.text)
+
+
+def test_case_61_unknown_revision(repo: Repo) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    assert repo.blame("a.py:2", "x=18", "--rev", "nosuchrev").code == 66
+
+
+def test_case_62_object_dict_and_list(repo: Repo) -> None:
+    rest = 'data["event"] == "push" and tags'
+    first = repo.commit({"a.py": module(f=f"user.age >= 18 and {rest}")})
+    second = repo.commit({"a.py": module(f=f"user.age > 18 and {rest}")})
+    case = 'user=N(age=19, active=True), data={"event": "push"}, tags=[1]'
+    result = repo.blame("a.py:2", case)
+    assert result.code == 0
+    assert_timeline(repo, result, [(second, "True"), (first, "True")])
+
+
+@pytest.mark.parametrize(
+    ("case", "bad_part"),
+    [
+        ('x=open("f"), y=1', r'open\("f"\)'),
+        ("x=1+1, y=1", r"1\+1"),
+        ("x=, y=1", r"\bx\b"),
+        ("x=1", r"\by\b"),
+    ],
+    ids=["call", "arithmetic", "empty", "missing_name"],
+)
+def test_case_63_bad_case(repo: Repo, case: str, bad_part: str) -> None:
+    repo.commit({"a.py": module(f="x > 18 and y")})
+    result = repo.blame("a.py:2", case)
+    assert result.code == 64
+    assert re.search(bad_part, result.text)
+
+
+def test_case_64_merge_commit(repo: Repo) -> None:
+    first = repo.commit({"a.py": module(f="x > 18")})
+    repo.git("switch", "--quiet", "--create", "feature")
+    on_branch = repo.commit({"a.py": module(f="x >= 18")})
+    repo.git("switch", "--quiet", "main")
+    repo.commit({"other.py": "y = 1\n"})
+    merged = repo.merge("feature")
+    result = repo.blame("a.py:2", "x=18")
+    assert result.code == 1
+    assert_timeline(repo, result, [(merged, "True"), (first, "False")])
+    assert on_branch[:7] not in result.out
+
+
+def test_case_65_multi_line_condition(repo: Repo) -> None:
+    first = repo.commit({"a.py": MULTI_LINE.format(">")})
+    second = repo.commit({"a.py": MULTI_LINE.format(">=")})
+    result = repo.blame("a.py:2", "age=18, member=True")
+    assert result.code == 1
+    assert_timeline(repo, result, [(second, "True"), (first, "False")])
+
+
+def test_case_66_file_rename(repo: Repo) -> None:
+    first = repo.commit({"before.py": module(f="x > 18")})
+    repo.git("mv", "before.py", "after.py")
+    renamed = repo.commit({})
+    last = repo.commit({"after.py": module(f="x >= 18")})
+    result = repo.blame("after.py:2", "x=18")
+    assert result.code == 1
+    assert_timeline(
+        repo,
+        result,
+        [(last, "True"), (first, "False")],
+        unchanged={renamed: "False"},
+    )
+
+
+def put_sleeping_git_in(folder: Path) -> None:
+    """Create a `git` that waits 10 s, in one process so that killing it is enough."""
+    if sys.platform != "win32":
+        script = folder / "git"
+        script.write_text("#!/bin/sh\nexec sleep 10\n", encoding="ascii")
+        script.chmod(0o755)
+        return
+    # Windows starts only a real .exe by bare name; its own C# compiler makes one.
+    source = folder / "git.cs"
+    sleep = "System.Threading.Thread.Sleep(10000);"
+    source.write_text(f"class P {{ static void Main() {{ {sleep} }} }}", "ascii")
+    framework = Path(os.environ["SystemRoot"]) / "Microsoft.NET" / "Framework64"
+    compiler = framework / "v4.0.30319" / "csc.exe"
+    subprocess.run(
+        [compiler, "/nologo", f"/out:{folder / 'git.exe'}", source],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+
+def test_case_67_git_timeout(tmp_path: Path, repo: Repo) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    fake = tmp_path / "fake"
+    fake.mkdir()
+    put_sleeping_git_in(fake)
+    path = os.pathsep.join([str(fake), os.environ["PATH"]])
+    started = time.monotonic()
+    result = run_cli(
+        *("diff", "HEAD", "--repo", str(repo.path)),
+        cwd=tmp_path,
+        env={"PATH": path, "FLIPLINE_GIT_TIMEOUT": "1"},
+    )
+    assert time.monotonic() - started < 5
+    assert result.code == 66
+    assert "git timed out after 1 s" in result.text
+
+
+def test_case_68_exit_codes(repo: Repo) -> None:
+    same, before, after = "x > 1", "x > 18", "x >= 18"
+    repo.commit({"a.py": module(steady=same, changed=before, stale="x > 5")})
+    repo.commit({"a.py": module(steady=same, changed=after, stale="x > 5")})
+    repo.commit({"a.py": module(steady=same, changed=after, fresh="x > 5")})
+    repo.commit({"a.py": module(steady=same, changed=after, fresh="x > 5") + "#\n"})
+    repo.commit({"a.py": "def f(:\n"})
+
+    assert repo.diff("HEAD~1").code == 0
+    assert repo.diff("HEAD~3").code == 1
+    assert repo.diff("HEAD").code == 3
+
+    at = ("--rev", "HEAD~1")
+    assert repo.blame("a.py:2", "x=18", *at).code == 0
+    assert repo.blame("a.py:7", "x=18", *at).code == 1
+    assert repo.blame("a.py:12", "x=18", *at).code == 3
+
+
+WITH_CALL = "x > 0 and x < 100 and is_valid(x)"
+WITHOUT_CALL = "x > 0 and x < 100"
+
+
+def test_case_89_call_answer(repo: Repo) -> None:
+    first = repo.commit({"a.py": module(f=WITH_CALL)})
+    second = repo.commit({"a.py": module(f=WITHOUT_CALL)})
+
+    answered = repo.blame("a.py:2", "x=1, is_valid(x)=True")
+    assert answered.code == 0
+    assert_timeline(repo, answered, [(second, "True"), (first, "True")])
+
+    missing = repo.blame("a.py:2", "x=1")
+    assert missing.code == 3
+    found = re.search(
+        r"UNKNOWN: needs an answer for is_valid\(x\) at ([0-9a-f]{7,})", missing.out
+    )
+    assert found
+    assert first.startswith(found[1])
+
+
+def test_case_90_unsupported_version(repo: Repo) -> None:
+    first = repo.commit({"a.py": module(f="(n := x) > 0 and x < 100")})
+    repo.commit({"a.py": module(f=WITHOUT_CALL)})
+    result = repo.blame("a.py:2", "x=1")
+    assert result.code == 4
+    found = re.search(r"unsupported at ([0-9a-f]{7,})", result.out)
+    assert found
+    assert first.startswith(found[1])
+
+
+@pytest.mark.parametrize(
+    ("condition", "case"),
+    [
+        ("count < limit", "count=5, limit=10"),
+        ("total + tax > 100", "total=90, tax=20"),
+    ],
+)
+def test_case_107_opaque_parts_are_evaluated(
+    repo: Repo, condition: str, case: str
+) -> None:
+    only = repo.commit({"a.py": module(f=condition)})
+    result = repo.blame("a.py:2", case)
+    assert result.code == 0
+    assert_timeline(repo, result, [(only, "True")])
