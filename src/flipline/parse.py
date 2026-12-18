@@ -54,6 +54,9 @@ _CONFLICTS: Final = {
     "len": "used both with len() and with a key",
 }
 
+# A stand-in object can't have its own value for these, so they can't be modelled.
+_FIXED_ATTRIBUTES: Final = ("__class__", "__dict__")
+
 LiteralValue = int | float | str | bool | None
 UseKind = Literal["truth", "order", "equality", "identity", "membership"]
 
@@ -405,7 +408,7 @@ def _is_subject(node: ast.expr) -> bool:
 def _reference(node: ast.expr) -> Reference | None:
     steps: list[Attribute | Key] = []
     while not isinstance(node, ast.Name):
-        if isinstance(node, ast.Attribute):
+        if isinstance(node, ast.Attribute) and node.attr not in _FIXED_ATTRIBUTES:
             steps.append(Attribute(node.attr))
         elif isinstance(node, ast.Subscript):
             key = _key(node.slice)

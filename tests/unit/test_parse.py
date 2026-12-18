@@ -312,6 +312,8 @@ def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> 
         "x[True]",
         "x[1.5]",
         "f(x).name",
+        "x.__class__.__name__",
+        "x.__dict__",
         "x if y else z",
         "f'{x}'",
         "(1, 2)",

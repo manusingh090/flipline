@@ -22,3 +22,5 @@ Decisions not already in `SPEC.md`, one line each.
 - Step 3: `len(...)` of anything but a name with attribute and key steps is an unknown call, including `len(len(x))`.
 - Step 3: the attribute/key and `len()`/key conflicts are checked on every step of a path, and only between references: `x["a"]` inside an unknown call or opaque part conflicts with nothing.
 - Step 3: an identity check models `None`, `True` or `False` only on the right, as `SPEC.md` says, so `None is x` is an opaque part.
+- Step 4: paths through `__class__` or `__dict__` are opaque parts. `SimpleNamespace` always answers these two itself, so `x.__class__.__name__ == "A"` would be false for every candidate and could give a wrong `SAME`.
+- Step 4: `len(x)` together with `x.a` is accepted, as `SPEC.md` section 3.2 says, but no candidate has both a length and the attribute. Such a pair can give a `SAME` that a custom object with both would break.
