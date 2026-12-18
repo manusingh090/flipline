@@ -1,5 +1,6 @@
 """One test per row of the edge-case matrix in SPEC.md section 10."""
 
+import math
 import re
 import time
 from pathlib import Path
@@ -7,9 +8,11 @@ from types import SimpleNamespace as N
 
 import pytest
 from support import (
+    JSON_KEYS,
     Checked,
     check,
     run_cli,
+    run_twice,
 )
 
 NAN = float("nan")
@@ -256,3 +259,121 @@ def test_case_32_attribute_path(tmp_path: Path) -> None:
         label="boundary",
         witness={"self": N(user=N(age=18))},
     )
+
+
+def test_case_33_length_too_large(tmp_path: Path) -> None:
+    started = time.monotonic()
+    result = run_cli(
+        "check", "len(x) > 10000000000", "len(x) >= 10000000001", cwd=tmp_path
+    )
+    assert time.monotonic() - started < 5
+    assert result.code == 3
+    assert result.first_line == "UNKNOWN: length too large"
+
+
+def test_case_34_huge_float(tmp_path: Path) -> None:
+    check("x > 1e308", "False", cwd=tmp_path, verdict="DIFFERENT")
+
+
+def test_case_35_infinity(tmp_path: Path) -> None:
+    check(
+        "x > 100",
+        "x > 100 and x < 1e400",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        witness={"x": math.inf},
+    )
+
+
+def test_case_36_two_attributes(tmp_path: Path) -> None:
+    check(
+        "user.age > 18 and user.active",
+        "user.active and user.age >= 18",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        witness={"user": N(age=18, active=True)},
+    )
+
+
+def test_case_38_text_probe(tmp_path: Path) -> None:
+    check(
+        "x < 5",
+        "x or x < 5",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="crash",
+        witness={"x": "a"},
+    )
+
+
+def test_case_39_identity_or_equality(tmp_path: Path) -> None:
+    check("x is True", "x == True", cwd=tmp_path, verdict="DIFFERENT", witness={"x": 1})
+
+
+def test_case_40_missing_key(tmp_path: Path) -> None:
+    result = check(
+        'data["a"] and data["b"]',
+        'data["b"] and data["a"]',
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="crash",
+    )
+    outcomes = {str(result.data["old"]), str(result.data["new"])}
+    assert "False" in outcomes
+    assert any("KeyError" in text for text in outcomes)
+
+
+def test_case_41_unhashable_in_set(tmp_path: Path) -> None:
+    check(
+        "x in {1, 2}",
+        "x == 1 or x == 2",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="crash",
+        witness={"x": []},
+    )
+
+
+def test_case_42_call_with_other_argument(tmp_path: Path) -> None:
+    result = check("is_valid(x)", "is_valid(y)", cwd=tmp_path, verdict="MAYBE")
+    assert_assumes(result, "is_valid(x)", "is_valid(y)")
+
+
+def test_case_44_neighbouring_floats(tmp_path: Path) -> None:
+    check("x > 1.0", "x >= 1.0000000000000002", cwd=tmp_path, verdict="SAME")
+
+
+def test_case_45_ints_past_2_to_53(tmp_path: Path) -> None:
+    check(
+        "x > 9007199254740993",
+        "x >= 9007199254740994",
+        cwd=tmp_path,
+        verdict="SAME",
+    )
+
+
+def test_case_50_huge_condition(tmp_path: Path) -> None:
+    started = time.monotonic()
+    result = run_cli("check", "x" * 1_000_000, "x", cwd=tmp_path, via_stdin=True)
+    assert time.monotonic() - started < 5
+    assert result.code == 4
+    assert result.first_line.startswith("UNSUPPORTED")
+    assert "input too long" in result.out
+
+
+def test_case_51_not_in_tuple(tmp_path: Path) -> None:
+    check("x not in (1, 2)", "x != 1 and x != 2", cwd=tmp_path, verdict="SAME")
+
+
+def test_case_52_not_in_set(tmp_path: Path) -> None:
+    check("x not in {1, 2}", "not (x in {1, 2})", cwd=tmp_path, verdict="SAME")
+
+
+@pytest.mark.parametrize(
+    "new",
+    ["x >= 18", "18 < x", "ready(x)", "(x := 1) > 18"],
+    ids=["different", "same", "maybe", "unsupported"],
+)
+def test_case_53_check_json(tmp_path: Path, new: str) -> None:
+    result = run_twice("check", "x > 18", new, "--json", cwd=tmp_path)
+    assert list(result.json) == JSON_KEYS
