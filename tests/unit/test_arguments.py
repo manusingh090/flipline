@@ -1,0 +1,92 @@
+import argparse
+
+import pytest
+
+from flipline import cli
+
+
+def test_help_lists_every_command(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["--help"]) == 0
+    out = capsys.readouterr().out
+    for command in ("check", "diff", "blame"):
+        assert f"\n    {command} " in out
+
+
+@pytest.mark.parametrize("command", ["check", "diff", "blame"])
+def test_command_help(command: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main([command, "--help"]) == 0
+    assert capsys.readouterr().out.startswith(f"usage: flipline {command} ")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["check", "x", "y"],
+        ["check", "x", "y", "--json", "--debug"],
+        ["check", "x", "y", "--budget", "1", "--witnesses", "20"],
+        ["check", "x", "y", "--emit-test", "out.py"],
+        ["check", "-5 < x", "x > -5"],
+        ["diff", "767e6b994"],
+        ["diff", "main..feature", "--repo", "celery", "--json", "--debug"],
+        ["blame", "a.py:1", "--case", "x=1"],
+        ["blame", "a.py:1", "--case", "x=1", "--repo", "r", "--rev", "v1", "--json"],
+    ],
+)
+def test_accepted_arguments(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(argv) == 70
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "not implemented\n"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["frobnicate"],
+        ["check", "x"],
+        ["check", "x", "y", "z"],
+        ["check", "x", "y", "--budget", "0"],
+        ["check", "x", "y", "--budget", "-5"],
+        ["check", "x", "y", "--budget", "abc"],
+        ["check", "x", "y", "--witnesses", "0"],
+        ["check", "x", "y", "--witnesses", "21"],
+        ["check", "x", "y", "--witnesses", "abc"],
+        ["check", "x", "y", "--budg", "5"],
+        ["diff"],
+        ["diff", "a", "b"],
+        ["blame", "--case", "x=1"],
+        ["blame", "a.py:1"],
+    ],
+)
+def test_bad_usage(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(argv) == 64
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("usage: flipline")
+    assert "\nerror: " in captured.err
+
+
+def _crash(args: argparse.Namespace) -> int:
+    raise RuntimeError("a bug")
+
+
+def test_internal_error_hides_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "_not_implemented", _crash)
+    assert cli.main(["check", "x", "y"]) == 70
+    assert capsys.readouterr().err == "error: internal error, please report\n"
+
+
+def test_internal_error_with_debug_shows_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "_not_implemented", _crash)
+    assert cli.main(["check", "x", "y", "--debug"]) == 70
+    err = capsys.readouterr().err
+    assert "Traceback" in err
+    assert "RuntimeError: a bug" in err
+    assert err.endswith("error: internal error, please report\n")

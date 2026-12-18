@@ -1,0 +1,163 @@
+"""Command line: argument parsing and the one place errors become exit codes."""
+
+import argparse
+import sys
+import traceback
+from typing import NoReturn
+
+from flipline.errors import EXIT_INTERNAL, InputError, error_message, exit_code
+
+DEFAULT_BUDGET = 200_000
+MAX_WITNESSES = 20
+
+
+class _Parser(argparse.ArgumentParser):
+    # argparse exits with 2 on bad usage, which would read as a MAYBE verdict.
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        raise InputError(message)
+
+
+def _whole_number(text: str) -> int:
+    try:
+        return int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+
+
+def _budget(text: str) -> int:
+    number = _whole_number(text)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
+
+
+def _witness_count(text: str) -> int:
+    number = _whole_number(text)
+    if not 1 <= number <= MAX_WITNESSES:
+        raise argparse.ArgumentTypeError(f"must be from 1 to {MAX_WITNESSES}")
+    return number
+
+
+def _not_implemented(args: argparse.Namespace) -> int:
+    print("not implemented", file=sys.stderr)
+    return EXIT_INTERNAL
+
+
+def _common_options() -> _Parser:
+    common = _Parser(add_help=False)
+    common.add_argument("--json", action="store_true", help="print JSON")
+    common.add_argument(
+        "--debug", action="store_true", help="show the traceback of an internal error"
+    )
+    return common
+
+
+def _add_repo_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--repo",
+        default=".",
+        metavar="PATH",
+        help="the Git repository (default: the current folder)",
+    )
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = _Parser(
+        prog="flipline",
+        description="Show which commit changed what an if condition decides.",
+        allow_abbrev=False,
+    )
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
+    common = _common_options()
+
+    check = commands.add_parser(
+        "check",
+        parents=[common],
+        allow_abbrev=False,
+        help="do two conditions always agree?",
+        description="Check whether two conditions always agree.",
+    )
+    check.add_argument("old", metavar="OLD", help="the old condition")
+    check.add_argument("new", metavar="NEW", help="the new condition")
+    check.add_argument(
+        "--budget",
+        type=_budget,
+        default=DEFAULT_BUDGET,
+        metavar="N",
+        help="most cases to check (default: %(default)s)",
+    )
+    check.add_argument(
+        "--witnesses",
+        type=_witness_count,
+        default=1,
+        metavar="N",
+        help=f"differing inputs to show, 1 to {MAX_WITNESSES} (default: %(default)s)",
+    )
+    check.add_argument(
+        "--emit-test",
+        metavar="PATH",
+        help="write the shown inputs to PATH as a pytest file",
+    )
+    check.set_defaults(run=_not_implemented)
+
+    diff = commands.add_parser(
+        "diff",
+        parents=[common],
+        allow_abbrev=False,
+        help="what did a commit change in its conditions?",
+        description="Show how conditions changed in a commit or between two revisions.",
+    )
+    diff.add_argument(
+        "revisions",
+        metavar="COMMIT|REV1..REV2",
+        help="a commit, compared with its first parent, or two revisions",
+    )
+    _add_repo_option(diff)
+    diff.set_defaults(run=_not_implemented)
+
+    blame = commands.add_parser(
+        "blame",
+        parents=[common],
+        allow_abbrev=False,
+        help="at which commits did the answer for one case flip?",
+        description="Show the commits where a condition's answer for one case flipped.",
+    )
+    blame.add_argument(
+        "location",
+        metavar="FILE:LINE",
+        help="the line of an if, elif or while keyword",
+    )
+    blame.add_argument(
+        "--case",
+        required=True,
+        metavar="ASSIGNMENTS",
+        help="the case to follow, as comma-separated name=value",
+    )
+    _add_repo_option(blame)
+    blame.add_argument(
+        "--rev",
+        default="HEAD",
+        help="revision FILE:LINE refers to (default: %(default)s)",
+    )
+    blame.set_defaults(run=_not_implemented)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run one command and return its exit code."""
+    debug = False
+    try:
+        try:
+            args = _build_parser().parse_args(argv)
+        except SystemExit:
+            return 0  # only --help exits; _Parser.error raises instead
+        debug = args.debug
+        status: int = args.run(args)
+        return status
+    except Exception as error:  # noqa: BLE001 - every bug must end as exit 70
+        code = exit_code(error)
+        if debug and code == EXIT_INTERNAL:
+            traceback.print_exc()
+        print(error_message(error), file=sys.stderr)
+        return code

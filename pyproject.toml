@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flipline"
+version = "0.1.0"
+description = "Shows which commit changed what an if condition decides."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+flipline = "flipline.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2,<10",
+    "hypothesis>=6.177,<7",
+    "ruff>=0.17.8,<0.18",
+    "mypy>=2.5,<2.6",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers -m 'not slow'"
+markers = ["slow: long fuzz runs, excluded by default; run with -m slow"]
+
+[tool.ruff]
+extend-exclude = ["*.md"]
