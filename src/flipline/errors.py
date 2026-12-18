@@ -5,6 +5,9 @@ from typing import Final
 EXIT_INPUT: Final = 64
 EXIT_GIT_OR_FILE: Final = 66
 EXIT_INTERNAL: Final = 70
+EXIT_INTERRUPTED: Final = 130
+
+SHOWN_TEXT: Final = 60
 
 VERDICT_EXIT_CODES: Final[dict[str, int]] = {
     "SAME": 0,
@@ -38,6 +41,23 @@ class InputError(FliplineError):
 
 class GitError(FliplineError):
     """Not a Git repository, unknown commit, missing file, or Git failing."""
+
+
+class Unsupported(Exception):
+    """Syntax outside SPEC.md section 3; becomes the UNSUPPORTED verdict."""
+
+    def __init__(self, kind: str, text: str, line: int, column: int) -> None:
+        super().__init__(kind, text, line, column)
+        self.kind = kind
+        self.text = text
+        self.line = line
+        self.column = column
+
+    def __str__(self) -> str:
+        shown = " ".join(self.text[: SHOWN_TEXT + 1].split())
+        if len(self.text) > SHOWN_TEXT:
+            shown = shown[:SHOWN_TEXT] + "..."
+        return f"{self.kind}: {shown} at line {self.line}, column {self.column}"
 
 
 def exit_code(error: Exception) -> int:

@@ -81,6 +81,20 @@ def test_internal_error_hides_traceback(
     assert capsys.readouterr().err == "error: internal error, please report\n"
 
 
+def _interrupt(args: argparse.Namespace) -> int:
+    raise KeyboardInterrupt
+
+
+def test_ctrl_c_exits_quietly(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli, "_not_implemented", _interrupt)
+    assert cli.main(["check", "x", "y"]) == 130
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
 def test_internal_error_with_debug_shows_traceback(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

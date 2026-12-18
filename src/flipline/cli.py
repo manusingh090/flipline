@@ -5,7 +5,13 @@ import sys
 import traceback
 from typing import NoReturn
 
-from flipline.errors import EXIT_INTERNAL, InputError, error_message, exit_code
+from flipline.errors import (
+    EXIT_INTERNAL,
+    EXIT_INTERRUPTED,
+    InputError,
+    error_message,
+    exit_code,
+)
 
 DEFAULT_BUDGET = 200_000
 MAX_WITNESSES = 20
@@ -155,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
         debug = args.debug
         status: int = args.run(args)
         return status
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
     except Exception as error:  # noqa: BLE001 - every bug must end as exit 70
         code = exit_code(error)
         if debug and code == EXIT_INTERNAL:
