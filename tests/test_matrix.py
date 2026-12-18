@@ -671,3 +671,100 @@ def test_case_97_zero_and_false(tmp_path: Path) -> None:
 def test_case_98_attribute_and_key(tmp_path: Path) -> None:
     result = check("x.a > 1", 'x["a"] > 1', cwd=tmp_path, verdict="UNSUPPORTED")
     assert re.search(r"\bx\b", result.data["reason"])
+
+
+def test_case_100_json_without_witness(tmp_path: Path) -> None:
+    unsupported = run_cli("check", "(n := 5) > 3", "True", "--json", cwd=tmp_path)
+    same = run_cli(
+        "check", "is_valid(x) and y", "y and is_valid(x)", "--json", cwd=tmp_path
+    )
+    assert (unsupported.code, same.code) == (4, 0)
+    for data in (unsupported.json, same.json):
+        assert list(data) == JSON_KEYS
+        assert data["witnesses"] == []
+        for key in ("witness", "old", "new", "label", "replay"):
+            assert data[key] is None
+    assert unsupported.json["assumptions"] == []
+    assert unsupported.json["reason"]
+    assert unsupported.json["cases_checked"] is None
+    assert len(same.json["assumptions"]) == 1
+
+
+def test_case_101_length_and_key(tmp_path: Path) -> None:
+    result = check(
+        "len(items) > 0 and items[0] > 1",
+        "items[0] > 1",
+        cwd=tmp_path,
+        verdict="UNSUPPORTED",
+    )
+    assert "items" in result.data["reason"]
+
+
+def test_case_102_cases_checked(tmp_path: Path) -> None:
+    result = check("not (a and b)", "not a or not b", cwd=tmp_path, verdict="SAME")
+    assert "checked 4 cases" in result.text.out
+    assert result.data["cases_checked"] == 4
+
+
+def test_case_103_notes_use_every_mismatch(tmp_path: Path) -> None:
+    result = check(
+        "x > 18 or x != x",
+        "x >= 19",
+        "--witnesses",
+        "1",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+    )
+    assert len(result.data["witnesses"]) == 1
+    assert result.data["notes"] == []
+    assert "only for fractions" not in result.text.out
+    assert "only if" not in result.text.out
+
+
+def test_case_104_nan_note_with_one_witness(tmp_path: Path) -> None:
+    result = check(
+        "x < 5", "not x >= 5", "--witnesses", "1", cwd=tmp_path, verdict="DIFFERENT"
+    )
+    assert len(result.data["witnesses"]) == 1
+    assert "only if x is NaN" in result.text.first_line
+    assert any("only if x is NaN" in note for note in result.data["notes"])
+
+
+def test_case_105_length_and_set(tmp_path: Path) -> None:
+    check(
+        "len(x) >= 0 and x in {1, 2}",
+        "len(x) >= 0 and x in (1, 2)",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="crash",
+        witness={"x": []},
+    )
+
+
+def test_case_106_opaque_part_never_raises(tmp_path: Path) -> None:
+    result = check("a < b and x", "x and b > a", cwd=tmp_path, verdict="SAME")
+    assert_assumes(result, "a < b")
+
+
+def test_case_108_speed(tmp_path: Path) -> None:
+    # `is None` gives 5 candidates (4.3) and a bare name 2: 5**5 * 2**6 == 200,000.
+    parts = [f"p{i} is None" for i in range(5)] + [f"a{i}" for i in range(6)]
+    old, new = " and ".join(parts), " and ".join(reversed(parts))
+    started = time.monotonic()
+    full = run_cli("check", old, new, "--json", cwd=tmp_path)
+    assert time.monotonic() - started < 20
+    assert full.code == 0
+    assert full.json["cases_checked"] == 200_000
+
+    started = time.monotonic()
+    early = run_cli("check", "x > 18", "x >= 18", cwd=tmp_path)
+    assert time.monotonic() - started < 1
+    assert early.code == 1
+
+
+def test_case_109_stops_early(tmp_path: Path) -> None:
+    result = check(
+        "x > 18", "x >= 18", "--witnesses", "1", cwd=tmp_path, verdict="DIFFERENT"
+    )
+    # 17, 18, 19, -inf, inf, 0, NaN and "a" (4.1, 4.4).
+    assert result.data["cases_checked"] < 8
