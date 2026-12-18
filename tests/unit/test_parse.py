@@ -4,7 +4,7 @@ import warnings
 import pytest
 
 from flipline.errors import InputError, Unsupported, exit_code
-from flipline.parse import parse
+from flipline.parse import Attribute, Key, Reference, Use, parse
 
 
 @pytest.mark.parametrize(
@@ -147,3 +147,80 @@ def test_case_19_names_the_walrus() -> None:
 )
 def test_other_expressions_are_allowed(source: str) -> None:
     assert parse(source)
+
+
+def described(use: Use) -> str:
+    # As text, because 1, 1.0 and True are equal but are different literals.
+    subject = "len " if use.with_len else ""
+    container = " in set" if use.in_set else ""
+    return f"{subject}{use.kind} {list(use.literals)}{container}"
+
+
+def uses(source: str) -> dict[str, list[str]]:
+    references = parse(source).references
+    return {
+        str(name): [described(u) for u in found] for name, found in references.items()
+    }
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("age", {"age": ["truth []"]}),
+        ("not age", {"age": ["truth []"]}),
+        (
+            "a and (b or not c)",
+            {"a": ["truth []"], "b": ["truth []"], "c": ["truth []"]},
+        ),
+        ("True or False", {}),
+        ("x > 18", {"x": ["order [18]"]}),
+        ("18 < x", {"x": ["order [18]"]}),
+        ("x < -5", {"x": ["order [-5]"]}),
+        ("x >= -1.5", {"x": ["order [-1.5]"]}),
+        ("0 < x < 1", {"x": ["order [0]", "order [1]"]}),
+        ("0 < x == 1.0", {"x": ["order [0]", "equality [1.0]"]}),
+        ("x == 'a'", {"x": ["equality ['a']"]}),
+        ("None != x", {"x": ["equality [None]"]}),
+        ("x == x", {"x": ["equality []"]}),
+        ("d['a'] != d[\"a\"]", {"d['a']": ["equality []"]}),
+        ("len(x) == len(x)", {"x": ["len equality []"]}),
+        ("x is None", {"x": ["identity [None]"]}),
+        ("x is not True", {"x": ["identity [True]"]}),
+        ("x in (1, -2, 'a', None)", {"x": ["membership [1, -2, 'a', None]"]}),
+        ("x not in [1]", {"x": ["membership [1]"]}),
+        ("x in {1, 2}", {"x": ["membership [1, 2] in set"]}),
+        ("x in ()", {"x": ["membership []"]}),
+        ("len(x) > 3", {"x": ["len order [3]"]}),
+        ("len(x) and x", {"x": ["len truth []", "truth []"]}),
+        ("len(x.a) in (1, 2)", {"x.a": ["len membership [1, 2]"]}),
+        (
+            "x == 1 or x == 1.0 or x == True",
+            {"x": ["equality [1]", "equality [1.0]", "equality [True]"]},
+        ),
+    ],
+)
+def test_uses_and_literals_of_each_reference(
+    source: str, expected: dict[str, list[str]]
+) -> None:
+    assert uses(source) == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "reference"),
+    [
+        ("age", Reference("age")),
+        ("self.user.age", Reference("self", (Attribute("user"), Attribute("age")))),
+        ("data['event']", Reference("data", (Key("event"),))),
+        ("items[0]", Reference("items", (Key(0),))),
+        ("items[-1]", Reference("items", (Key(-1),))),
+        ("data['a'].b[2]", Reference("data", (Key("a"), Attribute("b"), Key(2)))),
+    ],
+)
+def test_reference_steps(source: str, reference: Reference) -> None:
+    assert list(parse(source).references) == [reference]
+    assert str(reference) == source
+
+
+def test_membership_is_modelled_up_to_1000_elements() -> None:
+    assert "x" in uses(f"x in ({'1,' * 1_000})")
+    assert uses(f"x in ({'1,' * 1_001})") == {}

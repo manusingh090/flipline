@@ -3,13 +3,14 @@
 import ast
 import re
 import warnings
-from dataclasses import dataclass
-from typing import Final
+from dataclasses import dataclass, field
+from typing import Final, Literal
 
 from flipline.errors import InputError, Unsupported
 
 MAX_LENGTH: Final = 10_000
 MAX_DEPTH: Final = 200
+MAX_ELEMENTS: Final = 1_000
 TOO_DEEP: Final = "too deeply nested"
 
 _ALLOWED_NODES: Final = (
@@ -34,12 +35,64 @@ _NODE_KINDS: Final[dict[type[ast.AST], str]] = {
 }
 
 
+_ORDER: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
+_EQUALITY: Final = (ast.Eq, ast.NotEq)
+
+LiteralValue = int | float | str | bool | None
+UseKind = Literal["truth", "order", "equality", "identity", "membership"]
+
+
+@dataclass(frozen=True)
+class Attribute:
+    """The step `.name`."""
+
+    name: str
+
+
+@dataclass(frozen=True)
+class Key:
+    """The step `["value"]` or `[0]`."""
+
+    value: str | int
+
+
+@dataclass(frozen=True)
+class Reference:
+    """A name followed by any attribute and key steps, such as `self.user["x"]`."""
+
+    root: str
+    steps: tuple[Attribute | Key, ...] = ()
+
+    def __str__(self) -> str:
+        return self.root + "".join(
+            f".{step.name}" if isinstance(step, Attribute) else f"[{step.value!r}]"
+            for step in self.steps
+        )
+
+
+@dataclass(frozen=True)
+class Use:
+    """One appearance of a reference, with the literals it is compared with.
+
+    `x == x` is an equality use with no literals. `with_len` means that `len(x)`
+    is used, not `x` itself. Two uses may be equal although their literals are
+    different candidates (`1`, `1.0` and `True`), so don't remove duplicates.
+    """
+
+    kind: UseKind
+    node: ast.expr = field(repr=False, compare=False)
+    literals: tuple[LiteralValue, ...] = ()
+    with_len: bool = False
+    in_set: bool = False
+
+
 @dataclass(frozen=True)
 class Condition:
-    """One parsed condition."""
+    """One parsed condition and what it depends on, in order of appearance."""
 
     source: str
     tree: ast.expr
+    references: dict[Reference, tuple[Use, ...]]
 
 
 def parse(source: str) -> Condition:
@@ -50,7 +103,10 @@ def parse(source: str) -> Condition:
     tree = _syntax_tree(source)
     _check_depth(source, tree)
     _check_nodes(source, tree)
-    return Condition(source, tree)
+    collector = _Collector(source)
+    collector.visit(tree)
+    references = {name: tuple(uses) for name, uses in collector.references.items()}
+    return Condition(source, tree, references)
 
 
 def _check_characters(source: str) -> None:
@@ -131,3 +187,156 @@ def _unsupported(kind: str, source: str, node: ast.expr) -> Unsupported:
     column = len(line.encode()[: node.col_offset].decode()) + 1
     text = ast.get_source_segment(source, node) or ""
     return Unsupported(kind, text, node.lineno, column)
+
+
+class _Collector:
+    def __init__(self, source: str) -> None:
+        self.source = source
+        self.references: dict[Reference, list[Use]] = {}
+
+    def visit(self, node: ast.expr) -> None:
+        """Collect from a boolean operand: the whole condition or a part of it."""
+        match node:
+            case ast.BoolOp(values=operands):
+                for operand in operands:
+                    self.visit(operand)
+            case ast.UnaryOp(op=ast.Not(), operand=operand):
+                self.visit(operand)
+            case ast.Constant(value=bool()):
+                pass
+            case ast.Compare():
+                for use in _comparison_uses(self.source, node) or []:
+                    self.add(use)
+            case _ if _is_subject(node):
+                self.add(_use("truth", node))
+
+    def add(self, use: Use) -> None:
+        reference = _reference(use.node) or _len_argument(use.node)
+        if reference is not None:
+            self.references.setdefault(reference, []).append(use)
+
+
+def _use(
+    kind: UseKind,
+    node: ast.expr,
+    literals: tuple[LiteralValue, ...] = (),
+    in_set: bool = False,
+) -> Use:
+    with_len = _len_argument(node) is not None
+    return Use(kind, node, literals, with_len, in_set)
+
+
+def _comparison_uses(source: str, node: ast.Compare) -> list[Use] | None:
+    """Return the use in each step of a comparison, or None if one can't be modelled."""
+    if len(node.ops) > 1 and not all(
+        isinstance(op, _ORDER + _EQUALITY) for op in node.ops
+    ):
+        return None
+    uses = []
+    operands = [node.left, *node.comparators]
+    for left, op, right in zip(operands, node.ops, operands[1:]):
+        use = _step_use(source, left, op, right)
+        if use is None:
+            return None
+        uses.append(use)
+    return uses
+
+
+def _step_use(
+    source: str, left: ast.expr, op: ast.cmpop, right: ast.expr
+) -> Use | None:
+    if isinstance(op, _ORDER + _EQUALITY) and _literal(left):
+        left, right = right, left
+    if not _is_subject(left):
+        return None
+    literal = _literal(right)
+    if isinstance(op, _ORDER):
+        return _use("order", left, literal) if _is_number(literal) else None
+    if isinstance(op, _EQUALITY):
+        same = _is_subject(right) and _text(source, left) == _text(source, right)
+        return _use("equality", left, literal) if literal or same else None
+    if isinstance(op, (ast.Is, ast.IsNot)):
+        singleton = literal and (literal[0] is None or isinstance(literal[0], bool))
+        return _use("identity", left, literal) if singleton else None
+    elements = _elements(right)
+    if elements is None:
+        return None
+    return _use("membership", left, elements, in_set=isinstance(right, ast.Set))
+
+
+def _text(source: str, node: ast.expr) -> str:
+    """Return the node's normalised text."""
+    try:
+        return ast.unparse(node)
+    except ValueError:
+        # unparse can't write ints of over 4,300 digits or, before Python 3.12, some
+        # f-strings. The source text is less normalised but just as exact.
+        text = ast.get_source_segment(source, node)
+        assert text is not None
+        return text
+
+
+def _is_subject(node: ast.expr) -> bool:
+    return _reference(node) is not None or _len_argument(node) is not None
+
+
+def _reference(node: ast.expr) -> Reference | None:
+    steps: list[Attribute | Key] = []
+    while not isinstance(node, ast.Name):
+        if isinstance(node, ast.Attribute):
+            steps.append(Attribute(node.attr))
+        elif isinstance(node, ast.Subscript):
+            key = _key(node.slice)
+            if key is None:
+                return None
+            steps.append(key)
+        else:
+            return None
+        node = node.value
+    return Reference(node.id, tuple(reversed(steps)))
+
+
+def _key(node: ast.expr) -> Key | None:
+    match _literal(node):
+        case (bool(),):
+            return None
+        case (str() | int() as value,):
+            return Key(value)
+    return None
+
+
+def _len_argument(node: ast.expr) -> Reference | None:
+    match node:
+        case ast.Call(func=ast.Name(id="len"), args=[argument], keywords=[]):
+            return _reference(argument)
+    return None
+
+
+def _literal(node: ast.expr) -> tuple[LiteralValue, ...]:
+    """Return the literal's value in a 1-tuple, or () if the node isn't a literal."""
+    match node:
+        case ast.Constant(value=None | str() | int() | float() as value):
+            return (value,)
+        case ast.UnaryOp(
+            op=ast.USub(), operand=ast.Constant(value=int() | float() as number)
+        ) if not isinstance(number, bool):
+            return (-number,)
+    return ()
+
+
+def _is_number(literal: tuple[object, ...]) -> bool:
+    return (
+        bool(literal)
+        and isinstance(literal[0], (int, float))
+        and not isinstance(literal[0], bool)
+    )
+
+
+def _elements(node: ast.expr) -> tuple[LiteralValue, ...] | None:
+    """Return the values in a collection of literals, or None if it isn't one."""
+    if not isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return None
+    literals = [_literal(element) for element in node.elts]
+    if len(literals) > MAX_ELEMENTS or () in literals:
+        return None
+    return tuple(literal[0] for literal in literals)
