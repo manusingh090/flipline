@@ -224,3 +224,55 @@ def test_reference_steps(source: str, reference: Reference) -> None:
 def test_membership_is_modelled_up_to_1000_elements() -> None:
     assert "x" in uses(f"x in ({'1,' * 1_000})")
     assert uses(f"x in ({'1,' * 1_001})") == {}
+
+
+def unknowns(source: str) -> dict[str, list[str]]:
+    found = parse(source).unknowns
+    return {key: [described(use) for use in found[key].uses] for key in found}
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("is_valid(x)", {"is_valid(x)": ["truth []"]}),
+        ("not is_valid( x )", {"is_valid(x)": ["truth []"]}),
+        ("f(x) and f(y)", {"f(x)": ["truth []"], "f(y)": ["truth []"]}),
+        ("f(\"a\") or f('a')", {"f('a')": ["truth []", "truth []"]}),
+        ("obj.count() > 3", {"obj.count()": ["order [3]"]}),
+        ("3 < f() < 5 or f()", {"f()": ["order [3]", "order [5]", "truth []"]}),
+        ("f() in {1, 2}", {"f()": ["membership [1, 2] in set"]}),
+        ("f() is None", {"f()": ["identity [None]"]}),
+        ("f() == f()", {"f()": ["equality []"]}),
+        ("a.b().c()", {"a.b().c()": ["truth []"]}),
+        ("len(f(x)) > 3", {"len(f(x))": ["order [3]"]}),
+        ("len(x, y)", {"len(x, y)": ["truth []"]}),
+        ("len(len(x))", {"len(len(x))": ["truth []"]}),
+    ],
+)
+def test_unknown_calls_and_their_uses(
+    source: str, expected: dict[str, list[str]]
+) -> None:
+    assert unknowns(source) == expected
+
+
+def test_names_inside_an_unknown_call_are_not_references() -> None:
+    assert uses("is_valid(x) and y") == {"y": ["truth []"]}
+
+
+def test_every_unknown_node_leads_to_its_key() -> None:
+    condition = parse("f( x ) > 1 and f(x)")
+    nodes = [use.node for use in condition.unknowns["f(x)"].uses]
+    assert condition.unknown_nodes == dict.fromkeys(nodes, "f(x)")
+    assert [node.col_offset for node in nodes] == [0, 15]
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ("0x" + "f" * 4_000, "0x" + "e" * 4_000),
+        ("f'{\"\u200b\"}'", "f'{\"\u200c\"}'"),
+    ],
+)
+def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> None:
+    assert len(parse(f"f({one}) or f({one})").unknowns) == 1
+    assert len(parse(f"f({one}) or f({other})").unknowns) == 2

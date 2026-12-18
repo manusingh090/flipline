@@ -72,7 +72,7 @@ class Reference:
 
 @dataclass(frozen=True)
 class Use:
-    """One appearance of a reference, with the literals it is compared with.
+    """One appearance of a reference or unknown call, with the literals it is compared with.
 
     `x == x` is an equality use with no literals. `with_len` means that `len(x)`
     is used, not `x` itself. Two uses may be equal although their literals are
@@ -87,12 +87,26 @@ class Use:
 
 
 @dataclass(frozen=True)
+class Unknown:
+    """A call whose answer Flipline can't work out."""
+
+    text: str
+    uses: tuple[Use, ...]
+
+
+@dataclass(frozen=True)
 class Condition:
-    """One parsed condition and what it depends on, in order of appearance."""
+    """One parsed condition and what it depends on, in order of appearance.
+
+    `unknowns` is keyed by normalised text: equal keys always have the same answer.
+    `unknown_nodes` gives the key of each node in `tree` that is an unknown.
+    """
 
     source: str
     tree: ast.expr
     references: dict[Reference, tuple[Use, ...]]
+    unknowns: dict[str, Unknown]
+    unknown_nodes: dict[ast.expr, str]
 
 
 def parse(source: str) -> Condition:
@@ -105,8 +119,13 @@ def parse(source: str) -> Condition:
     _check_nodes(source, tree)
     collector = _Collector(source)
     collector.visit(tree)
-    references = {name: tuple(uses) for name, uses in collector.references.items()}
-    return Condition(source, tree, references)
+    return Condition(
+        source,
+        tree,
+        collector.references,
+        collector.unknowns,
+        collector.unknown_nodes,
+    )
 
 
 def _check_characters(source: str) -> None:
@@ -192,7 +211,9 @@ def _unsupported(kind: str, source: str, node: ast.expr) -> Unsupported:
 class _Collector:
     def __init__(self, source: str) -> None:
         self.source = source
-        self.references: dict[Reference, list[Use]] = {}
+        self.references: dict[Reference, tuple[Use, ...]] = {}
+        self.unknowns: dict[str, Unknown] = {}
+        self.unknown_nodes: dict[ast.expr, str] = {}
 
     def visit(self, node: ast.expr) -> None:
         """Collect from a boolean operand: the whole condition or a part of it."""
@@ -213,7 +234,14 @@ class _Collector:
     def add(self, use: Use) -> None:
         reference = _reference(use.node) or _len_argument(use.node)
         if reference is not None:
-            self.references.setdefault(reference, []).append(use)
+            self.references[reference] = (*self.references.get(reference, ()), use)
+        else:
+            self.add_unknown(_text(self.source, use.node), use)
+
+    def add_unknown(self, key: str, use: Use) -> None:
+        known = self.unknowns.get(key) or Unknown(_text(self.source, use.node), ())
+        self.unknowns[key] = Unknown(known.text, (*known.uses, use))
+        self.unknown_nodes[use.node] = key
 
 
 def _use(
@@ -277,7 +305,7 @@ def _text(source: str, node: ast.expr) -> str:
 
 
 def _is_subject(node: ast.expr) -> bool:
-    return _reference(node) is not None or _len_argument(node) is not None
+    return isinstance(node, ast.Call) or _reference(node) is not None
 
 
 def _reference(node: ast.expr) -> Reference | None:
