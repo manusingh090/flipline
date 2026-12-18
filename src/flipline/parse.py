@@ -50,6 +50,11 @@ _MIRRORED: Final[dict[type[ast.cmpop], type[ast.cmpop]]] = {
     ast.IsNot: ast.IsNot,
 }
 
+_CONFLICTS: Final = {
+    "attribute": "reached both by attribute and by key",
+    "len": "used both with len() and with a key",
+}
+
 LiteralValue = int | float | str | bool | None
 UseKind = Literal["truth", "order", "equality", "identity", "membership"]
 
@@ -119,6 +124,56 @@ class Condition:
     references: dict[Reference, tuple[Use, ...]]
     unknowns: dict[str, Unknown]
     unknown_nodes: dict[ast.expr, str]
+
+
+@dataclass(frozen=True)
+class Pair:
+    """Two conditions and everything either of them depends on."""
+
+    old: Condition
+    new: Condition
+    references: dict[Reference, tuple[Use, ...]]
+    unknowns: dict[str, Unknown]
+
+
+def parse_pair(old: str, new: str) -> Pair:
+    """Parse two conditions to compare; raise as `parse` does, or if they conflict."""
+    conditions = parse(old), parse(new)
+    _check_shapes(*conditions)
+    references: dict[Reference, tuple[Use, ...]] = {}
+    unknowns: dict[str, Unknown] = {}
+    for condition in conditions:
+        for reference, uses in condition.references.items():
+            references[reference] = references.get(reference, ()) + uses
+        for key, unknown in condition.unknowns.items():
+            known = unknowns.get(key) or Unknown(unknown.text, ())
+            unknowns[key] = Unknown(known.text, known.uses + unknown.uses)
+    return Pair(*conditions, references, unknowns)
+
+
+def _check_shapes(*conditions: Condition) -> None:
+    # One candidate value can't be both an object and a dict, nor a text and a dict.
+    seen: set[tuple[Reference, str]] = set()
+    for condition in conditions:
+        for reference, uses in condition.references.items():
+            for use in uses:
+                for node, shape in _shapes(reference, use):
+                    seen.add((node, shape))
+                    for other, conflict in _CONFLICTS.items():
+                        if {(node, "key"), (node, other)} <= seen:
+                            kind = f"{node} {conflict}"
+                            raise _unsupported(kind, condition.source, use.node)
+
+
+def _shapes(reference: Reference, use: Use) -> list[tuple[Reference, str]]:
+    shapes = [
+        (
+            Reference(reference.root, reference.steps[:index]),
+            "attribute" if isinstance(step, Attribute) else "key",
+        )
+        for index, step in enumerate(reference.steps)
+    ]
+    return [*shapes, (reference, "len")] if use.with_len else shapes
 
 
 def parse(source: str) -> Condition:

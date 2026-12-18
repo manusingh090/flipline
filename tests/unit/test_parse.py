@@ -4,7 +4,7 @@ import warnings
 import pytest
 
 from flipline.errors import InputError, Unsupported, exit_code
-from flipline.parse import Attribute, Key, Reference, Use, parse
+from flipline.parse import Attribute, Key, Reference, Use, parse, parse_pair
 
 
 @pytest.mark.parametrize(
@@ -354,3 +354,76 @@ def test_same_opaque_part_written_twice_is_found_once() -> None:
 
 def test_not_is_outside_the_opaque_part() -> None:
     assert list(parse("not b > a").unknowns) == ["a < b"]
+
+
+ATTRIBUTE_AND_KEY = "x reached both by attribute and by key"
+LEN_AND_KEY = "items used both with len() and with a key"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "kind", "text", "column"),
+    [
+        ("x.a > 1", 'x["a"] > 1', ATTRIBUTE_AND_KEY, 'x["a"]', 1),
+        ('x["a"] > 1', "y and x.b", ATTRIBUTE_AND_KEY, "x.b", 7),
+        ('x.a and x["b"].c', "x", ATTRIBUTE_AND_KEY, 'x["b"].c', 9),
+        ("x", "x.a.b in (1, 2) or x[0]", ATTRIBUTE_AND_KEY, "x[0]", 20),
+        ("x.y.a", "x.y[0]", "x.y reached both by attribute and by key", "x.y[0]", 1),
+        (
+            "len(items) > 0 and items[0] > 1",
+            "items[0] > 1",
+            LEN_AND_KEY,
+            "items[0]",
+            20,
+        ),
+        ("items[0]", "len(items) > 1", LEN_AND_KEY, "len(items)", 1),
+        (
+            "a[0][1]",
+            "len(a[0])",
+            "a[0] used both with len() and with a key",
+            "len(a[0])",
+            1,
+        ),
+    ],
+)
+def test_cases_98_and_101_conflicting_shapes(
+    old: str, new: str, kind: str, text: str, column: int
+) -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse_pair(old, new)
+    error = caught.value
+    assert (error.kind, error.text) == (kind, text)
+    assert (error.line, error.column) == (1, column)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('self.user["x"] > 1', "self.name"),
+        ('data["a"].b', 'data["b"]["c"]'),
+        ("len(items[0]) > 1", "items[1]"),
+        ("x.a > 1", 'f(x["a"])'),
+        ("x.a > 1", 'x["a"] > y'),
+        ("len(x) > 1", "x"),
+    ],
+)
+def test_shapes_that_do_not_conflict(old: str, new: str) -> None:
+    assert parse_pair(old, new)
+
+
+def test_a_pair_combines_the_uses_of_both_conditions() -> None:
+    pair = parse_pair("x > 1 and a < b", "b > a or x == 2 or f(x)")
+    found = {str(name): pair.references[name] for name in pair.references}
+    assert {name: [described(use) for use in found[name]] for name in found} == {
+        "x": ["order [1]", "equality [2]"]
+    }
+    assert {key: len(pair.unknowns[key].uses) for key in pair.unknowns} == {
+        "a < b": 2,
+        "f(x)": 1,
+    }
+
+
+@pytest.mark.parametrize("source", ["", "x <", "x\0"])
+def test_case_23_input_errors_on_either_side(source: str) -> None:
+    for pair in ((source, "x"), ("x", source)):
+        with pytest.raises(InputError, match="at line 1, column"):
+            parse_pair(*pair)
