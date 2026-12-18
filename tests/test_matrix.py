@@ -538,3 +538,136 @@ def test_case_75_emit_test(tmp_path: Path) -> None:
     # One extra line says why nothing was written.
     extra = len(result.text.splitlines()) - len(plain.text.splitlines())
     assert extra == 1
+
+
+def test_case_77_split_chain(tmp_path: Path) -> None:
+    check("0 < x < 1", "x > 0 and x < 1", cwd=tmp_path, verdict="SAME")
+
+
+def test_case_78_length_of_none(tmp_path: Path) -> None:
+    check(
+        "len(x) > 0",
+        "x",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="crash",
+        witness={"x": None},
+    )
+
+
+def test_case_79_long_text_is_truthy(tmp_path: Path) -> None:
+    check("len(x) > 3", "len(x) > 3 and x", cwd=tmp_path, verdict="SAME")
+
+
+def test_case_80_tautology(tmp_path: Path) -> None:
+    check("True", "x or not x", cwd=tmp_path, verdict="SAME")
+
+
+def test_case_81_call_compared_with_ints(tmp_path: Path) -> None:
+    result = check("obj.count() > 3", "obj.count() >= 4", cwd=tmp_path, verdict="MAYBE")
+    note = "SAME if obj.count() returns whole numbers"
+    assert any(note in text for text in result.data["notes"])
+    assert note in result.text.out
+
+
+def test_case_82_identity_with_int_is_opaque(tmp_path: Path) -> None:
+    result = check("x is 5", "x == 5", cwd=tmp_path, verdict="MAYBE")
+    assert_assumes(result, "x is 5")
+
+
+def test_case_83_int_key(tmp_path: Path) -> None:
+    check(
+        "items[0] > 1",
+        "items[0] >= 2",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="fraction",
+        witness={"items": {0: 1.5}},
+    )
+
+
+def test_case_87_none_check_after_use(tmp_path: Path) -> None:
+    check(
+        "x is None or x < 5",
+        "x < 5 or x is None",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="crash",
+        witness={"x": None},
+    )
+
+
+def test_case_88_length_or_truthiness(tmp_path: Path) -> None:
+    result = check("len(x) > 0", "x", cwd=tmp_path, verdict="DIFFERENT", label="crash")
+    assert "TypeError" in result.text.out
+
+
+def test_case_91_negative_literals(tmp_path: Path) -> None:
+    check(
+        "x < -5",
+        "x <= -6",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="fraction",
+        witness={"x": -5.5},
+    )
+
+
+def test_case_92_attribute_then_key(tmp_path: Path) -> None:
+    check(
+        'self.user["x"] > 1',
+        'self.user["x"] >= 2',
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="fraction",
+        witness={"self": N(user={"x": 1.5})},
+    )
+
+
+def test_case_93_truthy_without_length(tmp_path: Path) -> None:
+    check(
+        "not x or len(x) > 0",
+        "True",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="crash",
+        witness={"x": 1},
+    )
+
+
+@pytest.mark.parametrize("old", ["x < None", "x < True"])
+def test_case_94_ordering_against_constant_is_opaque(tmp_path: Path, old: str) -> None:
+    result = check(old, "x == 1", cwd=tmp_path, verdict="MAYBE")
+    assert len(result.data["assumptions"]) == 1
+
+
+def test_case_95_mixed_chain_is_opaque(tmp_path: Path) -> None:
+    result = check("0 < x in (1, 2)", "x == 1", cwd=tmp_path, verdict="MAYBE")
+    assert_assumes(result, "0 < x in (1, 2)")
+
+
+def test_case_96_none_inside_path(tmp_path: Path) -> None:
+    result = check(
+        "user.profile.age > 18",
+        "user.profile is not None and user.profile.age > 18",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="crash",
+        witness={"user": N(profile=None)},
+    )
+    assert "AttributeError" in result.text.out
+
+
+def test_case_97_zero_and_false(tmp_path: Path) -> None:
+    check(
+        "x == 0",
+        "x == 0 and x is not False",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        witness={"x": False},
+    )
+
+
+def test_case_98_attribute_and_key(tmp_path: Path) -> None:
+    result = check("x.a > 1", 'x["a"] > 1', cwd=tmp_path, verdict="UNSUPPORTED")
+    assert re.search(r"\bx\b", result.data["reason"])
