@@ -427,20 +427,19 @@ def test_case_55_replay(
 def test_case_56_internal_error(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import flipline.cli
-    import flipline.compare
+    from flipline import cli, compare
 
     def broken(*args: object, **kwargs: object) -> None:
         raise RuntimeError("broken on purpose")
 
-    monkeypatch.setattr(flipline.compare, "check", broken)
+    monkeypatch.setattr(compare, "check", broken)
 
-    assert flipline.cli.main(["check", "x > 1", "x > 2"]) == 70
+    assert cli.main(["check", "x > 1", "x > 2"]) == 70
     quiet = "".join(capsys.readouterr())
     assert "internal error, please report" in quiet
     assert "Traceback" not in quiet
 
-    assert flipline.cli.main(["check", "x > 1", "x > 2", "--debug"]) == 70
+    assert cli.main(["check", "x > 1", "x > 2", "--debug"]) == 70
     debug = "".join(capsys.readouterr())
     assert "internal error, please report" in debug
     assert "Traceback" in debug

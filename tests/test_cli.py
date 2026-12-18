@@ -95,15 +95,14 @@ def test_bad_condition_exits_64(tmp_path: Path, condition: str, line: int) -> No
 def test_internal_error_exits_70(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import flipline.cli
-    import flipline.compare
+    from flipline import cli, compare
 
     def broken(*args: object, **kwargs: object) -> None:
         raise ZeroDivisionError("broken on purpose")
 
-    monkeypatch.setattr(flipline.compare, "check", broken)
+    monkeypatch.setattr(compare, "check", broken)
     for options in ([], ["--json"]):
-        assert flipline.cli.main(["check", "x", "y", *options]) == 70
+        assert cli.main(["check", "x", "y", *options]) == 70
         printed = "".join(capsys.readouterr())
         assert "internal error, please report" in printed
         assert "Traceback" not in printed
@@ -114,14 +113,13 @@ def test_interrupt_exits_130(
 ) -> None:
     # Ctrl-C reaches Python as KeyboardInterrupt. Raising it here tests the handling
     # on every platform without racing a real signal against a short run.
-    import flipline.cli
-    import flipline.compare
+    from flipline import cli, compare
 
     def interrupted(*args: object, **kwargs: object) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(flipline.compare, "check", interrupted)
-    assert flipline.cli.main(["check", "x", "y"]) == 130
+    monkeypatch.setattr(compare, "check", interrupted)
+    assert cli.main(["check", "x", "y"]) == 130
     assert "".join(capsys.readouterr()) == ""
 
 
@@ -196,18 +194,22 @@ def test_hostile_condition_never_crashes(tmp_path: Path, condition: str) -> None
 
 @pytest.mark.parametrize("options", [[], ["--json"]], ids=["text", "json"])
 @pytest.mark.parametrize(
-    "pair",
+    ("pair", "verdict"),
     [
-        *PAIRS.values(),
-        ("x in {3, 1, 2} and a.p and a.q", "a.q and a.p and x in {1, 2, 3}"),
-        ("f(x) and g(y) and a < b", "g(y) and h(z)"),
+        *((pair, verdict) for verdict, pair in PAIRS.items()),
+        (
+            ("x in {3, 1, 2} and a.p and a.q", "a.q and a.p and x in {1, 2, 3}"),
+            "DIFFERENT",
+        ),
+        (("f(x) and g(y) and a < b", "g(y) and h(z)"), "MAYBE"),
     ],
     ids=[*PAIRS, "sets_and_attributes", "several_calls"],
 )
 def test_check_is_repeatable(
-    tmp_path: Path, pair: tuple[str, str], options: list[str]
+    tmp_path: Path, pair: tuple[str, str], verdict: str, options: list[str]
 ) -> None:
-    run_twice("check", *pair, "--witnesses", "20", *options, cwd=tmp_path)
+    command = ["check", *pair, "--witnesses", "20", *options]
+    assert run_twice(*command, cwd=tmp_path).code == EXIT_CODES[verdict]
 
 
 # --- diff: exit rules and report (7) ----------------------------------------------

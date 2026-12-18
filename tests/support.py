@@ -115,6 +115,7 @@ def run_twice(*args: str, cwd: Path) -> Result:
     first = run_cli(*args, cwd=cwd, env={"PYTHONHASHSEED": "1"})
     second = run_cli(*args, cwd=cwd, env={"PYTHONHASHSEED": "2"})
     assert first == second
+    assert first.out.strip()
     return first
 
 
