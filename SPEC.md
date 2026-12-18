@@ -69,7 +69,7 @@ For each reference, `values_for(ref, uses) -> list[Value]` builds a finite list 
 
 Each `Value` carries the Python value and its replay text (section 6.3).
 
-The candidate lists from **every** rule in 4.1–4.8 that applies to any use of the reference, in either condition, are combined. For example, `x` used with both `len(x)` and `x in {1, 2}` gets the text lengths, `None`, `1` **and** the unhashable `[]` (row 105).
+The candidate lists from **every** rule in 4.1–4.9 that applies to any use of the reference, in either condition, are combined. For example, `x` used with both `len(x)` and `x in {1, 2}` gets the text lengths, `None`, `1` **and** the unhashable `[]` (row 105).
 
 The final list has no duplicates: two candidates are the same when they have the same type and the same `repr` (all NaNs count as one). `0`, `0.0` and `False` are different candidates, because `is` and `type` tell them apart. The budget (5.3) counts the list after this step.
 
@@ -106,7 +106,7 @@ One wrong-type value per context, so a crash on only one side is found:
 
 ### 4.5 `len(x)`
 
-`x` is modelled as text. For each length literal `k`: text of length `k-1`, `k`, `k+1` (negative lengths dropped) and `""`. Plus, always, `None` and the truthy non-sized value `1`, both of which make `len()` raise `TypeError` but differ in truthiness (row 93). A length literal over 10,000 → `UNKNOWN: length too large`. Lists, tuples and dicts give the same `len()` and truthiness as text, so they add nothing; the README says so.
+`x` is modelled as text. For each length literal `k`: text of length `k-1`, `k`, `k+1` (negative lengths dropped) and `""`. Plus, always, `None` and the truthy non-sized value `1`, both of which make `len()` raise `TypeError` but differ in truthiness (row 93). A length literal over 10,000 → `UNKNOWN: length too large`. Lists, tuples and dicts give the same `len()` and truthiness as text, so they add nothing beyond 4.9; the README says so.
 
 ### 4.6 Attribute and subscript paths
 
@@ -126,6 +126,21 @@ Keys are text or int literals. A dict node additionally gets `{}` as a candidate
 Each distinct call text (normalised with `ast.unparse`) is an independent unknown with candidates `True` and `False`. Opaque parts (3.1) follow every rule in this section too. Same text means same answer. Same function with different arguments means independent answers. Unknown calls and opaque parts never raise and have no side effects, and are assumed independent of every other part of the condition. These assumptions are printed with any verdict that depends on them, naming each one (`assumes a < b gives a fixed yes/no without error`).
 
 An unknown call used inside a comparison (`obj.count() > 3`) gets the candidates of 4.1–4.4 as if it were a reference, instead of `True`/`False`. It still counts as an unknown call for the `MAYBE` rule. When the verdict is `MAYBE` and an unknown call is compared only with int literals, Flipline also checks the pair once more with whole-number candidates only for that call, and adds the result as a note: `SAME if obj.count() returns whole numbers` or `DIFFERENT if ...` with that witness (row 81).
+
+### 4.9 Extra candidates
+
+Sections 4.3 to 4.7 alone can miss a real input and give a wrong `SAME`, or a wrong `only if` note. So these candidates are added, each only where the named uses of one reference occur in the pair:
+
+- `in` / `not in` with a collection that is empty or contains `None`, `True` or `False`: the values of 4.3
+- `==`, `!=`, `in` or `not in` with `True`: `2`
+- membership in a set literal together with truthiness: `[0]`
+- membership in a set literal together with `len()`: a list of every needed length, and an object with no attributes (`N()`)
+- `len()` together with numeric ordering: `object()`
+- the text literal `""` together with truthiness or `len()`: `()`
+- `len()` with no length literal: a non-empty text. A fraction or boolean compared with `len()` counts as a length literal, rounded down
+- a dict used alone as well as by key: a non-empty dict with none of the keys
+
+A text made for a length (4.5) never equals a text literal of the pair, unless it is `""`. A value chosen to stand for a gap (4.1) is never `0.0`, because `0.0` is false and the rest of its gap is true.
 
 ## 5. Evaluation and verdicts
 
@@ -172,7 +187,7 @@ Every witness carries one kind label explaining why it was chosen, picked from t
 3. `NaN` — the witness contains `NaN`
 4. `fraction` — the witness contains a non-integer float
 5. `membership` — the differing comparison is `in`/`not in`
-6. `truthiness` — the witness value is one of `None`, `0`, `""`, `False` used alone
+6. `truthiness` — every value in the witness is one of `None`, `0`, `""`, `False`, and each of those references is used alone in at least one of the two conditions
 7. `boundary` — otherwise
 
 When every disagreeing combination contains `NaN`, the verdict line adds `only if <var> is NaN`; when every one contains a non-integer float, `only for fractions`.
@@ -189,7 +204,7 @@ When every disagreeing combination contains `NaN`, the verdict line adds `only i
 
 ### 6.1 Witness choice
 
-Among disagreeing combinations, show the simplest: rank each value `bool` < `int` < `str` < `None` < object/dict/list < non-integer float < `inf` < `NaN`, then smaller absolute value, then shorter text. Compare combinations by the sum of ranks. Ties are broken by comparing, variable by variable in sorted name order, the replay texts as plain strings. Enumeration order follows this exact ordering, so the first mismatch found is the simplest and the order is fully deterministic.
+Among disagreeing combinations, show the simplest: rank each value `bool` < `int` < `str` < `None` < object/dict/list < non-integer float < `inf` < `NaN`, then smaller absolute value, then shorter text. Among objects and dicts, those with fewer missing children (at any depth) come first, then those with the smaller sum of their children's ranks. Compare combinations by the sum of ranks. Ties are broken by comparing, variable by variable in sorted name order, the replay texts as plain strings. Enumeration order follows this exact ordering, so the first mismatch found is the simplest and the order is fully deterministic.
 
 ### 6.2 `check`
 
@@ -245,7 +260,7 @@ celery/app/amqp.py:525  AMQP.send_task_message
   old: not exchange or not routing_key and exchange_type == 'direct'
   new: (not exchange or not routing_key) and exchange_type == 'direct'
   DIFFERENT (boundary)
-    exchange='', routing_key='', exchange_type=''
+    exchange=False, routing_key=False, exchange_type=False
     old: True
     new: False
 ```
@@ -365,7 +380,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 1 | `x > 18` | `x >= 18` | DIFFERENT boundary, witness x=18 |
 | 2 | `not (age < 18 or banned)` | `age >= 18 and not banned` | DIFFERENT NaN (only if age is NaN) |
 | 3 | `not (a and b)` | `not a or not b` | SAME |
-| 4 | `0 < x < 1` | `False` | DIFFERENT fraction, witness x=0.5 |
+| 4 | `0 < x < 1` | `False` | DIFFERENT crash, witness x="a" |
 | 5 | `x < 5` | `not x >= 5` | DIFFERENT NaN |
 | 6 | `x == x` | `True` | DIFFERENT NaN |
 | 7 | `not x` | `x is None` | DIFFERENT truthiness |
@@ -375,7 +390,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 11 | `x is not None and x.flag` | `x.flag and x is not None` | DIFFERENT crash, witness x=None (False vs AttributeError) |
 | 12 | `a and b or c` | `a and (b or c)` | DIFFERENT, witness a=False, b=False, c=True |
 | 13 | `not exchange or not routing_key and exchange_type == 'direct'` | `(not exchange or not routing_key) and exchange_type == 'direct'` | DIFFERENT |
-| 14 | `batch_size is not None and batch_size < 0` | `batch_size is not None and batch_size <= 0` | DIFFERENT boundary, witness batch_size=0 |
+| 14 | `batch_size is not None and batch_size < 0` | `batch_size is not None and batch_size <= 0` | DIFFERENT boundary, witness batch_size=False |
 | 15 | `is_valid(x) and y` | `y and is_valid(x)` | SAME, assumptions list the unknown-call rule |
 | 16 | `is_valid(x)` | `is_ok(x)` | MAYBE |
 | 17 | `a < b` | `b > a` | SAME, assumption printed for opaque part `a < b` (normalised) |
@@ -399,7 +414,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 35 | `x > 100` | `x > 100 and x < 1e400` | DIFFERENT, witness x=inf |
 | 36 | `user.age > 18 and user.active` | `user.active and user.age >= 18` | DIFFERENT, witness user=N(age=18, active=True) |
 | 37 | diff: one `if` deleted, an unrelated `if` added in the same function | — | removed + added, UNKNOWN ambiguous condition match |
-| 38 | `x < 5` | `x or x < 5` | DIFFERENT crash, witness x="a" |
+| 38 | `x < 5` | `x or x < 5` | DIFFERENT boundary, witness x=5 |
 | 39 | `x is True` | `x == True` | DIFFERENT, witness x=1 |
 | 40 | `data["a"] and data["b"]` | `data["b"] and data["a"]` | DIFFERENT crash (False vs KeyError) |
 | 41 | `x in {1, 2}` | `x == 1 or x == 2` | DIFFERENT crash, witness x=[] |
@@ -439,7 +454,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 75 | row 1 with `--emit-test out.py`; again with out.py existing; row 3 with `--emit-test out2.py` | — | out.py written, `python -m pytest out.py` passes without Flipline installed; second run exit 64, file unchanged; SAME writes no file, exit 0 |
 | 76 | `diff A..B` across a file rename with a changed condition | — | reported under the new path, compared with the old path's condition |
 | 77 | `0 < x < 1` | `x > 0 and x < 1` | SAME (both raise TypeError on `"a"`) |
-| 78 | `len(x) > 0` | `x` | DIFFERENT crash, witness x=None |
+| 78 | `len(x) > 0` | `x` | DIFFERENT crash, witness x=False |
 | 79 | `len(x) > 3` | `len(x) > 3 and x` | SAME |
 | 80 | `True` | `x or not x` | SAME |
 | 81 | `obj.count() > 3` | `obj.count() >= 4` | MAYBE, with the note `SAME if obj.count() returns whole numbers` |
@@ -454,7 +469,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 90 | blame where an older version of the condition uses `:=` | — | walk stops `unsupported at <commit>`, exit 4 if no flip before it |
 | 91 | `x < -5` | `x <= -6` | DIFFERENT fraction, witness x=-5.5 |
 | 92 | `self.user["x"] > 1` | `self.user["x"] >= 2` | DIFFERENT fraction, replay builds `self=N(user={"x": 1.5})` |
-| 93 | `not x or len(x) > 0` | `True` | DIFFERENT crash, witness x=1 |
+| 93 | `not x or len(x) > 0` | `True` | DIFFERENT crash, witness x=True |
 | 94 | `x < None`; `x < True` | `x == 1` | MAYBE, opaque part |
 | 95 | `0 < x in (1, 2)` | `x == 1` | MAYBE, opaque part |
 | 96 | `user.profile.age > 18` | `user.profile is not None and user.profile.age > 18` | DIFFERENT crash, witness user=N(profile=None) |
