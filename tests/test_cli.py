@@ -6,6 +6,9 @@ from pathlib import Path
 import pytest
 from git_support import (
     Repo,
+    assert_skipped,
+    module,
+    reported_pairs,
 )
 from support import (
     EXIT_CODES,
@@ -204,3 +207,110 @@ def test_check_is_repeatable(
     tmp_path: Path, pair: tuple[str, str], options: list[str]
 ) -> None:
     run_twice("check", *pair, "--witnesses", "20", *options, cwd=tmp_path)
+
+
+# --- diff: exit rules and report (7) ----------------------------------------------
+
+
+def commit_pairs(repo: Repo, *verdicts: str) -> None:
+    """Commit one function per verdict, changed so that `check` gives that verdict."""
+    for side in (0, 1):
+        conditions = {v.lower(): PAIRS[v][side] for v in verdicts}
+        source = module(**conditions) + f"VERSION = {side}\n"
+        repo.commit({"a.py": source})
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "code"),
+    [
+        (["DIFFERENT", "MAYBE", "UNKNOWN", "UNSUPPORTED", "SAME"], 1),
+        (["MAYBE", "UNKNOWN", "UNSUPPORTED", "SAME"], 2),
+        (["UNKNOWN", "UNSUPPORTED", "SAME"], 3),
+        (["UNSUPPORTED", "SAME"], 4),
+        (["SAME"], 0),
+        ([], 0),
+    ],
+    ids=["different", "maybe", "unknown", "unsupported", "same", "no_conditions"],
+)
+def test_diff_exit_code(repo: Repo, verdicts: list[str], code: int) -> None:
+    commit_pairs(repo, *verdicts)
+    result = repo.diff("HEAD")
+    assert result.code == code
+    assert sorted(p.verdict for p in reported_pairs(result.out)) == sorted(verdicts)
+    assert repo.diff("HEAD", "--json").code == code
+
+
+def test_diff_skipped_file_exit_code(repo: Repo) -> None:
+    good, broken = "y = 1\n", "y = (\n"
+    for verdict, code in (("UNSUPPORTED", 3), ("MAYBE", 2)):
+        old, new = PAIRS[verdict]
+        repo.commit({"a.py": module(f=old), "b.py": good})
+        repo.commit({"a.py": module(f=new), "b.py": broken})
+        result = repo.diff("HEAD")
+        assert result.code == code
+        assert_skipped(result, "b.py", "does not parse at line")
+
+
+def test_diff_ambiguous_match_exit_code(repo: Repo) -> None:
+    unsupported = PAIRS["UNSUPPORTED"]
+    repo.commit({"a.py": module(f="user.is_admin", g=unsupported[0])})
+    repo.commit({"a.py": module(f="len(queue) > 40", g=unsupported[1])})
+    assert repo.diff("HEAD").code == 3
+
+
+def test_diff_removed_or_added_alone_exits_0(repo: Repo) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    repo.commit({"a.py": "def f(x):\n    return 0\n"})
+    repo.commit({"a.py": module(f="x > 18")})
+    removed, added = repo.diff("HEAD~1"), repo.diff("HEAD")
+    assert (removed.code, added.code) == (0, 0)
+    for result, word in ((removed, "removed"), (added, "added")):
+        assert word in result.out
+        assert "x > 18" in result.out
+        assert "UNKNOWN" not in result.out
+
+
+def test_diff_ignores_files_that_are_not_python(repo: Repo) -> None:
+    repo.commit({"a.txt": module(f="x > 18")})
+    repo.commit({"a.txt": module(f="x >= 18")})
+    result = repo.diff("HEAD")
+    assert result.code == 0
+    assert reported_pairs(result.out) == []
+
+
+def test_diff_finds_every_kind_of_condition(repo: Repo) -> None:
+    source = (
+        "if debug {} 1:\n"
+        "    pass\n"
+        "class Order:\n"
+        "    def send(self, count, total):\n"
+        "        if count:\n"
+        "            pass\n"
+        "        elif total {} 2:\n"
+        "            pass\n"
+        "        while count {} 3:\n"
+        "            count += 1\n"
+    )
+    repo.commit({"pkg/shop.py": source.format(">", ">", "<")})
+    repo.commit({"pkg/shop.py": source.format(">=", ">=", "<=")})
+    result = repo.diff("HEAD")
+    assert result.code == 1
+    found = {
+        (p.file, p.line, p.function, p.old, p.new) for p in reported_pairs(result.out)
+    }
+    assert found == {
+        ("pkg/shop.py", 1, "<module>", "debug > 1", "debug >= 1"),
+        ("pkg/shop.py", 7, "Order.send", "total > 2", "total >= 2"),
+        ("pkg/shop.py", 9, "Order.send", "count < 3", "count <= 3"),
+    }
+
+
+def test_diff_bad_input(tmp_path: Path, repo: Repo) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    repo.commit({"a.py": module(f="x >= 18")})
+    assert_error(repo.diff("nosuchrev"), 66)
+    assert_error(repo.diff("HEAD~1..nosuchrev"), 66)
+    for malformed in ("HEAD~1...HEAD", "a..b..c", "..HEAD", "HEAD.."):
+        assert_error(repo.diff(malformed), 64)
+    missing = str(tmp_path / "missing")
+    assert_error(run_cli("diff", "HEAD", "--repo", missing, cwd=tmp_path), 66)
