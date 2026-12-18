@@ -167,5 +167,5 @@ def test_replay_prints_both_outcomes(
 
 def test_replay_command_is_posix_quoted() -> None:
     command = replay_command("x == 'a'", "x", {"x": value("a")})
-    assert command.startswith("python -c 'import types\n")
+    assert command.startswith("python -c 'import types; N = types.SimpleNamespace\n")
     assert "'\"'\"'a'\"'\"'" in command

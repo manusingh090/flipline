@@ -32,13 +32,10 @@ _REPLAY_NAMES: Final = frozenset(
 )
 
 _PRELUDE: Final = (
-    "import types\n"
-    "N = types.SimpleNamespace\n"
+    "import types; N = types.SimpleNamespace\n"
     "def r(f):\n"
-    "    try:\n"
-    "        return bool(f())\n"
-    "    except Exception as e:\n"
-    '        return f"ERROR({type(e).__name__})"'
+    "  try: return bool(f())\n"
+    '  except Exception as e: return f"ERROR({type(e).__name__})"'
 )
 
 
@@ -248,7 +245,7 @@ def replay_program(old: str, new: str, values: Mapping[str, Value]) -> str:
         lines += [
             f"print(r(lambda {parameters}: {_bracketed(text)}))" for text in (old, new)
         ]
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines)
 
 
 def _bracketed(condition: str) -> str:
