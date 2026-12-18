@@ -46,8 +46,8 @@ def wrong_type_values(uses: Sequence[Use], lengths: Sequence[int]) -> list[objec
         use.kind == "identity" and isinstance(use.literals[0], bool) for use in uses
     ):
         values.append(1)
-    if lengths and any(use.kind == "order" or use.in_set for use in uses):
-        values.append(SimpleNamespace())  # no length, no order, no hash, yet not None
+    if lengths and any(use.kind == "order" for use in uses):
+        values.append(object())  # true, but with no length and no order
     if any(use.in_set for use in uses):
         values += _unhashable_values(uses, lengths)
     return values
@@ -57,6 +57,8 @@ def _unhashable_values(uses: Sequence[Use], lengths: Sequence[int]) -> list[obje
     # [] alone is not enough: it is false and has length 0, so a condition that also
     # asks `x` or `len(x) > 2` would never reach the membership test with it.
     values: list[object] = [[0] * length for length in {0, *lengths}]
+    if lengths:
+        values.append(SimpleNamespace())  # true, but with no length and no hash
     if any(use.kind == "truth" for use in uses):
         values.append([0])
     return values

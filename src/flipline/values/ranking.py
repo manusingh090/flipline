@@ -56,6 +56,8 @@ def replay(value: object) -> str:
         return hex(value)  # Python refuses to write ints of over 4,300 digits
     if isinstance(value, SimpleNamespace):
         return "N()"  # the only stand-in object built without its attributes
+    if type(value) is object:
+        return "object()"
     return repr(value)
 
 

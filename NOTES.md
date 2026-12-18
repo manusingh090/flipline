@@ -27,7 +27,7 @@ Decisions not already in `SPEC.md`, one line each.
 - Step 4: `values/` has two modules more than `SPEC.md` section 9 lists: `ranking.py` (rank and replay text) and `uses.py` (combines the rules for one reference).
 - Step 4: candidates added to those in `SPEC.md` section 4, each because a real input was not covered and could give a wrong `SAME` or a false note. Tests in `test_values_uses.py` and `test_values_objects.py` check that none of these cases is open:
   - `x in {...}` with truthiness: also `[0]`; with `len(x)`: also a list of every needed length.
-  - `len(x)` with an ordering or a set: also `N()`, which has no length, order or hash.
+  - `len(x)` with an ordering: also `object()`, which has no length and no order; with a set: also `N()`, which has no length and no hash.
   - `x == ""` with truthiness or `len(x)`: also `()`, because `not x` and `not len(x)` differ from `x == ""` on every other empty value, such as `[]`.
   - `len(x)` always gets a non-empty text, and lengths around `True`, `False` and fractions count as length literals.
   - a comparison with `True`: also `2`; otherwise NaN would be the only true value not equal to `True`.

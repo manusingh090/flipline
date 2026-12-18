@@ -89,6 +89,11 @@ def test_set_membership_with_len_adds_unhashable_values_of_each_length() -> None
     )
 
 
+def test_len_with_ordering_adds_a_value_with_neither() -> None:
+    assert "object()" in texts("len(x) > 3 or x < 5")
+    assert {"object()", "N()"} <= set(texts("len(x) > 3 or x < 5 or x in {1}"))
+
+
 def test_membership_tests_every_literal_and_something_else() -> None:
     assert {"None", "True", "5", '"b"'} <= set(texts("x in (None, True, 5, 'b')"))
     assert texts("x in ()")
