@@ -9,6 +9,8 @@ from typing import Final
 from flipline.errors import InputError, Unsupported
 
 MAX_LENGTH: Final = 10_000
+MAX_DEPTH: Final = 200
+TOO_DEEP: Final = "too deeply nested"
 
 
 @dataclass(frozen=True)
@@ -24,7 +26,9 @@ def parse(source: str) -> Condition:
     if len(source) > MAX_LENGTH:
         raise Unsupported("input too long", source, 1, 1)
     _check_characters(source)
-    return Condition(source, _syntax_tree(source))
+    tree = _syntax_tree(source)
+    _check_depth(source, tree)
+    return Condition(source, tree)
 
 
 def _check_characters(source: str) -> None:
@@ -57,9 +61,14 @@ def _syntax_tree(source: str) -> ast.expr:
             warnings.simplefilter("ignore")
             # Without the newline, "x <" is reported at column 0.
             tree = ast.parse(stripped + "\n", mode="eval").body
+    except (MemoryError, RecursionError):
+        # Python's own parser gives up on very deep input, without a position.
+        raise Unsupported(TOO_DEEP, source, 1, 1) from None
     except SyntaxError as error:
         line = error.lineno or 1
         column = max(error.offset or 1, 1) + (indent if line == 1 else 0)
+        if error.msg == "too many nested parentheses":
+            raise Unsupported(TOO_DEEP, source, line, column) from None
         raise InputError(error.msg, line, column) from None
     _shift_first_line(tree, indent)
     return tree
@@ -71,3 +80,22 @@ def _shift_first_line(tree: ast.expr, indent: int) -> None:
             node.col_offset += indent
             if node.end_lineno == 1 and node.end_col_offset is not None:
                 node.end_col_offset += indent
+
+
+def _check_depth(source: str, tree: ast.expr) -> None:
+    # A loop, not recursion: the input that must be rejected is the deep one.
+    waiting: list[tuple[ast.AST, int]] = [(tree, 0)]
+    while waiting:
+        node, depth = waiting.pop()
+        if depth > MAX_DEPTH and isinstance(node, ast.expr):
+            raise _unsupported(TOO_DEEP, source, node)
+        for child in ast.iter_child_nodes(node):
+            waiting.append((child, depth + isinstance(child, ast.expr)))
+
+
+def _unsupported(kind: str, source: str, node: ast.expr) -> Unsupported:
+    line = _lines(source)[node.lineno - 1]
+    # Python counts columns in UTF-8 bytes, from 0.
+    column = len(line.encode()[: node.col_offset].decode()) + 1
+    text = ast.get_source_segment(source, node) or ""
+    return Unsupported(kind, text, node.lineno, column)

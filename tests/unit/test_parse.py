@@ -57,3 +57,44 @@ def test_case_50_a_million_characters_is_rejected_instantly() -> None:
         parse("x" * 1_000_000)
     assert time.perf_counter() - start < 0.5
     assert caught.value.kind == "input too long"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "not " * 200 + "x",
+        "x" + ".a" * 200,
+        "x" + " + 1" * 199 + " > 0",
+        " or ".join(["x"] * 1_000),
+        "(" * 150 + "x" + ")" * 150,
+    ],
+)
+def test_nesting_up_to_the_limit_is_allowed(source: str) -> None:
+    assert parse(source)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "not " * 201 + "x",
+        "not " * 2_000 + "x",
+        "-" * 9_000 + "x",
+        "(" * 201 + "x" + ")" * 201,
+        "(" * 9_000,
+        "x" + ".a" * 4_900,
+        "x" + "[0]" * 3_000,
+        "x" + " + x" * 2_400,
+        "f(" * 201 + "x" + ")" * 201,
+    ],
+)
+def test_case_22_deep_nesting_is_rejected_without_a_crash(source: str) -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse(source)
+    assert caught.value.kind == "too deeply nested"
+
+
+def test_deep_nesting_names_the_first_part_past_the_limit() -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse("é or (\n" + "not " * 201 + "x)")
+    error = caught.value
+    assert (error.text, error.line, error.column) == ("not x", 2, 801)
