@@ -10,4 +10,4 @@ Decisions not already in `SPEC.md`, one line each.
 - Step 1: results go to stdout; usage lines and errors go to stderr.
 - Step 1: option names cannot be shortened (`--budg` is an error), so adding an option later never changes what an existing command means.
 - Step 1: `src/flipline/__main__.py` is added to the layout in `SPEC.md` section 9, so `python -m flipline` works as `BUILD_STEPS.md` step 2 expects.
-- Step 1: Ctrl-C exits with 130 and prints nothing (decided by the human; `SPEC.md` section 5.4 does not cover it).
+- Step 1: Ctrl-C exits with 130 and prints nothing (decided by the human, then added to `SPEC.md` section 5.4).

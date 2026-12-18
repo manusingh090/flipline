@@ -1,4 +1,4 @@
-"""Error classes and every exit code (SPEC.md section 5.4, plus Ctrl-C)."""
+"""Error classes and every exit code, as fixed in SPEC.md section 5.4."""
 
 from typing import Final
 
