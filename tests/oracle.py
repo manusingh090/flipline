@@ -1,0 +1,465 @@
+"""An independent judge for Flipline's verdicts (SPEC.md section 12).
+
+It answers one question, "do these two conditions ever disagree?", with Python's
+own `eval` on values it makes up itself. It shares no code with Flipline.
+
+Values are grouped before they are combined: two values of one variable that give
+the same outcome on every comparison and truth test made of it cannot be told
+apart by the conditions, so one of each group is enough. Every disagreement
+reported was seen by running both whole conditions, never inferred from groups.
+"""
+
+import ast
+import itertools
+import math
+import random
+import string
+import struct
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+from types import CodeType, SimpleNamespace
+
+Step = tuple[str, str | int]  # ("attr", "age") or ("key", "event")
+Path = tuple[str, tuple[Step, ...]]
+
+LOCAL = "_value"
+MAX_COMBINATIONS = 3_000
+MAX_OBJECTS = 400
+MAX_LENGTH = 10_000
+MAX_FREELY_MISSING = 4
+MAX_ELEMENTS = 1_000
+
+ORDERING = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
+EQUALITY = (ast.Eq, ast.NotEq)
+MIRROR: dict[type[ast.cmpop], type[ast.cmpop]] = {
+    ast.Lt: ast.Gt,
+    ast.Gt: ast.Lt,
+    ast.LtE: ast.GtE,
+    ast.GtE: ast.LtE,
+    ast.Eq: ast.Eq,
+    ast.NotEq: ast.NotEq,
+    ast.Is: ast.Is,
+    ast.IsNot: ast.IsNot,
+}
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What a condition did: gave a truth value, or raised."""
+
+    value: bool | None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class Disagreement:
+    values: dict[str, object]
+    old: Outcome
+    new: Outcome
+
+
+@dataclass
+class Variable:
+    """A name, a step below it, or an unknown part, and how it is tested."""
+
+    tests: dict[str, CodeType] = field(default_factory=dict)
+    numbers: list[int | float] = field(default_factory=list)
+    texts: list[str] = field(default_factory=list)
+    lengths: list[int | float] = field(default_factory=list)
+    children: dict[Step, "Variable"] = field(default_factory=dict)
+    yes_no_only: bool = False
+
+
+# --- running conditions ------------------------------------------------------
+
+
+def run(code: CodeType, values: dict[str, object]) -> Outcome:
+    try:
+        return Outcome(bool(eval(code, {"__builtins__": {}, "len": len}, values)))
+    except (TypeError, AttributeError, LookupError) as error:
+        return Outcome(None, type(error).__name__)
+
+
+def real_outcome(text: str, values: dict[str, object]) -> Outcome:
+    """Run an unmodified condition in real Python."""
+    return run(compile(text.strip(), "<condition>", "eval"), values)
+
+
+def rebuild(replay: str) -> object:
+    """The value a replay text stands for (SPEC.md section 6.3)."""
+    return eval(replay, {"__builtins__": {}, "N": SimpleNamespace, "float": float}, {})
+
+
+# --- reading conditions ------------------------------------------------------
+
+
+def literal(node: ast.expr) -> tuple[bool, object]:
+    """Whether the node is a section 3 literal, and its value."""
+    if isinstance(node, ast.Constant):
+        known = isinstance(node.value, (bool, int, float, str, type(None)))
+        return known, node.value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        known, value = literal(node.operand)
+        if known and is_number(value) and isinstance(node.operand, ast.Constant):
+            return True, -value  # type: ignore[operator]
+    return False, None
+
+
+def is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def path(node: ast.expr) -> Path | None:
+    """The root name and steps of a reference, or None for anything else."""
+    if isinstance(node, ast.Name):
+        return node.id, ()
+    if isinstance(node, ast.Attribute):
+        above = path(node.value)
+        return above and (above[0], (*above[1], ("attr", node.attr)))
+    if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
+        key = node.slice.value
+        above = path(node.value)
+        if above and isinstance(key, (str, int)) and not isinstance(key, bool):
+            return above[0], (*above[1], ("key", key))
+    return None
+
+
+def measured(node: ast.expr) -> Path | None:
+    """The reference inside `len(<reference>)`."""
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "len"
+        and len(node.args) == 1
+        and not node.keywords
+    ):
+        return path(node.args[0])
+    return None
+
+
+def unknown_key(node: ast.expr) -> str:
+    """The text that decides whether two unknown parts are the same (3.1)."""
+    if isinstance(node, ast.Compare) and len(node.ops) == 1:
+        left, right = node.left, node.comparators[0]
+        mirrored = MIRROR.get(type(node.ops[0]))
+        both_literal = literal(left)[0] and literal(right)[0]
+        if mirrored and not both_literal and ast.unparse(left) > ast.unparse(right):
+            node = ast.Compare(left=right, ops=[mirrored()], comparators=[left])
+    return ast.unparse(node)
+
+
+class Pair:
+    """Two conditions, their variables, and runnable forms of both.
+
+    Unknown calls and opaque parts are replaced by plain names, because section
+    4.8 assumes each gives one fixed answer and never raises.
+    """
+
+    def __init__(self, old: str, new: str) -> None:
+        self.variables: dict[str, Variable] = {}
+        self.unknowns: dict[str, str] = {}
+        self.old = self._read(old)
+        self.new = self._read(new)
+
+    def _read(self, text: str) -> CodeType:
+        tree = ast.parse(text.strip(), mode="eval")
+        return _compile(self._condition(tree.body))
+
+    def _condition(self, node: ast.expr) -> ast.expr:
+        if isinstance(node, ast.BoolOp):
+            parts = [self._condition(part) for part in node.values]
+            return ast.BoolOp(op=node.op, values=parts)
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            return ast.UnaryOp(op=node.op, operand=self._condition(node.operand))
+        if isinstance(node, ast.Constant) and isinstance(node.value, bool):
+            return node
+        if isinstance(node, ast.Compare) and _is_modelled(node):
+            return self._comparison(node)
+        if path(node) or measured(node):
+            self._test(node, lambda term: term)
+            return node
+        return self._unknown(node, yes_no_only=True)
+
+    def _comparison(self, node: ast.Compare) -> ast.expr:
+        terms = [node.left, *node.comparators]
+        for left, op, right in zip(terms, node.ops, terms[1:], strict=False):
+            if _is_term(left) and _is_term(right):
+                self._test(left, lambda term, op=op: _compare(term, op, term))
+            elif _is_term(left):
+                self._test(
+                    left,
+                    lambda term, op=op, right=right: _compare(term, op, right),
+                    right,
+                )
+            else:
+                self._test(
+                    right,
+                    lambda term, op=op, left=left: _compare(left, op, term),
+                    left,
+                )
+        replaced = [
+            self._unknown(term, yes_no_only=False) if _is_unknown_call(term) else term
+            for term in terms
+        ]
+        return ast.Compare(left=replaced[0], ops=node.ops, comparators=replaced[1:])
+
+    def _unknown(self, node: ast.expr, yes_no_only: bool) -> ast.expr:
+        key = unknown_key(node)
+        name = self.unknowns.setdefault(key, f"_unknown_{len(self.unknowns)}")
+        if name not in self.variables:
+            self.variables[name] = Variable(yes_no_only=yes_no_only)
+        variable = self.variables[name]
+        variable.yes_no_only = variable.yes_no_only and yes_no_only
+        if yes_no_only:
+            _add_test(variable, ast.Name(LOCAL, ast.Load()))
+        return ast.Name(name, ast.Load())
+
+    def _test(self, term: ast.expr, build, other: ast.expr | None = None) -> None:
+        """Record one use of a term, rewritten as a test of that term alone."""
+        local: ast.expr = ast.Name(LOCAL, ast.Load())
+        inside = measured(term)
+        if _is_unknown_call(term):
+            self._unknown(term, yes_no_only=False)
+            variable = self.variables[self.unknowns[unknown_key(term)]]
+        else:
+            variable = self._find(inside or path(term))
+        if inside:
+            local = ast.Call(ast.Name("len", ast.Load()), [local], [])
+        _add_test(variable, build(local))
+        for value in _literals(other):
+            if inside and isinstance(value, (int, float)):
+                variable.lengths.append(value)
+            elif is_number(value):
+                variable.numbers.append(value)  # type: ignore[arg-type]
+            elif isinstance(value, str):
+                variable.texts.append(value)
+
+    def _find(self, reference: Path | None) -> Variable:
+        assert reference is not None
+        root, steps = reference
+        variable = self.variables.setdefault(root, Variable())
+        for step in steps:
+            variable = variable.children.setdefault(step, Variable())
+        return variable
+
+
+def _is_unknown_call(node: ast.expr) -> bool:
+    return isinstance(node, ast.Call) and measured(node) is None
+
+
+def _is_term(node: ast.expr) -> bool:
+    return path(node) is not None or isinstance(node, ast.Call)
+
+
+def _is_modelled(node: ast.Compare) -> bool:
+    terms = [node.left, *node.comparators]
+    links = list(zip(terms, node.ops, terms[1:], strict=False))
+    if len(links) == 1:
+        left, op, right = links[0]
+        if isinstance(op, (ast.In, ast.NotIn)):
+            return (
+                _is_term(left)
+                and isinstance(right, (ast.List, ast.Tuple, ast.Set))
+                and len(right.elts) <= MAX_ELEMENTS
+                and all(literal(element)[0] for element in right.elts)
+            )
+        if isinstance(op, (ast.Is, ast.IsNot)):
+            known, value = literal(right)
+            return _is_term(left) and known and isinstance(value, (bool, type(None)))
+    return all(_is_modelled_link(*link) for link in links)
+
+
+def _is_modelled_link(left: ast.expr, op: ast.cmpop, right: ast.expr) -> bool:
+    same = not _is_unknown_call(left) and ast.dump(left) == ast.dump(right)
+    if isinstance(op, EQUALITY) and _is_term(left) and same:
+        return True
+    for term, other in ((left, right), (right, left)):
+        known, value = literal(other)
+        if _is_term(term) and known:
+            return isinstance(op, EQUALITY) or (
+                isinstance(op, ORDERING) and is_number(value)
+            )
+    return False
+
+
+def _literals(node: ast.expr | None) -> Iterator[object]:
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        for element in node.elts:
+            yield literal(element)[1]
+    elif node is not None:
+        yield literal(node)[1]
+
+
+def _compare(left: ast.expr, op: ast.cmpop, right: ast.expr) -> ast.expr:
+    return ast.Compare(left=left, ops=[op], comparators=[right])
+
+
+def _add_test(variable: Variable, node: ast.expr) -> None:
+    variable.tests.setdefault(ast.unparse(node), _compile(node))
+
+
+def _compile(node: ast.expr) -> CodeType:
+    tree = ast.fix_missing_locations(ast.Expression(body=node))
+    return compile(tree, "<condition>", "eval")
+
+
+# --- making values -----------------------------------------------------------
+
+
+def plain_values(variable: Variable, rng: random.Random) -> list[object]:
+    """Values of every ordinary type, crowded around the variable's literals."""
+    values: list[object] = [None, True, False, 0, 1, -1, 0.0, -0.0, 0.5, 2, 1.5]
+    values += [math.inf, -math.inf, math.nan, object()]
+    values += ["", "a", _text(rng, 1), _text(rng, rng.randint(2, 12))]
+    values += [SimpleNamespace(), SimpleNamespace(**{_text(rng, 4): 1}), set(), {1}]
+    values += [{}, {_text(rng, 4): 0}, {rng.randint(2, 99): None}]
+    values += _numbers(variable.numbers, rng)
+    for text in variable.texts:
+        values += [text, text + "b", text[:-1], text.upper(), _text(rng, len(text))]
+    lengths = {0, 1, 2, rng.randint(3, 9)}
+    for length in variable.lengths:
+        if -1 <= length <= MAX_LENGTH:
+            near = math.floor(length)
+            lengths |= {near - 1, near, near + 1, near + 2}
+    for size in sorted(size for size in lengths if size >= 0):
+        values += ["a" * size, _text(rng, size), [0] * size, (0,) * size]
+        values.append(dict.fromkeys(range(size), 0))
+    return values
+
+
+def _numbers(literals: list[int | float], rng: random.Random) -> list[object]:
+    values: list[object] = [rng.randint(-20, 20), rng.uniform(-20, 20)]
+    values += [rng.choice((-1, 1)) * rng.getrandbits(bits) for bits in (64, 1100, 2000)]
+    values += struct.unpack("<d", rng.randbytes(8))
+    for number in literals:
+        values += [number, number - 1, number + 1]
+        if isinstance(number, float) and math.isfinite(number):
+            values += [math.floor(number), math.ceil(number)]
+        try:
+            near = float(number)
+        except OverflowError:
+            continue
+        values += [near, near - 0.5, near + 0.5]
+        values += [math.nextafter(near, -math.inf), math.nextafter(near, math.inf)]
+    for low, high in itertools.pairwise(sorted(set(literals))):
+        if isinstance(low, int) and isinstance(high, int):
+            values.append((low + high) // 2)
+        try:
+            values.append(low / 2 + high / 2)
+        except OverflowError:
+            continue
+    return values
+
+
+def _text(rng: random.Random, size: int) -> str:
+    return "".join(rng.choices(string.ascii_lowercase, k=size))
+
+
+def distinct_values(variable: Variable, rng: random.Random) -> list[object]:
+    """One value for each way the variable can behave under its own tests."""
+    if variable.yes_no_only:
+        return [True, False]
+    plain = plain_values(variable, rng)
+    if not variable.children:
+        return _one_per_behaviour(variable, plain)
+    plain = [value for value in plain if _is_modelled_parent(variable, value)]
+    return _one_per_behaviour(variable, plain) + _objects(variable, rng)
+
+
+def _one_per_behaviour(variable: Variable, values: Iterable[object]) -> list[object]:
+    tests = list(variable.tests.values())
+    tests += [_compile(_step(step)) for step in variable.children]
+    groups: dict[tuple[Outcome, ...], object] = {}
+    for value in values:
+        behaviour = tuple(run(test, {LOCAL: value}) for test in tests)
+        groups.setdefault(behaviour, value)
+    return list(groups.values())
+
+
+def _step(step: Step) -> ast.expr:
+    kind, name = step
+    local = ast.Name(LOCAL, ast.Load())
+    if kind == "attr":
+        return ast.Attribute(local, str(name), ast.Load())
+    return ast.Subscript(local, ast.Constant(name), ast.Load())
+
+
+def _is_modelled_parent(variable: Variable, value: object) -> bool:
+    """Leave out what sections 4.6 and 4.7 say is not covered."""
+    indexed = any(isinstance(name, int) for _, name in variable.children)
+    if indexed and isinstance(value, (list, tuple, str)):
+        return False  # IndexError is not modelled
+    crowded = len(variable.children) > MAX_FREELY_MISSING
+    return not (crowded and value and isinstance(value, (dict, SimpleNamespace)))
+
+
+def _objects(variable: Variable, rng: random.Random) -> list[object]:
+    """Objects or dicts with the variable's children present or missing."""
+    found: list[object] = []
+    for kind in ("attr", "key"):
+        steps = [step for step in variable.children if step[0] == kind]
+        if not steps:
+            continue
+        choices = [
+            [
+                (step[1], value)
+                for value in distinct_values(variable.children[step], rng)
+            ]
+            for step in steps
+        ]
+        for missing in _missing_patterns(len(steps)):
+            kept = [c for i, c in enumerate(choices) if i not in missing]
+            for items in _combinations(kept, MAX_OBJECTS // (len(missing) + 1), rng):
+                found.append(_build(kind, dict(items)))
+                if not kept:
+                    found.append(_build(kind, {"unrelated": 1}))
+    return found
+
+
+def _missing_patterns(count: int) -> Iterator[tuple[int, ...]]:
+    most = count if count <= MAX_FREELY_MISSING else 1
+    for size in range(most + 1):
+        yield from itertools.combinations(range(count), size)
+
+
+def _build(kind: str, items: dict[str | int, object]) -> object:
+    if kind == "key":
+        return items
+    return SimpleNamespace(**{str(name): value for name, value in items.items()})
+
+
+def _combinations(
+    choices: list[list], limit: int, rng: random.Random
+) -> Iterator[tuple]:
+    """Every combination when there are few enough, otherwise a random sample."""
+    if math.prod(len(options) for options in choices) <= limit:
+        yield from itertools.product(*choices)
+    else:
+        for _ in range(limit):
+            yield tuple(rng.choice(options) for options in choices)
+
+
+# --- judging -----------------------------------------------------------------
+
+
+def find_disagreement(
+    old: str, new: str, limit: int = MAX_COMBINATIONS
+) -> Disagreement | None:
+    """An input on which the two conditions differ, or None if none was found."""
+    pair = Pair(old, new)
+    rng = random.Random(f"{old}\0{new}")
+    names = list(pair.variables)
+    choices = [distinct_values(pair.variables[name], rng) for name in names]
+    labels = {name: key for key, name in pair.unknowns.items()}
+    for chosen in _combinations(choices, limit, rng):
+        values = dict(zip(names, chosen, strict=True))
+        before, after = run(pair.old, values), run(pair.new, values)
+        if before != after:
+            shown = {labels.get(name, name): value for name, value in values.items()}
+            return Disagreement(shown, before, after)
+    return None
+
+
+def unknown_parts(old: str, new: str) -> set[str]:
+    """The unknown calls and opaque parts of a pair, by normalised text."""
+    return set(Pair(old, new).unknowns)
