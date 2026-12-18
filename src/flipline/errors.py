@@ -60,6 +60,14 @@ class Unsupported(Exception):
         return f"{self.kind}: {shown} at line {self.line}, column {self.column}"
 
 
+class Undecided(Exception):
+    """Something the value model can't settle; becomes the UNKNOWN verdict."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 def exit_code(error: Exception) -> int:
     """Return the exit code for an error; unexpected ones are internal errors."""
     if isinstance(error, InputError):
