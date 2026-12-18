@@ -2,15 +2,21 @@
 
 import math
 import re
+import subprocess
+import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace as N
+from typing import Any
 
 import pytest
 from support import (
     JSON_KEYS,
     Checked,
+    base_env,
     check,
+    is_nan,
     run_cli,
     run_twice,
 )
@@ -377,3 +383,158 @@ def test_case_52_not_in_set(tmp_path: Path) -> None:
 def test_case_53_check_json(tmp_path: Path, new: str) -> None:
     result = run_twice("check", "x > 18", new, "--json", cwd=tmp_path)
     assert list(result.json) == JSON_KEYS
+
+
+def lacks(*names: str) -> Callable[[Any], bool]:
+    def missing(value: Any) -> bool:
+        present = value if isinstance(value, dict) else vars(value)
+        return any(name not in present for name in names)
+
+    return missing
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "name", "expected"),
+    [
+        ("x < 5", "not x >= 5", "x", is_nan),
+        ("x > 100", "x > 100 and x < 1e400", "x", lambda v: v == math.inf),
+        ("x < 5", "x < 5 and x > -1e400", "x", lambda v: v == -math.inf),
+        ("a.b > 1", "a.b >= 1", "a", lambda v: v == N(b=1)),
+        ('d["k"] > 1', 'd["k"] >= 1', "d", lambda v: v == {"k": 1}),
+        ("a.p and a.q", "a.q and a.p", "a", lacks("p", "q")),
+        ('d["p"] and d["q"]', 'd["q"] and d["p"]', "d", lacks("p", "q")),
+    ],
+    ids=["nan", "inf", "minus_inf", "object", "dict", "no_attribute", "no_key"],
+)
+def test_case_55_replay(
+    tmp_path: Path, old: str, new: str, name: str, expected: Callable[[Any], bool]
+) -> None:
+    # check() itself runs every printed replay with `python -I -c`.
+    result = check(old, new, cwd=tmp_path, verdict="DIFFERENT")
+    assert expected(result.witness[name])
+
+
+def test_case_56_internal_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import flipline.cli
+    import flipline.compare
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("broken on purpose")
+
+    monkeypatch.setattr(flipline.compare, "check", broken)
+
+    assert flipline.cli.main(["check", "x > 1", "x > 2"]) == 70
+    quiet = "".join(capsys.readouterr())
+    assert "internal error, please report" in quiet
+    assert "Traceback" not in quiet
+
+    assert flipline.cli.main(["check", "x > 1", "x > 2", "--debug"]) == 70
+    debug = "".join(capsys.readouterr())
+    assert "internal error, please report" in debug
+    assert "Traceback" in debug
+    assert "RuntimeError: broken on purpose" in debug
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["frobnicate"],
+        ["check", "x"],
+        ["check", "x", "y", "--budget", "0"],
+        ["check", "x", "y", "--budget", "-5"],
+        ["check", "x", "y", "--budget", "abc"],
+    ],
+    ids=" ".join,
+)
+def test_case_57_bad_command(tmp_path: Path, args: list[str]) -> None:
+    result = run_cli(*args, cwd=tmp_path)
+    assert result.code == 64
+    assert "usage" in result.text.lower()
+
+
+def test_case_69_two_labels(tmp_path: Path) -> None:
+    result = check(
+        "x < 5",
+        "x <= 4 or x != x",
+        "--witnesses",
+        "5",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+    )
+    shown = result.data["witnesses"]
+    assert [item["label"] for item in shown] == ["fraction", "NaN"]
+
+
+@pytest.mark.parametrize("count", ["0", "21", "abc"])
+def test_case_70_bad_witness_count(tmp_path: Path, count: str) -> None:
+    result = run_cli("check", "x", "y", "--witnesses", count, cwd=tmp_path)
+    assert result.code == 64
+
+
+def test_case_71_every_witness_is_nan(tmp_path: Path) -> None:
+    result = check(
+        "x > 18",
+        "not x <= 18",
+        "--witnesses",
+        "5",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="NaN",
+    )
+    shown = result.data["witnesses"]
+    assert {item["label"] for item in shown} == {"NaN"}
+    assert all("nan" in item["witness"]["x"] for item in shown)
+    assert len({item["witness"]["x"] for item in shown}) == len(shown)
+
+
+def test_case_72_witnesses_in_simplicity_order(tmp_path: Path) -> None:
+    args = ["check", "x > 18", "x >= 18 or x == 0", "--witnesses", "3", "--json"]
+    result = run_twice(*args, cwd=tmp_path)
+    assert result.code == 1
+    data = result.json
+    # `==` adds False to the candidates (4.3), and False == 0. All three witnesses
+    # are `boundary`, so 5.6 orders them by simplicity alone: bool, 0, then 18.
+    assert [item["witness"]["x"] for item in data["witnesses"]] == ["False", "0", "18"]
+    for key, value in data["witnesses"][0].items():
+        assert data[key] == value
+
+
+def run_emitted_test(path: Path) -> subprocess.CompletedProcess[str]:
+    # Importing flipline fails here, as it would on a machine without it.
+    blocker = "import sys\n\nsys.modules['flipline'] = None\n"
+    (path.parent / "conftest.py").write_text(blocker, encoding="utf-8")
+    env = base_env(path.parent)
+    env.pop("PYTEST_ADDOPTS", None)
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", str(path)],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=path.parent,
+        env=env,
+        timeout=60,
+    )
+
+
+def test_case_75_emit_test(tmp_path: Path) -> None:
+    emitted = tmp_path / "out.py"
+    args = ["check", "x > 18", "x >= 18", "--emit-test", "out.py"]
+    assert run_cli(*args, cwd=tmp_path).code == 1
+    content = emitted.read_bytes()
+    done = run_emitted_test(emitted)
+    assert done.returncode == 0, done.stdout
+    assert "1 passed" in done.stdout
+
+    assert run_cli(*args, cwd=tmp_path).code == 64
+    assert emitted.read_bytes() == content
+
+    same = ["check", "not (a and b)", "not a or not b"]
+    plain = run_cli(*same, cwd=tmp_path)
+    result = run_cli(*same, "--emit-test", "out2.py", cwd=tmp_path)
+    assert result.code == 0
+    assert not (tmp_path / "out2.py").exists()
+    # One extra line says why nothing was written.
+    extra = len(result.text.splitlines()) - len(plain.text.splitlines())
+    assert extra == 1
