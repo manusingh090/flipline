@@ -47,6 +47,24 @@ def tree(reference: Reference, uses: Mapping[Reference, Sequence[Use]]) -> Node:
     return top
 
 
+def wide_paths(
+    reference: Reference, uses: Mapping[Reference, Sequence[Use]]
+) -> list[tuple[Reference, int, bool]]:
+    """Return each node with more than 4 children: its path, how many, and if keys.
+
+    Not every pattern of missing children is tried on these (SPEC.md 4.6).
+    """
+    found = []
+    waiting = [(reference, tree(reference, uses))]
+    while waiting:
+        path, node = waiting.pop()
+        if len(node.children) > MAX_FULL_CHILDREN:
+            found.append((path, len(node.children), _has_keys(node)))
+        for step, child in node.children.items():
+            waiting.append((Reference(path.root, (*path.steps, step)), child))
+    return sorted(found, key=lambda item: str(item[0]))
+
+
 def node_values(node: Node) -> list[Value]:
     """Return every candidate for the node, in order of rank."""
     if not node.children:
