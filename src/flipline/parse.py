@@ -306,8 +306,10 @@ class _Collector:
                 for use in uses:
                     self.add(use)
                 for operand in (node.left, *node.comparators):
-                    if isinstance(operand, ast.Call) and not _len_argument(operand):
-                        self.unknown_nodes[operand] = _text(self.source, operand)
+                    if is_unknown_call(operand):
+                        self.unknown_nodes[operand] = normalised_text(
+                            self.source, operand
+                        )
             case _ if _is_subject(node):
                 self.add(_use("truth", node))
             case _:
@@ -318,13 +320,15 @@ class _Collector:
         if reference is not None:
             self.references[reference] = (*self.references.get(reference, ()), use)
         else:
-            self.add_unknown(_text(self.source, use.node), use)
+            self.add_unknown(normalised_text(self.source, use.node), use)
 
     def add_opaque_part(self, node: ast.expr) -> None:
         self.add_unknown(_opaque_key(self.source, node), _use("truth", node))
 
     def add_unknown(self, key: str, use: Use) -> None:
-        known = self.unknowns.get(key) or Unknown(_text(self.source, use.node), ())
+        known = self.unknowns.get(key) or Unknown(
+            normalised_text(self.source, use.node), ()
+        )
         self.unknowns[key] = Unknown(known.text, (*known.uses, use))
         self.unknown_nodes[use.node] = key
 
@@ -366,7 +370,9 @@ def _step_use(
     if isinstance(op, _ORDER):
         return _use("order", left, literal) if _is_number(literal) else None
     if isinstance(op, _EQUALITY):
-        same = _is_subject(right) and _text(source, left) == _text(source, right)
+        same = _is_subject(right) and normalised_text(source, left) == normalised_text(
+            source, right
+        )
         return _use("equality", left, literal) if literal or same else None
     if isinstance(op, (ast.Is, ast.IsNot)):
         singleton = literal and (literal[0] is None or isinstance(literal[0], bool))
@@ -383,14 +389,14 @@ def _opaque_key(source: str, node: ast.expr) -> str:
         case ast.Compare(left=left, ops=[op], comparators=[right]) if (
             type(op) in _MIRRORED
             and not (_literal(left) and _literal(right))
-            and _text(source, right) < _text(source, left)
+            and normalised_text(source, right) < normalised_text(source, left)
         ):
             mirrored = ast.Compare(right, [_MIRRORED[type(op)]()], [left])
-            return _text(source, ast.copy_location(mirrored, node))
-    return _text(source, node)
+            return normalised_text(source, ast.copy_location(mirrored, node))
+    return normalised_text(source, node)
 
 
-def _text(source: str, node: ast.expr) -> str:
+def normalised_text(source: str, node: ast.expr) -> str:
     """Return the node's normalised text."""
     try:
         return ast.unparse(node)
@@ -400,6 +406,11 @@ def _text(source: str, node: ast.expr) -> str:
         text = ast.get_source_segment(source, node)
         assert text is not None
         return text
+
+
+def is_unknown_call(node: ast.expr) -> bool:
+    """Tell whether the node is a call other than `len()` of a reference."""
+    return isinstance(node, ast.Call) and _len_argument(node) is None
 
 
 def _is_subject(node: ast.expr) -> bool:
