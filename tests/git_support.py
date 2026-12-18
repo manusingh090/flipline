@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-from support import Result, base_env, run_cli
+from support import Result, base_env, outcome, run_cli
 
 
 @dataclass
@@ -136,13 +136,13 @@ class Row:
 def timeline(out: str) -> list[Row]:
     """Read the lines shown in SPEC.md section 8."""
     row = re.compile(
-        r"^(\d{4}-\d\d-\d\d)  ([0-9a-f]{7,40})  (\w+)(?: +(\S.*))?$", re.MULTILINE
+        r"^(\d{4}-\d\d-\d\d)  ([0-9a-f]{7,40})  (\S+)(?: +(\S.*))?$", re.MULTILINE
     )
     return [
         Row(
             found[1],
             found[2],
-            found[3],
+            outcome(found[3]),
             "<- answer flipped" in (found[4] or ""),
             "introduced" in (found[4] or ""),
         )
@@ -167,8 +167,8 @@ def assert_timeline(
     known = {**dict(versions), **unchanged}
     flips = {
         commit
-        for (commit, outcome), (_, older) in itertools.pairwise(versions)
-        if outcome != older
+        for (commit, newer), (_, older) in itertools.pairwise(versions)
+        if newer != older
     }
     listed = []
     for row in timeline(result.out):
