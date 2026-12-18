@@ -5,8 +5,13 @@ through its public entry points, and is imported inside the tests so that a
 missing or broken module fails them instead of stopping collection.
 """
 
+import ast
+import io
+import sys
+import warnings
 from collections import Counter
 from collections.abc import Callable
+from unittest import mock
 
 import oracle
 import pytest
@@ -159,3 +164,73 @@ def test_reported_outcomes_are_pythons_own(data: st.DataObject) -> None:
     text = data.draw(conditions(data.draw(vocabularies())), label="condition")
     judge(text, f"not ({text})", max_witnesses=20)
     judge(text, "True", max_witnesses=20)
+
+
+# --- property (d): nothing typed by a user may crash the parser ---------------
+
+TOKENS = (
+    *("x", "y.a", "d['k']", "len(x)", "f(x)", "1", "2.5", "'s'", "None", "True"),
+    *("and", "or", "not", "in", "is", "if", "else", "for", "lambda", "await"),
+    *("<", "<=", "==", "!=", ">", "+", "-", "*", "**", "/", "%", "@", "~", "|"),
+    *("(", ")", "[", "]", "{", "}", ",", ":", ":=", "=", ".", "...", ";", "\\"),
+    *("yield", "f'{x}'", "b'x'", "1j", "0x", "1_0", "'", '"""', "#", "\n", "\t"),
+)
+RANDOM_TEXT = st.one_of(
+    st.text(),
+    st.binary().map(lambda raw: raw.decode("utf-8", "surrogateescape")),
+    st.binary().map(lambda raw: raw.decode("latin-1")),
+)
+TOKEN_SOUP = st.lists(st.sampled_from(TOKENS), min_size=1, max_size=9).map(" ".join)
+
+
+def run_check(old: str, new: str) -> tuple[int, str]:
+    """Run `flipline check` in this process, with streams as strict as real ones."""
+    from flipline.cli import main
+
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    err = io.TextIOWrapper(io.BytesIO(), "utf-8", errors="backslashreplace")
+    with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err):
+        code = main(["check", "--budget", str(BUDGET), "--", old, new])
+        out.flush()
+        err.flush()
+    printed = out.buffer.getvalue() + err.buffer.getvalue()  # type: ignore[attr-defined]
+    return code, printed.decode("utf-8")
+
+
+def is_valid_python(text: str) -> bool:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            ast.parse(text, mode="eval")
+        except (SyntaxError, ValueError):
+            return False
+    return True
+
+
+def assert_clean(old: str, new: str) -> int:
+    code, printed = run_check(old, new)
+    assert code in (0, 1, 2, 3, 4, 64), printed
+    assert "Traceback" not in printed
+    return code
+
+
+@searching(NORMAL_EXAMPLES)
+@given(RANDOM_TEXT)
+def test_random_text_never_crashes(text: str) -> None:
+    assert_clean(text, "x")
+    assert_clean("x", text)
+
+
+@searching(2 * NORMAL_EXAMPLES)
+@given(TOKEN_SOUP)
+def test_only_invalid_python_is_an_input_error(text: str) -> None:
+    text = text.strip()
+    assert (assert_clean(text, "x") == 64) == (not is_valid_python(text))
+
+
+@searching(NORMAL_EXAMPLES)
+@given(st.data())
+def test_damaged_conditions_never_crash(data: st.DataObject) -> None:
+    text = data.draw(conditions(data.draw(vocabularies())))
+    start, end = sorted(data.draw(st.tuples(*[st.integers(0, len(text))] * 2)))
+    assert_clean(text[:start] + text[end:], text)
