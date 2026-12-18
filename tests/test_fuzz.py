@@ -1,0 +1,145 @@
+"""Random searches for a wrong answer (SPEC.md section 12).
+
+The oracle judges every verdict with real `eval`. Flipline is reached only
+through its public entry points, and is imported inside the tests so that a
+missing or broken module fails them instead of stopping collection.
+"""
+
+from collections import Counter
+from collections.abc import Callable
+
+import oracle
+import pytest
+from hypothesis import HealthCheck, given, seed, settings
+from test_fuzz_grammar import (
+    CONSTRUCTS,
+    constructs,
+    pairs,
+)
+
+# Small enough that a pair with no mismatch is searched in milliseconds.
+BUDGET = 3_000
+NORMAL_EXAMPLES = 500
+SLOW_SHARDS = 12
+SLOW_EXAMPLES_PER_SHARD = 10_000
+ANSWERED = ("SAME", "DIFFERENT", "MAYBE")
+
+
+def searching(examples: int, shard: int | None = None) -> Callable:
+    """Fixed examples for the normal run; another fixed set for each shard."""
+    chosen = settings(
+        max_examples=examples,
+        derandomize=shard is None,
+        database=None,
+        deadline=None,
+        suppress_health_check=list(HealthCheck),
+    )
+    return chosen if shard is None else lambda test: seed(shard)(chosen(test))
+
+
+def same_outcome(real: oracle.Outcome, reported: object) -> bool:
+    """Compare with flipline's `Ok` or `Err` without importing either."""
+    if real.error is None:
+        return getattr(reported, "value", None) is real.value
+    return getattr(reported, "type_name", None) == real.error
+
+
+def judge(old: str, new: str, max_witnesses: int = 1):
+    """Ask Flipline about a pair and hold its verdict against real Python."""
+    from flipline.compare import check
+
+    verdict = check(old, new, budget=BUDGET, max_witnesses=max_witnesses)
+    unknown = oracle.unknown_parts(old, new)
+    if verdict.kind == "SAME":
+        assert verdict.cases_checked
+        assert bool(verdict.assumptions) or not unknown
+        found = oracle.find_disagreement(old, new)
+        assert found is None, f"SAME, but real Python disagrees: {found}"
+    elif verdict.kind == "DIFFERENT":
+        assert not unknown, f"DIFFERENT although {unknown} cannot be replayed"
+        assert 1 <= len(verdict.witnesses) <= max_witnesses
+        assert verdict.witness == verdict.witnesses[0]
+        for witness in verdict.witnesses:
+            check_witness(old, new, witness)
+    elif verdict.kind == "MAYBE":
+        assert unknown, "MAYBE although nothing in the pair is unknown"
+    else:
+        assert verdict.kind == "UNKNOWN", f"{verdict.kind}: {verdict.reason}"
+        assert "over budget" in verdict.reason
+    return verdict
+
+
+def check_witness(old: str, new: str, witness) -> None:
+    """Both the value and the replay text must show what was reported."""
+    stored = {name: value.py for name, value in witness.values.items()}
+    replayed = {
+        name: oracle.rebuild(value.replay) for name, value in witness.values.items()
+    }
+    for values in (stored, replayed):
+        before = oracle.real_outcome(old, values)
+        after = oracle.real_outcome(new, values)
+        assert before != after, f"the witness shows no difference: {values}"
+        assert same_outcome(before, witness.old), (before, witness.old, values)
+        assert same_outcome(after, witness.new), (after, witness.new, values)
+
+
+def has_nan(verdict) -> bool:
+    return verdict.witness is not None and any(
+        "nan" in value.replay for value in verdict.witness.values.values()
+    )
+
+
+def judge_many(counts: Counter[str], examples: int, shard: int | None = None) -> None:
+    """Properties (a) and (b) on many pairs, counting what was covered."""
+
+    @searching(examples, shard)
+    @given(pairs())
+    def search(pair: tuple[str, str]) -> None:
+        verdict = judge(*pair)
+        names = {"pairs", *constructs(*pair)}
+        if has_nan(verdict):
+            names.add("NaN")
+        for name in names:
+            counts[name] += 1
+            counts[f"{name} {verdict.kind}"] += 1
+
+    search()
+
+
+def table(counts: Counter[str]) -> str:
+    kinds = (*ANSWERED, "UNKNOWN")
+    lines = [f"{'construct':<20}{'pairs':>9}" + "".join(f"{k:>11}" for k in kinds)]
+    for name in (*CONSTRUCTS, "NaN", "pairs"):
+        cells = "".join(f"{counts[f'{name} {kind}']:>11}" for kind in kinds)
+        lines.append(f"{name:<20}{counts[name]:>9}{cells}")
+    return "\n".join(lines)
+
+
+def assert_covered(counts: Counter[str], each: int) -> None:
+    """A search that never reached an answer would prove nothing."""
+    answered = sum(counts[f"pairs {kind}"] for kind in ANSWERED)
+    assert answered >= 0.8 * counts["pairs"], table(counts)
+    assert counts["NaN"] >= max(1, each // 5), table(counts)
+    for name in (*CONSTRUCTS, *(f"pairs {kind}" for kind in ANSWERED)):
+        assert counts[name] >= each, f"{name}\n{table(counts)}"
+
+
+def test_verdicts_hold_in_real_python() -> None:
+    counts: Counter[str] = Counter()
+    judge_many(counts, NORMAL_EXAMPLES)
+    assert_covered(counts, each=3)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("shard", range(SLOW_SHARDS))
+def test_verdicts_hold_in_real_python_at_length(
+    shard: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    counts: Counter[str] = Counter()
+    try:
+        judge_many(counts, SLOW_EXAMPLES_PER_SHARD, shard)
+    finally:
+        with capsys.disabled():
+            print(f"\nshard {shard + 1} of {SLOW_SHARDS}\n{table(counts)}")
+    assert counts["pairs"] >= SLOW_EXAMPLES_PER_SHARD
+    assert_covered(counts, each=100)
