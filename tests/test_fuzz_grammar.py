@@ -93,7 +93,10 @@ NUMBERS = st.one_of(
 ).map(_number_text)
 LENGTHS = st.one_of(st.integers(-1, 6), st.sampled_from((2.5, 3.0, 40, True))).map(repr)
 TEXTS = st.one_of(
-    st.sampled_from(("", "a", "aa", "aaa", "push", "é", "'")), st.text(max_size=4)
+    st.sampled_from(("", "a", "push", "é", "'")),
+    # A text chosen only for its length must not turn out to be one of these.
+    st.builds(str.__mul__, st.sampled_from("ax 0"), st.integers(1, 4)),
+    st.text(max_size=4),
 ).map(ascii)
 SINGLETONS = st.sampled_from(("None", "True", "False"))
 
@@ -113,7 +116,10 @@ def atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
         left, right = (draw(st.sampled_from(ORDER + EQUAL)) for _ in range(2))
         return f"{draw(numbers)} {left} {term} {right} {draw(numbers)}"
     if shape <= 10:
-        items = draw(st.lists(anything, min_size=1, max_size=4))
+        plain = draw(st.integers(0, 3)) == 0
+        items = draw(
+            st.lists(SINGLETONS if plain else anything, min_size=1, max_size=4)
+        )
         inside = ", ".join(items)
         opening = draw(st.sampled_from(("({},)", "[{}]", "{{{}}}")))
         op = draw(st.sampled_from(("in", "not in")))
