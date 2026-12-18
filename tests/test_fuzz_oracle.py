@@ -56,6 +56,7 @@ CAN_DISAGREE = [
     ("not x or len(x) > 0", "True"),
     ("len(x) == 3 and x == 'aaa'", "len(x) == 3"),
     ("is_valid(x)", "is_ok(x)"),
+    ("f(x) == f(x)", "True"),
     ("is_valid(x)", "is_valid(y)"),
     ("obj.count() > 3", "obj.count() >= 4"),
     ("x is 5", "x == 5"),
@@ -129,6 +130,25 @@ def test_replay_texts_become_values() -> None:
 )
 def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
     assert oracle.unknown_parts(text, "True") == unknown
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        ("x.a > 1", "x['a'] > 1", {"attr and key"}),
+        ("u.x.a", "u.x['a']", {"attr and key"}),
+        ("len(x) > 0 and x[0] > 1", "x[0] > 1", {"len and key"}),
+        ("len(x) > 0", "x.a > 1", {"len and attr"}),
+        ("len(u.x) > 0 and u.x.a", "True", {"len and attr"}),
+        ("len(u.name) > 0 and u.age > 1", "u['x'].a or u", {"attr and key"}),
+        ("len(u.name) > 0 and u.age > 1", "u.d['x'].a or u", set()),
+        ("len(x) > 0", "f(x.a) and x.a < y['b'] and g(x[0])", set()),
+    ],
+)
+def test_conflicting_uses_follow_section_3_2(
+    old: str, new: str, expected: set[str]
+) -> None:
+    assert oracle.conflicts(old, new) == expected
 
 
 @pytest.mark.parametrize(("names", "fewest"), [("abcd", 0), ("abcde", 4)])

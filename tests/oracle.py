@@ -68,6 +68,7 @@ class Variable:
     lengths: list[int | float] = field(default_factory=list)
     children: dict[Step, "Variable"] = field(default_factory=dict)
     yes_no_only: bool = False
+    measured: bool = False  # used as `len(...)`
 
 
 # --- running conditions ------------------------------------------------------
@@ -229,6 +230,7 @@ class Pair:
             uses = self.uses.setdefault(reference[0], {})
             uses.setdefault(ast.unparse(use), _compile(use))
         if inside:
+            variable.measured = True
             local = ast.Call(ast.Name("len", ast.Load()), [local], [])
         _add_test(variable, build(local))
         for value in _literals(other):
@@ -275,7 +277,7 @@ def _is_modelled(node: ast.Compare) -> bool:
 
 
 def _is_modelled_link(left: ast.expr, op: ast.cmpop, right: ast.expr) -> bool:
-    same = not _is_unknown_call(left) and ast.dump(left) == ast.dump(right)
+    same = ast.dump(left) == ast.dump(right)
     if isinstance(op, EQUALITY) and _is_term(left) and same:
         return True
     for term, other in ((left, right), (right, left)):
@@ -468,3 +470,18 @@ def find_disagreement(
 def unknown_parts(old: str, new: str) -> set[str]:
     """The unknown calls and opaque parts of a pair, by normalised text."""
     return set(Pair(old, new).unknowns)
+
+
+def conflicts(old: str, new: str) -> set[str]:
+    """Pairs of uses that section 3.2 rejects when one pair mixes them."""
+    found = set()
+    waiting = list(Pair(old, new).variables.values())
+    while waiting:
+        variable = waiting.pop()
+        waiting += variable.children.values()
+        kinds = {kind for kind, _ in variable.children}
+        if variable.measured:
+            found |= {f"len and {kind}" for kind in kinds}
+        if len(kinds) > 1:
+            found.add("attr and key")
+    return found
