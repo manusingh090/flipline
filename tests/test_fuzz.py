@@ -11,10 +11,13 @@ from collections.abc import Callable
 import oracle
 import pytest
 from hypothesis import HealthCheck, given, seed, settings
+from hypothesis import strategies as st
 from test_fuzz_grammar import (
     CONSTRUCTS,
+    conditions,
     constructs,
     pairs,
+    vocabularies,
 )
 
 # Small enough that a pair with no mismatch is searched in milliseconds.
@@ -143,3 +146,16 @@ def test_verdicts_hold_in_real_python_at_length(
             print(f"\nshard {shard + 1} of {SLOW_SHARDS}\n{table(counts)}")
     assert counts["pairs"] >= SLOW_EXAMPLES_PER_SHARD
     assert_covered(counts, each=100)
+
+
+@searching(NORMAL_EXAMPLES)
+@given(st.data())
+def test_reported_outcomes_are_pythons_own(data: st.DataObject) -> None:
+    """Property (c), seen from outside: up to 20 evaluated inputs per condition.
+
+    Against its own negation every input that does not raise is a witness, and
+    against `True` every input that raises is one.
+    """
+    text = data.draw(conditions(data.draw(vocabularies())), label="condition")
+    judge(text, f"not ({text})", max_witnesses=20)
+    judge(text, "True", max_witnesses=20)
