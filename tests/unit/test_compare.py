@@ -1,0 +1,105 @@
+import pytest
+
+from flipline.compare import check
+from flipline.errors import InputError
+from flipline.witness import assignments
+
+
+def shown(old: str, new: str, wanted: int = 1) -> list[str]:
+    return [
+        assignments(w.values) for w in check(old, new, max_witnesses=wanted).witnesses
+    ]
+
+
+def test_same_checks_every_case() -> None:
+    verdict = check("not (a and b)", "not a or not b")
+    assert (verdict.kind, verdict.cases_checked, verdict.witness) == ("SAME", 4, None)
+    assert verdict.witnesses == ()
+
+
+def test_different_stops_at_the_first_ordinary_mismatch() -> None:
+    verdict = check("x > 18", "x >= 18")
+    assert verdict.kind == "DIFFERENT"
+    assert verdict.witness is not None
+    assert verdict.witness.label == "boundary"
+    assert assignments(verdict.witness.values) == "x=18"
+    assert verdict.cases_checked is not None and verdict.cases_checked < 8
+
+
+def test_witness_variables_in_order_of_first_appearance() -> None:
+    assert shown("zeta and not alpha", "zeta and alpha") == ["zeta=True, alpha=False"]
+
+
+def test_budget_is_checked_before_enumerating() -> None:
+    assert check("not (a and b)", "not a or not b", budget=4).kind == "SAME"
+    over = check("not (a and b)", "not a or not b", budget=3)
+    assert (over.kind, over.reason, over.cases_checked) == (
+        "UNKNOWN",
+        "over budget (4 cases)",
+        None,
+    )
+
+
+def test_unsupported_and_undecided_are_verdicts() -> None:
+    walrus = check("(n := 5) > 3", "True")
+    assert walrus.kind == "UNSUPPORTED"
+    assert walrus.reason is not None and ":=" in walrus.reason
+    too_long = check("len(x) > 10000000000", "len(x) >= 10000000001")
+    assert (too_long.kind, too_long.reason) == ("UNKNOWN", "length too large")
+
+
+def test_input_errors_are_raised() -> None:
+    with pytest.raises(InputError):
+        check("x <", "x")
+
+
+def test_maybe_names_calls_and_opaque_parts_as_written() -> None:
+    verdict = check("x + y > 10", "x > 10")
+    assert verdict.kind == "MAYBE"
+    assert verdict.witness is not None
+    assert list(verdict.witness.values) == ["x", "x + y > 10"]
+    assert verdict.assumptions == (
+        "assumes x + y > 10 gives a fixed yes/no without error",
+    )
+
+
+def test_same_with_unknown_call_lists_the_assumption() -> None:
+    verdict = check("is_valid(x) and y", "y and is_valid(x)")
+    assert verdict.kind == "SAME"
+    assert verdict.assumptions == (
+        "assumes is_valid(x) gives a fixed yes/no without error",
+    )
+
+
+def test_whole_number_note_for_calls_compared_with_ints() -> None:
+    same = check("obj.count() > 3", "obj.count() >= 4")
+    assert same.kind == "MAYBE"
+    assert "SAME if obj.count() returns whole numbers" in same.notes
+    other = check("obj.count() > 3", "obj.count() >= 5")
+    assert "DIFFERENT if obj.count() returns whole numbers: obj.count()=4" in (
+        other.notes
+    )
+    fraction = check("obj.count() > 3.5", "obj.count() >= 4")
+    assert not any("whole numbers" in note for note in fraction.notes)
+
+
+def test_nodes_with_more_than_four_children_are_assumptions() -> None:
+    attributes = " and ".join(f"x.{name}" for name in "abcde")
+    verdict = check(attributes, attributes)
+    assert verdict.assumptions == ("assumes x lacks at most one of its 5 attributes",)
+    keys = " and ".join(f"d['{name}'].v" for name in "abcde")
+    verdict = check(keys, keys, budget=10**9)
+    assert verdict.assumptions == (
+        "assumes d has all its 5 keys, none of them, or all but one",
+    )
+
+
+def test_notes_need_every_mismatch() -> None:
+    assert check("x < 5", "not x >= 5").notes == ("only if x is NaN",)
+    assert check("x > 18 or x != x", "x >= 19").notes == ()
+
+
+def test_several_witnesses_one_per_label_first() -> None:
+    assert shown("0 < x < 1", "False", 2) == ['x="a"', "x=0.5"]
+    assert shown("x > 18", "x >= 18 or x == 0", 3) == ["x=False", "x=0", "x=18"]
+    assert shown("x < 5", "x <= 4 or x != x", 5) == ["x=4.5", 'x=float("nan")']

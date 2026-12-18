@@ -37,6 +37,12 @@ def ranked(values: Iterable[object]) -> list[Value]:
     return in_order(found)
 
 
+def has_missing(value: Value) -> bool:
+    """Tell whether an object or dict lacks one of its children, at any depth."""
+    # A child's rank, missing children included, is part of its parent's rank.
+    return value.rank >= MISSING_STEP
+
+
 def in_order(values: Iterable[Value]) -> list[Value]:
     """Sort by rank, then by replay text."""
     return sorted(values, key=lambda value: (value.rank, value.replay))
@@ -87,6 +93,8 @@ def _kind(value: object) -> int:
 
 
 def _size(value: object) -> float:
+    if isinstance(value, float) and math.isnan(value):
+        return 0
     if isinstance(value, (int, float)):
-        return 0 if math.isnan(value) else abs(value)
+        return abs(value)  # an int too large for a float still compares exactly
     return len(value) if isinstance(value, (str, list)) else 0

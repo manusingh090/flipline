@@ -37,3 +37,17 @@ Decisions not already in `SPEC.md`, one line each.
 - Step 4: a rank is the kind of value in the order of section 6.1, then its place by size among the candidates. Objects with fewer missing children come first, then the sum of the children's ranks decides, so that row 36 gives `N(age=18, active=True)`.
 - Step 4: replay text uses double quotes, as in section 6.3, and is shortened for long text (`"a" * 5000`).
 - Step 4: in concrete mode, a missing name or call answer raises `MissingValue` instead of counting as an outcome. A power, shift or repetition with a huge result raises `Undecided`, because Python would hang on it.
+- Step 5: JSON `replay` holds the whole `python -c '...'` command. The printed replay is POSIX-quoted on every platform.
+- Step 5: an outcome is written `True`, `False` or `ERROR(TypeError)`, in text and in JSON alike, as the replay prints it.
+- Step 5: witness variables are shown in order of first appearance; ties in the ranking still use sorted names (6.1). In a `MAYBE` witness the answers of unknown calls and opaque parts come after the names, each named by its text as first written.
+- Step 5: `cli` looks up `check` on the `flipline.compare` module at each call, so tests can replace it (row 56).
+- Step 5: a witness variable named like a name the replay or the emitted test needs (`r`, `N`, `print`, `float`, `pytest`, the exception's name and so on) is passed as a parameter of a lambda instead of being assigned.
+- Step 5: with `--witnesses N` the search stops early once N different labels and both `only if` notes are decided (5.3 (a)): a label found later would only have a less simple witness, so the shown list can no longer change.
+- Step 5: "the differing comparison" of the `membership` label (5.5) is found per subject (reference or call): the comparisons Python reaches for one subject give other answers in the two conditions, and one of them uses `in` or `not in`.
+- Step 5: `only if x is NaN` names the variables that are NaN in every disagreeing case (`x and y are NaN`); if no single one is, those NaN in some case (`x or y is NaN`). Both `only if` notes go on the verdict line after a comma; other notes get a `note:` line.
+- Step 5: the whole-number note reads `SAME if obj.count() returns whole numbers`, or `DIFFERENT if obj.count() returns whole numbers: obj.count()=4` with the simplest such case.
+- Step 5: an unknown call compared with numbers is assumed to give "a fixed value without error", not "a fixed yes/no".
+- Step 5: a node with more than 4 children is listed as `assumes x lacks at most one of its 5 attributes`, or for keys `assumes d has all its 5 keys, none of them, or all but one`.
+- Step 5: `report.py` turns a verdict into text or JSON, so that `diff` and `blame` can reuse it without growing `cli.py`.
+- Step 5: `--emit-test` checks that the file is new before running `check`; the "no test written" and "wrote 1 test" lines go to stderr. An error type that is not a builtin is checked by name.
+- Step 5: stdout and stderr replace characters the console cannot show instead of failing on them.
