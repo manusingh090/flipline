@@ -32,6 +32,8 @@ def values_for_uses(uses: Sequence[Use], has_steps: bool = False) -> list[Value]
         values += number_values(numbers)
     if texts:
         values += text_values(texts)
+    if "" in texts and (lengths or any(use.kind == "truth" for use in direct)):
+        values.append(())  # empty, yet not equal to "": tells `not x` from `x == ""`
     if lengths:
         values += [text_of_length(length, texts) for length in lengths]
         values += [None, 1]  # len() fails on both, but only one of them is true

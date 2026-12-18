@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from flipline.parse import Use, parse
+from flipline.evaluate import evaluate_model
+from flipline.parse import Use, parse, parse_pair
 from flipline.types import Value
 from flipline.values.uses import values_for_uses
 
@@ -102,6 +103,39 @@ def test_len_texts_differ_from_text_literals() -> None:
     assert {"aaa", "bbb"} <= {value for value in found if isinstance(value, str)}
 
 
+def test_empty_text_adds_something_else_that_is_empty() -> None:
+    assert "()" in texts("not x or x == ''")
+    assert "()" in texts("len(x) == 0 or x == ''")
+    assert "()" not in texts("len(x) == 0 or x == 'a'")
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("x in (None, '') or x or x > 0.5", "x in (None, '') or x"),
+        (
+            "len(x) == 0 and x not in {''} and True",
+            "len(x) == 0 and x not in {''} and False",
+        ),
+        ("not x", "x is None or x == 0 or x == ''"),
+        ("not len(x)", "x == ''"),
+        ("x and x in {1, 2}", "x and x in (1, 2)"),
+        ("len(x) > 2 and x in {1, 2}", "len(x) > 2 and x in (1, 2)"),
+        ("x in ()", "True"),
+        ("x in (None, 1)", "x == 1"),
+        ("len(x) == 'a' or x", "len(x) == 'a'"),
+    ],
+)
+def test_pairs_that_once_looked_the_same(old: str, new: str) -> None:
+    pair = parse_pair(old, new)
+    (uses,) = pair.references.values()
+    assert any(
+        evaluate_model(pair.old, {"x": value.py}, {})
+        != evaluate_model(pair.new, {"x": value.py}, {})
+        for value in values_for_uses(uses)
+    )
+
+
 def test_compared_call_gets_the_candidates_of_a_reference() -> None:
     assert texts("f() > 3") == texts("x > 3")
     assert {"17", "18", "19", 'float("inf")'} <= set(texts("f() > 18"))
@@ -112,6 +146,7 @@ PARTS = [
     *("x == 1", "x == 'ab'", "x == 'a'", "x == None", "x == True", "x == False"),
     *("x < 5", "x >= 0.0", "-1 < x < 1", "x > 1e400"),
     *("x in ()", "x in (1, 'b')", "x in (None, 0)", "x in (True,)", "x in {1, 'ab'}"),
+    *("x == ''", "x in {'', 2}", "x in (None, '')", "x > 0.5"),
     *("len(x)", "len(x) > 2", "len(x) == 'a'", "len(x) == True", "len(x) in {1, 3.5}"),
 ]
 VALUES = [
