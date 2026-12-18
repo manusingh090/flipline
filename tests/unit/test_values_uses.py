@@ -1,0 +1,163 @@
+import math
+from itertools import combinations
+from types import SimpleNamespace
+
+import pytest
+
+from flipline.parse import Use, parse
+from flipline.types import Value
+from flipline.values.uses import values_for_uses
+
+
+def uses_in(*sources: str) -> list[Use]:
+    """Return every use of the only reference or unknown call in the conditions."""
+    found = []
+    for source in sources:
+        condition = parse(source)
+        for uses in condition.references.values():
+            found += uses
+        for unknown in condition.unknowns.values():
+            found += unknown.uses
+    return found
+
+
+def texts(*sources: str) -> list[str]:
+    return [value.replay for value in values_for_uses(uses_in(*sources))]
+
+
+PLAIN = {"None", "True", "False", "0", '""'}
+
+
+def test_only_true_and_false_when_used_alone() -> None:
+    assert texts("x", "not x") == ["False", "True"]
+    assert texts("is_valid(x)") == ["False", "True"]
+    assert texts("a < b") == ["False", "True"]
+
+
+def test_other_uses_end_the_truth_only_shortcut() -> None:
+    assert PLAIN <= set(texts("x", "x > 5"))
+    assert PLAIN <= set(texts("len(x)", "x"))
+
+
+@pytest.mark.parametrize("source", ["x == 5", "x != 'a'", "x is None", "x or x < 5"])
+def test_truth_equality_and_identity_add_plain_values(source: str) -> None:
+    assert PLAIN <= set(texts(source))
+
+
+def test_equality_adds_nan() -> None:
+    assert 'float("nan")' in texts("x == 'a'")
+    assert 'float("nan")' in texts("x == x")
+    assert 'float("nan")' not in texts("x is None")
+
+
+def test_comparing_with_true_adds_another_true_value() -> None:
+    assert "2" in texts("x == True")
+    assert "2" in texts("x in (True,)")
+
+
+def test_fraction_between_two_literals() -> None:
+    assert "0.5" in texts("0 < x < 1")
+
+
+def test_literals_of_both_conditions_are_combined() -> None:
+    assert "4.5" in texts("x < 5", "x <= 4")
+
+
+def test_ordering_adds_truthy_text() -> None:
+    assert '"a"' in texts("x > 5")
+
+
+def test_identity_with_true_or_false_adds_one() -> None:
+    assert "1" in texts("x is True")
+    assert "1" in texts("x is not False")
+    assert "1" not in texts("x is None")
+
+
+def test_set_membership_adds_an_unhashable_value() -> None:
+    assert "[]" in texts("x in {1, 2}")
+    assert "[]" not in texts("x in (1, 2)")
+
+
+def test_set_membership_with_truthiness_adds_a_truthy_unhashable_value() -> None:
+    assert {"[]", "[0]"} <= set(texts("x and x in {1, 2}"))
+
+
+def test_set_membership_with_len_adds_unhashable_values_of_each_length() -> None:
+    assert {"[]", "[0, 0]", "[0, 0, 0]", "[0, 0, 0, 0]", "N()"} <= set(
+        texts("len(x) > 3 and x in {1, 2}")
+    )
+
+
+def test_membership_tests_every_literal_and_something_else() -> None:
+    assert {"None", "True", "5", '"b"'} <= set(texts("x in (None, True, 5, 'b')"))
+    assert texts("x in ()")
+
+
+def test_len_of_text_and_two_values_without_a_length() -> None:
+    assert texts("len(x) > 3") == ["1", '""', '"aa"', '"aaa"', '"aaaa"', "None"]
+
+
+def test_len_texts_differ_from_text_literals() -> None:
+    found = [v.py for v in values_for_uses(uses_in("len(x) == 3 and x == 'aaa'"))]
+    assert {"aaa", "bbb"} <= {value for value in found if isinstance(value, str)}
+
+
+def test_compared_call_gets_the_candidates_of_a_reference() -> None:
+    assert texts("f() > 3") == texts("x > 3")
+    assert {"17", "18", "19", 'float("inf")'} <= set(texts("f() > 18"))
+
+
+PARTS = [
+    *("x", "x is None", "x is True", "x is False", "x == x"),
+    *("x == 1", "x == 'ab'", "x == 'a'", "x == None", "x == True", "x == False"),
+    *("x < 5", "x >= 0.0", "-1 < x < 1", "x > 1e400"),
+    *("x in ()", "x in (1, 'b')", "x in (None, 0)", "x in (True,)", "x in {1, 'ab'}"),
+    *("len(x)", "len(x) > 2", "len(x) == 'a'", "len(x) == True", "len(x) in {1, 3.5}"),
+]
+VALUES = [
+    *(None, True, False, 0, 1, 2, 5, -1, 0.0, 0.5, 1.0, 2.5, 1e300, math.nan),
+    *(math.inf, -math.inf, 10**400, "", "a", "b", "ab", "cd", "abc", "a" * 50),
+    *([], [0], [0, 1], [0] * 3, [None] * 30, (), (1,), (1, 2, 3), (0,) * 9),
+    *({}, {"k": 1}, {1: 1, 2: 2}, frozenset(), object(), SimpleNamespace(a=1)),
+]
+
+
+def outcome(part: str, value: object) -> object:
+    try:
+        return bool(eval(part, {"x": value}))
+    except TypeError as error:
+        return type(error)
+
+
+def is_ordinary(value: object) -> bool:
+    return not isinstance(value, float) or math.isinf(value) or value.is_integer()
+
+
+def test_every_value_behaves_like_a_candidate() -> None:
+    # Ordinary values need an ordinary candidate, or the notes `only if x is NaN` and
+    # `only for fractions` could be false.
+    parsed = {part: uses_in(part) for part in PARTS}
+    of_value = {part: [outcome(part, value) for value in VALUES] for part in PARTS}
+    for size in (1, 2, 3):
+        for parts in combinations(PARTS, size):
+            found = values_for_uses([use for part in parts for use in parsed[part]])
+            covered = {
+                (is_ordinary(value.py), *(cached(part, value) for part in parts))
+                for value in found
+            }
+            for place, value in enumerate(VALUES):
+                behaviour = tuple(of_value[part][place] for part in parts)
+                if is_ordinary(value):
+                    assert (True, *behaviour) in covered, (parts, value)
+                else:
+                    assert {(True, *behaviour), (False, *behaviour)} & covered
+
+
+OUTCOMES: dict[tuple[str, str, int], object] = {}
+
+
+def cached(part: str, value: Value) -> object:
+    key = (part, value.replay, id(type(value.py)))
+    if key not in OUTCOMES:
+        OUTCOMES[key] = outcome(part, value.py)
+    return OUTCOMES[key]
