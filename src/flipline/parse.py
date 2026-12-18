@@ -34,7 +34,6 @@ _NODE_KINDS: Final[dict[type[ast.AST], str]] = {
     ast.Starred: "starred expression",
 }
 
-
 _ORDER: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 _EQUALITY: Final = (ast.Eq, ast.NotEq)
 
@@ -89,7 +88,7 @@ class Reference:
 
 @dataclass(frozen=True)
 class Use:
-    """One appearance of a reference or unknown call, with the literals it is compared with.
+    """One appearance of a reference or unknown call, with the literals next to it.
 
     `x == x` is an equality use with no literals. `with_len` means that `len(x)`
     is used, not `x` itself. Two uses may be equal although their literals are
@@ -299,8 +298,12 @@ class _Collector:
                 uses = _comparison_uses(self.source, node)
                 if uses is None:
                     self.add_opaque_part(node)
-                for use in uses or []:
+                    return
+                for use in uses:
                     self.add(use)
+                for operand in (node.left, *node.comparators):
+                    if isinstance(operand, ast.Call) and not _len_argument(operand):
+                        self.unknown_nodes[operand] = _text(self.source, operand)
             case _ if _is_subject(node):
                 self.add(_use("truth", node))
             case _:

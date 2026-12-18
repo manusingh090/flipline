@@ -272,6 +272,11 @@ def test_every_unknown_node_leads_to_its_key() -> None:
     assert [node.col_offset for node in nodes] == [0, 15]
 
 
+def test_both_sides_of_a_call_compared_with_itself_have_a_key() -> None:
+    condition = parse("f() == f() or len(x) == len(x)")
+    assert list(condition.unknown_nodes.values()) == ["f()", "f()"]
+
+
 @pytest.mark.parametrize(
     ("one", "other"),
     [
