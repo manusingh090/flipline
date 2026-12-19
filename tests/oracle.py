@@ -519,6 +519,10 @@ def conflicts(old: str, new: str) -> set[str]:
             found |= {f"len and {kind}" for kind in kinds}
         if variable.in_set:
             found |= {f"set and {kind}" for kind in kinds}
+        if variable.numbers:
+            found |= {f"number and {kind}" for kind in kinds}
+        if variable.texts:
+            found |= {f"text and {kind}" for kind in kinds}
         if len(kinds) > 1:
             found.add("attr and key")
     return found
