@@ -50,7 +50,7 @@ A boolean operand without names and calls, made only of constants, unary minus, 
 
 Before keying, a single comparison between two operands that are not both literals is normalised: operands ordered by their `ast.unparse` text, operator mirrored to match (`b > a` becomes `a < b`). So `a < b` and `b > a` are the same opaque part. This rests on an assumption, because a class can define `__lt__` and `__gt__` that disagree. When the pair writes one such part both ways (`a < b` somewhere and `b > a` somewhere else), any verdict that depends on it also prints `assumes b > a gives the same answer as a < b`, with the spelling that was mirrored first. A part written only one way adds nothing.
 
-Measured with `scripts/real_world.py` on the last 500 non-merge commits touching `.py` files in each of 8 popular Python repositories (Django, Celery, pytest, Flask, Black, httpx, Requests, Scrapy), 832 changed conditions: 24.8% have no unknown parts (so the answer is definite or over budget), 31.1% contain only unknown calls, 38.2% contain other parts treated as a fixed yes/no, and 5.9% are `UNSUPPORTED`. The README repeats this.
+Measured with `scripts/real_world.py` on the last 500 non-merge commits touching `.py` files in each of 8 popular Python repositories (Django, Celery, pytest, Flask, Black, httpx, Requests, Scrapy), 908 changed conditions: 23.7% have no unknown parts (so the answer is definite or over budget), 31.4% contain only unknown calls, 39.0% contain other parts treated as a fixed yes/no, and 5.9% are `UNSUPPORTED`. The README repeats this.
 
 ### 3.2 Unsupported
 
