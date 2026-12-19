@@ -8,6 +8,7 @@ missing or broken module fails them instead of stopping collection.
 import ast
 import io
 import random
+import re
 import sys
 import warnings
 from collections import Counter
@@ -26,12 +27,13 @@ from test_fuzz_grammar import (
     supported_conditions,
     vocabularies,
 )
+from test_fuzz_reports import LABELS, ONLY_FRACTIONS, check_report
 
 # Small enough that a pair with no mismatch is searched in milliseconds.
 BUDGET = 3_000
 NORMAL_EXAMPLES = 500
-SLOW_SHARDS = 12
-SLOW_EXAMPLES_PER_SHARD = 10_000
+SLOW_SHARDS = 16
+SLOW_EXAMPLES_PER_SHARD = 7_500
 VALUES_PER_CONDITION = 20
 # What section 8 lists for concrete mode, between operands of any type.
 CONCRETE = (
@@ -42,6 +44,7 @@ CONCRETE = (
     *("x[0] == a", "x['a']", "x.a > b", "len(x) > 1", "0 < x < 1", "x in {1, 2}"),
 )
 ANSWERED = ("SAME", "DIFFERENT", "MAYBE")
+SAID = (*(f"label {label}" for label in LABELS), "only if NaN", ONLY_FRACTIONS)
 
 
 def searching(examples: int, shard: int | None = None) -> Callable:
@@ -83,12 +86,12 @@ def judge(old: str, new: str, max_witnesses: int = 1):
         assert found is None, f"SAME, but real Python disagrees: {found}"
     elif verdict.kind == "DIFFERENT":
         assert not unknown, f"DIFFERENT although {unknown} cannot be replayed"
-        assert 1 <= len(verdict.witnesses) <= max_witnesses
-        assert verdict.witness == verdict.witnesses[0]
         for witness in verdict.witnesses:
             check_witness(old, new, witness)
+        check_report(old, new, verdict, max_witnesses)
     elif verdict.kind == "MAYBE":
         assert unknown, "MAYBE although nothing in the pair is unknown"
+        check_report(old, new, verdict, max_witnesses)
     else:
         assert verdict.kind == "UNKNOWN", f"{verdict.kind}: {verdict.reason}"
         assert "over budget" in verdict.reason
@@ -116,18 +119,25 @@ def has_nan(verdict) -> bool:
 
 
 def judge_many(counts: Counter[str], examples: int, shard: int | None = None) -> None:
-    """Properties (a) and (b) on many pairs, counting what was covered."""
+    """Properties (a) and (b) on many pairs, counting what was covered.
+
+    Half of the pairs ask for one witness, the others for a few or for all.
+    """
 
     @searching(examples, shard)
     @given(pairs())
     def search(pair: tuple[str, str]) -> None:
-        verdict = judge(*pair)
+        most = random.Random("".join(pair)).choice((1, 1, 3, 20))
+        verdict = judge(*pair, max_witnesses=most)
         if verdict.kind == "UNSUPPORTED":
             counts["UNSUPPORTED"] += 1
             return
         names = {"pairs", *constructs(*pair)}
         if has_nan(verdict):
             names.add("NaN")
+        said = {f"label {witness.label}" for witness in verdict.witnesses}
+        said |= {re.sub("if .* NaN", "if NaN", note) for note in verdict.notes}
+        counts.update(said & set(SAID))
         for name in names:
             counts[name] += 1
             counts[f"{name} {verdict.kind}"] += 1
@@ -141,6 +151,7 @@ def table(counts: Counter[str]) -> str:
     for name in (*CONSTRUCTS, "NaN", "pairs"):
         cells = "".join(f"{counts[f'{name} {kind}']:>11}" for kind in kinds)
         lines.append(f"{name:<20}{counts[name]:>9}{cells}")
+    lines += [f"{name:<30}{counts[name]:>9}" for name in SAID]
     lines.append(f"also {counts['UNSUPPORTED']} pairs expected to be UNSUPPORTED")
     return "\n".join(lines)
 
@@ -151,6 +162,8 @@ def assert_covered(counts: Counter[str], each: int) -> None:
     assert answered >= 0.8 * counts["pairs"], table(counts)
     assert counts["NaN"] >= max(1, each // 5), table(counts)
     assert counts["UNSUPPORTED"] >= max(1, each // 5), table(counts)
+    for name in SAID:
+        assert counts[name] >= max(1, each // 5), f"{name}\n{table(counts)}"
     for name in (*CONSTRUCTS, *(f"pairs {kind}" for kind in ANSWERED)):
         assert counts[name] >= each, f"{name}\n{table(counts)}"
 
