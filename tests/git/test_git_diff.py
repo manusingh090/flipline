@@ -91,7 +91,7 @@ def test_delete_and_add(repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> No
         "  removed: user.is_admin\n"
         "a.py:2  f\n"
         "  added: len(queue) > 40\n"
-        "a.py  f\n"
+        "a.py:2  f\n"
         "  UNKNOWN: possibly rewritten, not compared\n"
     )
 
@@ -293,8 +293,24 @@ def test_more_than_one_left_on_a_side_is_ambiguous(
     repo.commit({"a.py": "def f(p):\n    if p == 3:\n        return 1\n"})
     code, out = run(capsys, repo, "HEAD")
     assert code == 3
-    assert "UNKNOWN: ambiguous condition match" in out
+    assert "a.py:2  f\n  UNKNOWN: ambiguous condition match" in out
     assert "possibly rewritten" not in out
+
+
+def test_unpaired_lines_carry_the_first_added_line(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = "def f(x):\n    if x:\n        return 1\n"
+    new = "def f(x, y):\n    y = 1\n    if y > 2:\n        return 1\n    if x[0]:\n        return 2\n"
+    repo.commit({"a.py": old})
+    repo.commit({"a.py": new})
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 3
+    assert "a.py:3  f\n  UNKNOWN: ambiguous condition match" in out
+    assert main(["diff", "HEAD", "--repo", str(repo.path), "--json"]) == 3
+    items = json.loads(capsys.readouterr().out)
+    (unknown,) = [item for item in items if item["verdict"] == "UNKNOWN"]
+    assert unknown["line"] == 3
 
 
 @pytest.mark.parametrize(
