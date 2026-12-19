@@ -83,6 +83,7 @@ CAN_DISAGREE = [
     ("x not in set()", "True"),  # only an unhashable value raises
     ("x in {}", "x in ()"),
     ("x in {}", "x in set()"),  # only a set: unhashable in a dict, not in a set
+    ("set or x in {}", "set or x in {1} and False"),
 ]
 # Only an object that counts as false shows the difference (SPEC.md row 114).
 NEEDS_FALSE_OBJECT = [
@@ -168,6 +169,9 @@ def test_objects_that_count_as_false_are_drawn(old: str, new: str, only: str) ->
 
 def test_replay_texts_become_values() -> None:
     assert oracle.rebuild("N(user={'x': 1.5})") == SimpleNamespace(user={"x": 1.5})
+    assert oracle.rebuild("set()") == set()
+    assert oracle.rebuild("{0}") == {0}
+    assert oracle.rebuild("set(range(30))") == set(range(30))
     assert oracle.rebuild('float("-inf")') == -math.inf
     assert type(oracle.rebuild("object()")) is object
     false = oracle.rebuild("F(a=True)")
@@ -199,6 +203,8 @@ def test_replay_texts_become_values() -> None:
         ("x in {} or y.a not in set()", set()),
         ("f(x) in set() and x in {}", {"f(x)"}),
         ("x in set(()) or x in frozenset()", {"x in set(())", "x in frozenset()"}),
+        ("set or x in set()", {"x in set()"}),  # `set()` calls the name `set`
+        ("set.a and x in {}", set()),
     ],
 )
 def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:

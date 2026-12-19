@@ -98,7 +98,8 @@ def real_outcome(text: str, values: dict[str, object]) -> Outcome:
 
 def rebuild(replay: str) -> object:
     """The value a replay text stands for (SPEC.md section 6.3)."""
-    names = {"N": SimpleNamespace, "F": F, "float": float, "object": object, "set": set}
+    names = {"N": SimpleNamespace, "F": F, "float": float, "object": object}
+    names |= {"set": set, "range": range}
     return eval(replay, {"__builtins__": {}, **names}, {})
 
 
@@ -152,16 +153,19 @@ def is_fraction(value: object) -> bool:
     return isinstance(value, float) and math.isfinite(value) and not value.is_integer()
 
 
-def is_empty_set(node: ast.expr | None) -> bool:
+def is_empty_set(node: ast.expr | None, calls: bool = True) -> bool:
     """`{}` or `set()`, which section 3 reads as a set literal with no elements.
 
     Python itself does not: `{}` is a dict, so a set is unhashable in it, while
-    `set()` and set literals look a set up as a frozenset.
+    `set()` and set literals look a set up as a frozenset. Without `calls`,
+    `set()` is left out: in a pair that also uses `set` as a name it calls that
+    name, so it stays an unknown call (NOTES.md).
     """
     if isinstance(node, ast.Dict):
         return not node.keys
     return (
-        isinstance(node, ast.Call)
+        calls
+        and isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
         and node.func.id == "set"
         and not node.args
@@ -169,11 +173,20 @@ def is_empty_set(node: ast.expr | None) -> bool:
     )
 
 
-def elements(node: ast.expr) -> list[ast.expr] | None:
+def elements(node: ast.expr, calls: bool = True) -> list[ast.expr] | None:
     """What a container that `in` may look in holds, or None for anything else."""
     if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
         return node.elts
-    return [] if is_empty_set(node) else None
+    return [] if is_empty_set(node, calls) else None
+
+
+def names_set(tree: ast.expr) -> bool:
+    """Whether `set` is a name of the condition, other than a function called."""
+    called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    return any(
+        isinstance(node, ast.Name) and node.id == "set" and id(node) not in called
+        for node in ast.walk(tree)
+    )
 
 
 def path(node: ast.expr) -> Path | None:
@@ -228,11 +241,10 @@ class Pair:
         self.unknowns: dict[str, str] = {}
         self.spellings: dict[str, set[str]] = {}  # per unknown key
         self.uses: dict[str, dict[str, CodeType]] = {}  # per root name
-        self.trees = (self._read(old), self._read(new))
+        parsed = [ast.parse(text.strip(), mode="eval").body for text in (old, new)]
+        self.empty_set_calls = not any(map(names_set, parsed))
+        self.trees = (self._condition(parsed[0]), self._condition(parsed[1]))
         self.old, self.new = map(compiled, self.trees)
-
-    def _read(self, text: str) -> ast.expr:
-        return self._condition(ast.parse(text.strip(), mode="eval").body)
 
     def _condition(self, node: ast.expr) -> ast.expr:
         if isinstance(node, ast.BoolOp):
@@ -242,7 +254,7 @@ class Pair:
             return ast.UnaryOp(op=node.op, operand=self._condition(node.operand))
         if is_literal_operand(node):
             return node  # run as written: Python's own value, or its error
-        if isinstance(node, ast.Compare) and _is_modelled(node):
+        if isinstance(node, ast.Compare) and _is_modelled(node, self.empty_set_calls):
             return self._comparison(node)
         if path(node) or measured(node):
             self._test(node, lambda term: term)
@@ -302,7 +314,10 @@ class Pair:
             use = build(term)
             uses = self.uses.setdefault(reference[0], {})
             uses.setdefault(ast.unparse(use), compiled(use))
-        if (isinstance(other, ast.Set) or is_empty_set(other)) and not inside:
+        looked_in_set = isinstance(other, ast.Set) or is_empty_set(
+            other, self.empty_set_calls
+        )
+        if looked_in_set and not inside:
             variable.in_set = True
         if inside:
             variable.measured = True
@@ -333,13 +348,13 @@ def _is_term(node: ast.expr) -> bool:
     return path(node) is not None or isinstance(node, ast.Call)
 
 
-def _is_modelled(node: ast.Compare) -> bool:
+def _is_modelled(node: ast.Compare, empty_set_calls: bool) -> bool:
     terms = [node.left, *node.comparators]
     links = list(zip(terms, node.ops, terms[1:], strict=False))
     if len(links) == 1:
         left, op, right = links[0]
         if isinstance(op, (ast.In, ast.NotIn)):
-            inside = elements(right)
+            inside = elements(right, empty_set_calls)
             return (
                 _is_term(left)
                 and inside is not None

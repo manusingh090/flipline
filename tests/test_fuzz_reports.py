@@ -232,8 +232,9 @@ def fixed_values(variable: oracle.Variable) -> list[object]:
     """Candidates that every reading of section 4 gives, simplest first.
 
     Left out: a value inside a gap, the text that equals no literal, the dict with
-    none of the keys, and `True` and `False` for a name used alone that also has
-    attributes or keys. The spec does not say which ones they are.
+    none of the keys, the non-empty sets of a needed length (4.4), and `True` and
+    `False` for a name used alone that also has attributes or keys. The spec does
+    not say which ones they are.
     """
     if variable.yes_no_only:
         return [False, True]
@@ -277,6 +278,8 @@ def _fixed_for_uses(variable: oracle.Variable, uses: list, alone: bool) -> list[
         op in (ast.In, ast.NotIn) and not oracle.elements(other) for op, other in plain
     )
     singletons = literals & {"None", "True", "False"}
+    looked_in = {type(other) for op, other in plain if op in (ast.In, ast.NotIn)}
+    dict_and_set = ast.Dict in looked_in and bool(looked_in & {ast.Set, ast.Call})
     found: list[object] = []
     if variable.numbers:  # 4.1
         found += [-math.inf, math.inf, 0, math.nan]
@@ -300,6 +303,8 @@ def _fixed_for_uses(variable: oracle.Variable, uses: list, alone: bool) -> list[
         found.append(1)
     if variable.in_set:
         found.append([])
+    if dict_and_set:
+        found.append(set())
     sizes = set()
     if variable.measured:  # 4.5
         for length in variable.lengths:
@@ -311,6 +316,8 @@ def _fixed_for_uses(variable: oracle.Variable, uses: list, alone: bool) -> list[
         found.append(2)
     if variable.in_set and alone:
         found.append([0])
+    if dict_and_set and alone:
+        found.append({0})
     if variable.in_set and variable.measured:
         found += [SimpleNamespace(), *([0] * size for size in sorted(sizes))]
     if variable.measured and ordering:
@@ -916,6 +923,11 @@ def test_objects_are_compared_by_their_children(
         ("x in ()", "False, True, 0, '', None"),
         ("x in {}", "False, True, 0, '', None, []"),
         ("x not in set() or x", "False, True, 0, '', None, [], [0]"),
+        ("x in {} or x in set()", "False, True, 0, '', None, [], set()"),
+        (
+            "x in {} or x in {1} or x",
+            "False, True, 0, 1, 2, '', None, [], set(), [0], {0}, -inf, inf, nan",
+        ),
         ("len(x) and x in {'b'} ", "1, '', 'b', None, [], N{}"),
         ("f(y) in (True,)", "False, True, 0, 2, '', None"),
         (
