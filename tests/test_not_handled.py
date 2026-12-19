@@ -6,13 +6,14 @@ Items that a matrix row already shows are not repeated here.
 """
 
 import ast
+import re
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 import pytest
-from git_support import Repo, assert_timeline, module, reported_pairs
+from git_support import Repo, assert_timeline, function, module, reported_pairs
 from support import Checked, check, outcome, run_cli, value_of
 
 
@@ -140,6 +141,46 @@ def test_not_handled_condition_moved_to_another_file(repo: Repo) -> None:
     blame = repo.blame("b.py:2", "x=18")
     assert blame.code == 0, blame.text
     assert_timeline(repo, blame, [(moved, "True")])
+
+
+# `age >= 18` and `not minor` are 0.11 alike (difflib), differ in shape and parts and
+# share no part, so no rule of section 7 pairs them. With two old conditions left the
+# match is ambiguous, and blame has no single condition to name (section 8, step 6).
+@pytest.mark.parametrize(
+    ("older", "diff_line", "blame_reason"),
+    [
+        (
+            ["age >= 18"],
+            "UNKNOWN: possibly rewritten, not compared",
+            r"possibly rewritten\W*from: age >= 18$",
+        ),
+        (
+            ["age >= 18", "pension"],
+            "UNKNOWN: ambiguous condition match",
+            r"possibly rewritten$",
+        ),
+    ],
+    ids=["one_old_condition", "two_old_conditions"],
+)
+def test_not_handled_conditions_rewritten_beyond_pairing(
+    repo: Repo, older: list[str], diff_line: str, blame_reason: str
+) -> None:
+    repo.commit({"a.py": function(*older)})
+    second = repo.commit({"a.py": function("not minor")})
+
+    diff = repo.diff("HEAD")
+    assert diff.code == 3, diff.text
+    assert reported_pairs(diff.out) == []
+    assert diff.out.count("removed: ") == len(older)
+    assert "added: not minor" in diff.out
+    assert diff_line in diff.out
+
+    # The reason takes the place of `introduced`, which is not an UNKNOWN stop.
+    blame = repo.blame("a.py:2", "minor=False")
+    assert blame.code == 0, blame.text
+    assert_timeline(repo, blame, [(second, "True")], introduced=False)
+    assert re.search(blame_reason, blame.out, re.MULTILINE), blame.out
+    assert ("from:" in blame.out) == (len(older) == 1)
 
 
 def test_not_handled_list_indexing_is_a_dict_key(tmp_path: Path) -> None:
