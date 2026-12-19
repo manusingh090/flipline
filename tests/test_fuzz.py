@@ -48,7 +48,19 @@ CONCRETE = (
     *("a is b", "a is not None", "(a if x else b) == 1", "0 < a in (1, 2)"),
     *("x[0] == a", "x['a']", "x.a > b", "len(x) > 1", "0 < x < 1", "x in {1, 2}"),
     *("1 < 'a'", "[] in {1}", "not (0, None)", "{'a': [1]} == {'a': [1]}", "{[]}"),
+    "a in {}",
 )
+# SPEC.md section 3 reads `{}` and `set()` as set literals with no elements.
+EMPTY_SETS = [
+    ("x in {}", "x in ()"),
+    ("x not in set()", "True"),
+    ("x in set()", "x in {1} and False"),
+    ("x in {} or x", "x"),
+    ("len(s) in set()", "False"),
+    ("user.name in {} or user.age > 1", "user.age > 1"),
+    ("x in {} and x.a", "False"),
+    ("x in {}", "x in set()"),  # differs only for a set, unhashable only in `{}`
+]
 ANSWERED = ("SAME", "DIFFERENT", "MAYBE")
 SAID = (*(f"label {label}" for label in LABELS), "only if NaN", ONLY_FRACTIONS)
 
@@ -277,6 +289,11 @@ def test_concrete_mode_agrees_with_eval(left: str, right: str, both: bool) -> No
         real = oracle.real_outcome(text, values)
         reported = evaluated(text, values, {}, concrete=True)
         assert same_outcome(real, reported), (real, reported, values)
+
+
+@pytest.mark.parametrize(("old", "new"), EMPTY_SETS)
+def test_empty_sets_are_judged_by_python(old: str, new: str) -> None:
+    judge(old, new, max_witnesses=3)
 
 
 @searching(LITERAL_EXAMPLES)

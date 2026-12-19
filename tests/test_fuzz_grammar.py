@@ -107,9 +107,13 @@ CONSTRUCTS = (
     "unknown call",
     "opaque part",
     "membership",
+    "empty set",
     "len",
     "literal operand",
 )
+# Section 3 reads both as a set literal with no elements, though `{}` is a dict.
+EMPTY_SETS = ("{}", "set()")
+EMPTY_CONTAINERS = ("()", "[]", *EMPTY_SETS)
 # Parts of operands without names or calls, which Python evaluates (SPEC.md 3.1).
 CONSTANTS = ("0", "1", "-1", "0.0", "''", "'a'", "None", "True", "False")
 NEGATED_CONSTANTS = ("-0.0", "-True", "-2", "-1.5", "-'a'")
@@ -121,6 +125,7 @@ RAISING = (
     "(1,) < ('a',)",
     "{1: 0} < {1: 0}",
     "[] in {1}",
+    "{0} in {}",
     "'a' in 1",
     "1 in 'a'",
     "{[]}",
@@ -266,13 +271,15 @@ def atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
         left, right = (draw(st.sampled_from(ORDER + EQUAL)) for _ in range(2))
         return f"{draw(numbers)} {left} {term} {right} {draw(numbers)}"
     if shape <= 10:
+        op = draw(st.sampled_from(("in", "not in")))
+        if draw(st.integers(0, 5)) == 0:
+            return f"{term} {op} {draw(st.sampled_from(EMPTY_SETS))}"
         plain = draw(st.integers(0, 3)) == 0
         items = draw(
             st.lists(SINGLETONS if plain else anything, min_size=1, max_size=4)
         )
         inside = ", ".join(items)
         opening = draw(st.sampled_from(("({},)", "[{}]", "{{{}}}")))
-        op = draw(st.sampled_from(("in", "not in")))
         return f"{term} {op} {opening.format(inside)}"
     if shape == 11:
         return f"{term} {draw(st.sampled_from(('is', 'is not')))} {draw(SINGLETONS)}"
@@ -370,6 +377,12 @@ def _rewrites(node: ast.expr) -> Iterator[ast.expr]:
         link, join = (ast.Eq(), ast.Or()) if inside else (ast.NotEq(), ast.And())
         yield ast.BoolOp(join, [_compare(left, link, item) for item in right.elts])
         yield _compare(left, op, ast.Tuple(right.elts, ast.Load()))
+    empty_lookup = isinstance(op, (ast.In, ast.NotIn)) and oracle.elements(right) == []
+    if empty_lookup and not oracle.is_literal_operand(left):  # `[] in set()` is opaque
+        for text in EMPTY_CONTAINERS:
+            empty = ast.parse(text, mode="eval").body
+            if ast.dump(empty) != ast.dump(right):
+                yield _compare(left, type(op)(), empty)
 
 
 def _changes(tree: ast.Expression) -> Iterator[Callable[[], None]]:
@@ -489,6 +502,8 @@ def constructs(*texts: str) -> set[str]:
                     found.add("chained comparison")
                 if isinstance(node.ops[0], (ast.In, ast.NotIn)):
                     found.add("membership")
+                    if oracle.is_empty_set(node.comparators[0]):
+                        found.add("empty set")
             elif isinstance(node, ast.Subscript):
                 found.add("dict")
             elif isinstance(node, ast.Attribute) and oracle.path(node):
