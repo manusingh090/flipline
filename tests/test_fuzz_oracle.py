@@ -114,6 +114,7 @@ def test_outcomes_are_pythons_own(
 def test_replay_texts_become_values() -> None:
     assert oracle.rebuild("N(user={'x': 1.5})") == SimpleNamespace(user={"x": 1.5})
     assert oracle.rebuild('float("-inf")') == -math.inf
+    assert type(oracle.rebuild("object()")) is object
 
 
 @pytest.mark.parametrize(

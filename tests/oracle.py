@@ -88,7 +88,8 @@ def real_outcome(text: str, values: dict[str, object]) -> Outcome:
 
 def rebuild(replay: str) -> object:
     """The value a replay text stands for (SPEC.md section 6.3)."""
-    return eval(replay, {"__builtins__": {}, "N": SimpleNamespace, "float": float}, {})
+    names = {"N": SimpleNamespace, "float": float, "object": object}
+    return eval(replay, {"__builtins__": {}, **names}, {})
 
 
 # --- reading conditions ------------------------------------------------------
