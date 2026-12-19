@@ -203,6 +203,16 @@ When every disagreeing combination contains `NaN`, the verdict line adds `only i
 
 `check --emit-test PATH` writes a pytest file with one test per shown witness. Each test builds the witness values exactly as the replay does and asserts the outcome of the old and the new condition as found (`Err` as `pytest.raises` of that exception type). The file must pass under `python -m pytest PATH` with no import of Flipline. If PATH already exists: exit 64, file untouched. If the verdict is not `DIFFERENT`: no file is written, a one-line message says why, and the exit code follows the verdict.
 
+### 5.8 Checking a witness (`--verify`)
+
+`check --verify` and `diff --verify` run the replay program (6.3) of every shown `DIFFERENT` witness in a separate Python process, the one Flipline runs on, in isolated mode (`-I`), so that nothing of Flipline, the current folder or the analysed project can load. Each printed outcome must equal the reported one, and the two must differ.
+
+- Text: one line per witness, after its replay: `  verified: OK, Python gives <old> and <new>`, or `  verified: FAILED, <what went wrong>`. A verdict without a replay gets `  verified: nothing to run, <verdict> has no replay`.
+- JSON: two further keys, last in each witness and last of the keys of 6.4: `verified` (`true`, `false`, or `null` when there is no replay) and `verify_detail` (text or `null`). Without `--verify` neither key is present.
+- A failed check means a bug in Flipline: exit 70, and `--emit-test` writes no file. Otherwise the exit code is the one without `--verify`.
+
+A `DIFFERENT` pair contains no calls (5.4), so this runs comparisons, attribute and key access and `len()` on Flipline's own stand-in values, never code of the analysed project.
+
 ## 6. Output
 
 ### 6.1 Witness choice
@@ -240,8 +250,8 @@ Same input, same output, byte for byte, every run.
 
 ## 7. `diff`
 
-`flipline diff <commit> [--repo PATH] [--json]`
-`flipline diff <rev1>..<rev2> [--repo PATH] [--json]`
+`flipline diff <commit> [--repo PATH] [--json] [--verify]`
+`flipline diff <rev1>..<rev2> [--repo PATH] [--json] [--verify]`
 
 The first form compares `<commit>` with its first parent. The second compares any two revisions (commits, branches, tags): only the two end states matter, so a condition changed and later changed back is not reported. Changed files come from `git diff --name-status -M <rev1> <rev2>`; a renamed file is compared old path against new path. An unknown revision → exit 66. Any other form (`a..b..c`, `a...b`, empty side) → exit 64.
 
@@ -321,6 +331,7 @@ src/flipline/
   enumerate.py  budget, combination order, mismatch search
   witness.py    witness choice, labels, replay text
   emit.py       regression test file for --emit-test
+  verify.py     runs a witness's replay in a separate Python for --verify
   compare.py    check(old, new) -> Verdict, orchestrating the above
   history.py    git subprocess calls, shallow check, commit walk
   match.py      condition collection and pairing
