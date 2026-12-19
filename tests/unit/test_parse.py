@@ -706,3 +706,34 @@ def test_numbers_of_over_4300_digits_are_unsupported(
 )
 def test_numbers_python_reads_are_not_too_long(source: str) -> None:
     parse(f"x == {source}")
+
+
+@pytest.mark.parametrize(
+    ("source", "plain"),
+    [
+        ("bool(x)", "x"),
+        ("not bool(x.a)", "not x.a"),
+        ("bool(x) and bool(y > 1)", "x and y > 1"),
+        ("bool(bool(x))", "x"),
+        ("bool(x or y)", "x or y"),
+        ("not (bool(x) or bool(f(y)))", "not (x or f(y))"),
+    ],
+)
+def test_bool_of_an_operand_as_a_yes_no_is_the_operand(source: str, plain: str) -> None:
+    condition = parse(source)
+    assert ast.dump(condition.tree) == ast.dump(parse(plain).tree)
+    assert list(condition.unknowns) == list(parse(plain).unknowns)
+    assert uses(source) == uses(plain)
+
+
+@pytest.mark.parametrize(
+    "source", ["bool(x) == True", "(bool(x) or y) == 1", "bool()", "bool(x, y)"]
+)
+def test_bool_compared_or_not_of_one_operand_stays_a_call(source: str) -> None:
+    assert any("bool(" in key for key in parse(source).unknowns)
+
+
+def test_bool_stays_a_call_where_bool_is_a_name() -> None:
+    pair = parse_pair("bool(x)", "bool == 1 or x")
+    assert list(pair.old.unknowns) == ["bool(x)"]
+    assert "bool(x)" in parse("bool(x) or bool").unknowns

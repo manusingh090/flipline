@@ -136,18 +136,19 @@ def parse_pair(old: str, new: str) -> Pair:
     """Parse two conditions to compare; raise as `parse` does, or if they conflict."""
     conditions = parse(old), parse(new)
     # With a variable called len, `len(x)` no longer asks for a length, and with one
-    # called set or float, `set()` or `float("inf")` has no known value.
+    # called set or float, `set()` or `float("inf")` has no known value. With one
+    # called bool, `bool(x)` may not give the truth of x.
     len_name = any(
         ref.root == "len" for found in conditions for ref in found.references
     )
-    set_name, float_name = (
+    set_name, float_name, bool_name = (
         any(uses_as_a_name(found.tree, name) for found in conditions)
-        for name in ("set", "float")
+        for name in ("set", "float", "bool")
     )
-    if len_name or set_name or float_name:
+    if len_name or set_name or float_name or bool_name:
         conditions = (
-            parse(old, len_name, set_name, float_name),
-            parse(new, len_name, set_name, float_name),
+            parse(old, len_name, set_name, float_name, bool_name),
+            parse(new, len_name, set_name, float_name, bool_name),
         )
     _check_shapes(*conditions)
     references: dict[Reference, tuple[Use, ...]] = {}
@@ -200,16 +201,21 @@ def parse(
     len_is_a_name: bool = False,
     set_is_a_name: bool = False,
     float_is_a_name: bool = False,
+    bool_is_a_name: bool = False,
 ) -> Condition:
     """Parse one condition; raise InputError or Unsupported if it can't be used.
 
     With `len_is_a_name`, `len(x)` is an unknown call like any other, and so are
-    `set()` with `set_is_a_name` and `float("inf")` with `float_is_a_name`.
+    `set()` with `set_is_a_name`, `float("inf")` with `float_is_a_name` and
+    `bool(x)` with `bool_is_a_name`.
     """
     tree = checked_tree(source)
     set_is_a_name = set_is_a_name or uses_as_a_name(tree, "set")
     float_is_a_name = float_is_a_name or uses_as_a_name(tree, "float")
+    bool_is_a_name = bool_is_a_name or uses_as_a_name(tree, "bool")
     tree = fold(tree, float_is_a_name)
+    if not bool_is_a_name:
+        tree = _without_bool(tree)
     collector = _Collector(source, len_is_a_name, set_is_a_name)
     collector.visit(tree)
     return Condition(
@@ -470,6 +476,20 @@ def _is_fixed_literal(node: ast.expr) -> bool:
         case ast.Compare(left=left, comparators=rights):
             return all(_is_fixed_literal(part) for part in (left, *rights))
     return False
+
+
+def _without_bool(node: ast.expr) -> ast.expr:
+    """Return the yes/no operand with `bool(<operand>)` in each yes/no position
+    replaced by the operand, which has the same truth and raises the same errors.
+    """
+    match node:
+        case ast.Call(func=ast.Name(id="bool"), args=[operand], keywords=[]):
+            return _without_bool(operand)
+        case ast.BoolOp(values=operands):
+            node.values = [_without_bool(operand) for operand in operands]
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            node.operand = _without_bool(operand)
+    return node
 
 
 def _is_number(literal: tuple[object, ...]) -> bool:

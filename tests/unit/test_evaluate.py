@@ -40,6 +40,7 @@ MODELLED = [
     *("x.a", "x.a > 0", "x.a.b == 2", "x is not None and x.a", "x.a and x is not None"),
     *("x['a']", "x['a'] == 1", "x[0] == 'a'", "x and x['a']['b']"),
     *("x < 5 or y", "y or x < 5", "y and x < 5", "x < 'a' and False or x"),
+    *("bool(x)", "not bool(x)", "bool(x) and y", "bool(x or y)", "bool(bool(x.a))"),
 ]
 
 
