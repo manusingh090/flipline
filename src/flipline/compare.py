@@ -21,6 +21,11 @@ SHORT_SEARCH: Final = 20_000
 LONGEST_LIST: Final = 50_000
 
 
+NUMBER_NOTE: Final = (
+    "holds for int, float and bool, not checked for complex, Decimal or Fraction"
+)
+
+
 def check(old: str, new: str, budget: int = 200_000, max_witnesses: int = 1) -> Verdict:
     """Compare two conditions on every case of the value model.
 
@@ -51,7 +56,8 @@ def _check_pair(pair: Pair, budget: int, max_witnesses: int) -> Verdict:
         # Both sides give the same answer for every input, whatever it is. Only here,
         # so that the real-file tests still run the evaluator on every condition.
         if ast.dump(pair.old.tree) == ast.dump(pair.new.tree):
-            return Verdict("SAME", None, _assumptions(pair, roots), None)
+            assumptions = _assumptions(pair, roots)
+            return Verdict("SAME", None, assumptions, None, notes=_same_notes(pair))
         limit = min(SHORT_SEARCH, budget)
         if max(lengths) > min(LONGEST_LIST, budget):
             return over_budget
@@ -63,7 +69,14 @@ def _check_pair(pair: Pair, budget: int, max_witnesses: int) -> Verdict:
     if not findings.count:
         if limit is not None:
             return over_budget
-        return Verdict("SAME", None, assumptions, None, cases_checked=checked)
+        return Verdict(
+            "SAME",
+            None,
+            assumptions,
+            None,
+            cases_checked=checked,
+            notes=_same_notes(pair),
+        )
     shown = tuple(_as_written(pair, witness) for witness in findings.shown())
     notes: list[str] = []
     # The notes speak about every disagreeing case, which a short search never sees.
@@ -74,6 +87,17 @@ def _check_pair(pair: Pair, budget: int, max_witnesses: int) -> Verdict:
     # No replay can run the real call or opaque part, so the difference is unproven.
     kind: Literal["DIFFERENT", "MAYBE"] = "MAYBE" if pair.unknowns else "DIFFERENT"
     return Verdict(kind, shown[0], assumptions, None, shown, checked, tuple(notes))
+
+
+def _same_notes(pair: Pair) -> tuple[str, ...]:
+    # Ordering is where complex numbers raise and Decimal("NaN") differs from
+    # float NaN; equality and truth agree for them (SPEC.md 5.4, 13).
+    ordered = any(
+        use.kind == "order" and not use.with_len
+        for uses in pair.references.values()
+        for use in uses
+    )
+    return (NUMBER_NOTE,) if ordered else ()
 
 
 def _as_written(pair: Pair, witness: Witness) -> Witness:
