@@ -6,12 +6,14 @@ const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.29.3/full/";
 const starting = (async () => {
   postMessage({ kind: "progress", text: "Loading Python, a few seconds the first time" });
   importScripts(`${PYODIDE}pyodide.js`);
-  const [python, files, page] = await Promise.all([
+  const [python, files, page, histories] = await Promise.all([
     loadPyodide({ indexURL: PYODIDE }),
     load("flipline_bundle.json").then((response) => response.json()),
     load("playground.py").then((response) => response.text()),
+    load("timeline_examples.json").then((response) => response.text()),
   ]);
-  for (const [name, text] of Object.entries({ ...files, "playground.py": page })) {
+  const pages = { "playground.py": page, "timeline_examples.json": histories };
+  for (const [name, text] of Object.entries({ ...files, ...pages })) {
     const path = `/flipline/${name}`;
     python.FS.mkdirTree(path.slice(0, path.lastIndexOf("/")));
     python.FS.writeFile(path, text);
@@ -50,8 +52,13 @@ function confirm(python, answer) {
 onmessage = async ({ data }) => {
   const python = await starting;
   try {
-    const ask = python.globals.get("playground").answer;
-    const answer = JSON.parse(ask(data.old, data.new, data.budget));
+    const playground = python.globals.get("playground");
+    if (data.task === "timeline") {
+      const answer = JSON.parse(playground.timeline(data.example, data.case));
+      postMessage({ kind: "answer", id: data.id, answer });
+      return;
+    }
+    const answer = JSON.parse(playground.answer(data.old, data.new, data.budget));
     const confirmed = answer.program ? confirm(python, answer) : null;
     postMessage({ kind: "answer", id: data.id, answer, confirmed });
   } catch (error) {
