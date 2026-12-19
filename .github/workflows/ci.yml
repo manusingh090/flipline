@@ -1,6 +1,9 @@
 name: CI
 
-on: push
+on:
+  push:
+  # Run by hand from the Actions page: also every part of the slow fuzz run.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -83,6 +86,61 @@ jobs:
       - run: python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -e ".[test]"
       - run: git --version
       - run: /tmp/venv/bin/python -m pytest
+
+  slow-sample:
+    # One of the 16 pair parts (7,500 pairs) and one of the 4 soundness parts.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[test]"
+      - run: >-
+          python -m pytest -m slow
+          "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"
+          "tests/test_soundness.py::test_candidates_cover_every_behaviour_at_length[0]"
+
+  slow-all:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[1]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[2]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[3]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[4]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[5]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[6]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[7]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[8]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[9]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[10]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[11]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[12]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[13]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[14]"
+          - "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[15]"
+          - "tests/test_soundness.py::test_candidates_cover_every_behaviour_at_length[0]"
+          - "tests/test_soundness.py::test_candidates_cover_every_behaviour_at_length[1]"
+          - "tests/test_soundness.py::test_candidates_cover_every_behaviour_at_length[2]"
+          - "tests/test_soundness.py::test_candidates_cover_every_behaviour_at_length[3]"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[test]"
+      - run: python -m pytest -m slow "${{ matrix.part }}"
 
   fresh-clone:
     runs-on: ubuntu-latest
