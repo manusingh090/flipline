@@ -397,6 +397,14 @@ def test_blame_bad_case_exits_64(repo: Repo, case: str) -> None:
     assert_error(repo.blame("a.py:2", case), 64)
 
 
+def test_blame_name_in_no_version_exits_64(repo: Repo) -> None:
+    repo.commit({"a.py": module(f="x > 0 and x < limit")})
+    repo.commit({"a.py": module(f=PLAIN)})
+    result = repo.blame("a.py:2", "x=1, limit=1, zz=1")
+    assert_error(result, 64)
+    assert re.search(r"\bzz\b", result.text)
+
+
 @pytest.mark.parametrize("place", ["a.py", "a.py:", "a.py:two", "a.py:0", "a.py:-2"])
 def test_blame_bad_place_exits_64(repo: Repo, place: str) -> None:
     repo.commit({"a.py": module(f="x > 18")})

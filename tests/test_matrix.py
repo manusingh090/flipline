@@ -795,6 +795,28 @@ def test_case_110_length_and_attribute(tmp_path: Path) -> None:
     assert re.search(r"\bx\b", result.data["reason"])
 
 
+def test_case_111_set_and_key(tmp_path: Path) -> None:
+    result = check(
+        'x[0] == "#" and x in {"b"}',
+        'x[0] == "#" and x not in {"b"}',
+        cwd=tmp_path,
+        verdict="UNSUPPORTED",
+    )
+    assert re.search(r"\bx\b", result.data["reason"])
+
+
+def test_case_113_int_past_every_float(tmp_path: Path) -> None:
+    huge = 10**400
+    check(
+        f"x < {huge}",
+        f"x <= {huge}",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="boundary",
+        witness={"x": huge},
+    )
+
+
 # --- diff (section 7) -------------------------------------------------------------
 
 BOUNDARY = ("x > 18", "x >= 18")
@@ -1237,3 +1259,17 @@ def test_case_107_opaque_parts_are_evaluated(
     result = repo.blame("a.py:2", case)
     assert result.code == 0
     assert_timeline(repo, result, [(only, "True")])
+
+
+def test_case_112_name_only_in_older_version(repo: Repo) -> None:
+    first = repo.commit({"a.py": module(f="x > 0 and x < limit")})
+    second = repo.commit({"a.py": module(f="x > 0 and x < 100")})
+
+    missing = repo.blame("a.py:2", "x=1")
+    assert missing.code == 3
+    assert re.search(r"UNKNOWN: .*\blimit\b", missing.out)
+    assert_timeline(repo, missing, [(second, "True")], introduced=False)
+
+    given = repo.blame("a.py:2", "x=1, limit=1")
+    assert given.code == 1
+    assert_timeline(repo, given, [(second, "True"), (first, "False")])
