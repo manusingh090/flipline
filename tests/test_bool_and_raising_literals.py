@@ -105,13 +105,16 @@ def witness_lines(result: Checked) -> list[str]:
 # candidates for a set that can't be built, and any value shows the crash.
 RAISING = [
     ("x == 1/0", "False", "x=False", "ERROR(ZeroDivisionError)", "False"),
+    # Python never reads `x` here, but it is still a reference of the pair, so it
+    # gets the candidates of section 4 and the same witness.
+    ("1/0 == x", "False", "x=False", "ERROR(ZeroDivisionError)", "False"),
     ("x in {[]}", "False", None, "ERROR(TypeError)", "False"),
     ("x.a == 1/0", "False", "x=None", "ERROR(AttributeError)", "False"),
     # Moved from test_not_handled.py: `1 / 0 > 0` is a comparison whose literal
     # operand always raises, so it is no longer a fixed yes/no. `x` is truth-only.
     ("x and 1 / 0 > 0", "x", "x=True", "ERROR(ZeroDivisionError)", "True"),
 ]
-RAISING_IDS = ["equal", "unhashable", "attribute_first", "and"]
+RAISING_IDS = ["equal", "raising_first", "unhashable", "attribute_first", "and"]
 
 
 FIELDS = ("old", "new", "shown", "old_answer", "new_answer")
