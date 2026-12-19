@@ -1,0 +1,307 @@
+"""Random searches for a wrong answer (SPEC.md section 12).
+
+The oracle judges every verdict with real `eval`. Flipline is reached only
+through its public entry points, and is imported inside the tests so that a
+missing or broken module fails them instead of stopping collection.
+"""
+
+import ast
+import io
+import random
+import sys
+import warnings
+from collections import Counter
+from collections.abc import Callable
+from unittest import mock
+
+import oracle
+import pytest
+from hypothesis import HealthCheck, given, seed, settings
+from hypothesis import strategies as st
+from test_fuzz_grammar import (
+    CONSTRUCTS,
+    conditions,
+    constructs,
+    pairs,
+    vocabularies,
+)
+
+# Small enough that a pair with no mismatch is searched in milliseconds.
+BUDGET = 3_000
+NORMAL_EXAMPLES = 500
+SLOW_SHARDS = 12
+SLOW_EXAMPLES_PER_SHARD = 10_000
+VALUES_PER_CONDITION = 20
+# What section 8 lists for concrete mode, between operands of any type.
+CONCRETE = (
+    *("a < b", "a == b", "not b >= a", "a != b < x", "a", "not x"),
+    *("a + b > x", "a - 1 < b", "a * 2 == b", "a / b > 1", "a // b", "a % b != 0"),
+    *("x ** 2 > a", "-a < b", "a in b", "a not in (b, x)", "'a' in x", "x in [a, 1]"),
+    *("a is b", "a is not None", "(a if x else b) == 1", "0 < a in (1, 2)"),
+    *("x[0] == a", "x['a']", "x.a > b", "len(x) > 1", "0 < x < 1", "x in {1, 2}"),
+)
+ANSWERED = ("SAME", "DIFFERENT", "MAYBE")
+
+
+def searching(examples: int, shard: int | None = None) -> Callable:
+    """Fixed examples for the normal run; another fixed set for each shard."""
+    chosen = settings(
+        max_examples=examples,
+        derandomize=shard is None,
+        database=None,
+        deadline=None,
+        suppress_health_check=list(HealthCheck),
+    )
+    return chosen if shard is None else lambda test: seed(shard)(chosen(test))
+
+
+def same_outcome(real: oracle.Outcome, reported: object) -> bool:
+    """Compare with flipline's `Ok` or `Err` without importing either."""
+    if real.error is None:
+        return getattr(reported, "value", None) is real.value
+    return getattr(reported, "type_name", None) == real.error
+
+
+def judge(old: str, new: str, max_witnesses: int = 1):
+    """Ask Flipline about a pair and hold its verdict against real Python."""
+    from flipline.compare import check
+
+    verdict = check(old, new, budget=BUDGET, max_witnesses=max_witnesses)
+    unknown = oracle.unknown_parts(old, new)
+    conflicting = oracle.conflicts(old, new)
+    if verdict.kind == "UNSUPPORTED" or conflicting:
+        assert conflicting, f"UNSUPPORTED without cause: {verdict.reason}"
+        assert verdict.kind == "UNSUPPORTED", f"{verdict.kind} despite {conflicting}"
+        assert verdict.reason
+        assert verdict.witness is None
+        assert verdict.cases_checked is None
+    elif verdict.kind == "SAME":
+        assert verdict.cases_checked
+        assert bool(verdict.assumptions) or not unknown
+        found = oracle.find_disagreement(old, new)
+        assert found is None, f"SAME, but real Python disagrees: {found}"
+    elif verdict.kind == "DIFFERENT":
+        assert not unknown, f"DIFFERENT although {unknown} cannot be replayed"
+        assert 1 <= len(verdict.witnesses) <= max_witnesses
+        assert verdict.witness == verdict.witnesses[0]
+        for witness in verdict.witnesses:
+            check_witness(old, new, witness)
+    elif verdict.kind == "MAYBE":
+        assert unknown, "MAYBE although nothing in the pair is unknown"
+    else:
+        assert verdict.kind == "UNKNOWN", f"{verdict.kind}: {verdict.reason}"
+        assert "over budget" in verdict.reason
+    return verdict
+
+
+def check_witness(old: str, new: str, witness) -> None:
+    """Both the value and the replay text must show what was reported."""
+    stored = {name: value.py for name, value in witness.values.items()}
+    replayed = {
+        name: oracle.rebuild(value.replay) for name, value in witness.values.items()
+    }
+    for values in (stored, replayed):
+        before = oracle.real_outcome(old, values)
+        after = oracle.real_outcome(new, values)
+        assert before != after, f"the witness shows no difference: {values}"
+        assert same_outcome(before, witness.old), (before, witness.old, values)
+        assert same_outcome(after, witness.new), (after, witness.new, values)
+
+
+def has_nan(verdict) -> bool:
+    return verdict.witness is not None and any(
+        "nan" in value.replay for value in verdict.witness.values.values()
+    )
+
+
+def judge_many(counts: Counter[str], examples: int, shard: int | None = None) -> None:
+    """Properties (a) and (b) on many pairs, counting what was covered."""
+
+    @searching(examples, shard)
+    @given(pairs())
+    def search(pair: tuple[str, str]) -> None:
+        verdict = judge(*pair)
+        if verdict.kind == "UNSUPPORTED":
+            counts["UNSUPPORTED"] += 1
+            return
+        names = {"pairs", *constructs(*pair)}
+        if has_nan(verdict):
+            names.add("NaN")
+        for name in names:
+            counts[name] += 1
+            counts[f"{name} {verdict.kind}"] += 1
+
+    search()
+
+
+def table(counts: Counter[str]) -> str:
+    kinds = (*ANSWERED, "UNKNOWN")
+    lines = [f"{'construct':<20}{'pairs':>9}" + "".join(f"{k:>11}" for k in kinds)]
+    for name in (*CONSTRUCTS, "NaN", "pairs"):
+        cells = "".join(f"{counts[f'{name} {kind}']:>11}" for kind in kinds)
+        lines.append(f"{name:<20}{counts[name]:>9}{cells}")
+    lines.append(f"also {counts['UNSUPPORTED']} pairs expected to be UNSUPPORTED")
+    return "\n".join(lines)
+
+
+def assert_covered(counts: Counter[str], each: int) -> None:
+    """A search that never reached an answer would prove nothing."""
+    answered = sum(counts[f"pairs {kind}"] for kind in ANSWERED)
+    assert answered >= 0.8 * counts["pairs"], table(counts)
+    assert counts["NaN"] >= max(1, each // 5), table(counts)
+    assert counts["UNSUPPORTED"] >= max(1, each // 5), table(counts)
+    for name in (*CONSTRUCTS, *(f"pairs {kind}" for kind in ANSWERED)):
+        assert counts[name] >= each, f"{name}\n{table(counts)}"
+
+
+def test_verdicts_hold_in_real_python() -> None:
+    counts: Counter[str] = Counter()
+    judge_many(counts, NORMAL_EXAMPLES)
+    assert_covered(counts, each=3)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("shard", range(SLOW_SHARDS))
+def test_verdicts_hold_in_real_python_at_length(
+    shard: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    counts: Counter[str] = Counter()
+    try:
+        judge_many(counts, SLOW_EXAMPLES_PER_SHARD, shard)
+    finally:
+        with capsys.disabled():
+            print(f"\nshard {shard + 1} of {SLOW_SHARDS}\n{table(counts)}")
+    assert counts["pairs"] >= 0.9 * SLOW_EXAMPLES_PER_SHARD  # 108,000 in all
+    assert_covered(counts, each=100)
+
+
+@searching(NORMAL_EXAMPLES)
+@given(st.data())
+def test_reported_outcomes_are_pythons_own(data: st.DataObject) -> None:
+    """Property (c), seen from outside: up to 20 evaluated inputs per condition.
+
+    Against its own negation every input that does not raise is a witness, and
+    against `True` every input that raises is one.
+    """
+    text = data.draw(conditions(data.draw(vocabularies())), label="condition")
+    judge(text, f"not ({text})", max_witnesses=20)
+    judge(text, "True", max_witnesses=20)
+
+
+def evaluated(
+    text: str, values: dict[str, object], answers: dict[str, object], concrete: bool
+) -> object:
+    """Flipline's own evaluation of one condition: an `Ok` or an `Err`."""
+    from flipline.evaluate import evaluate_concrete, evaluate_model
+    from flipline.parse import parse_pair
+
+    evaluate = evaluate_concrete if concrete else evaluate_model
+    return evaluate(parse_pair(text, "True").old, values, answers)
+
+
+@searching(NORMAL_EXAMPLES)
+@given(st.data())
+def test_model_mode_agrees_with_eval(data: st.DataObject) -> None:
+    """Property (c), directly. Unknown parts take a given answer on both sides."""
+    text = data.draw(conditions(data.draw(vocabularies())), label="condition")
+    pair = oracle.Pair(text, "True")
+    rng = random.Random(text)
+    choices = {
+        name: oracle.distinct_values(variable, rng)
+        for name, variable in pair.variables.items()
+    }
+    for _ in range(VALUES_PER_CONDITION):
+        chosen = {name: rng.choice(options) for name, options in choices.items()}
+        answers = {key: chosen[name] for key, name in pair.unknowns.items()}
+        roots = {name: chosen[name] for name in pair.uses}
+        real = oracle.run(pair.old, chosen)
+        reported = evaluated(text, roots, answers, concrete=False)
+        assert same_outcome(real, reported), (real, reported, roots, answers)
+
+
+@searching(NORMAL_EXAMPLES)
+@given(st.sampled_from(CONCRETE), st.sampled_from(CONCRETE), st.booleans())
+def test_concrete_mode_agrees_with_eval(left: str, right: str, both: bool) -> None:
+    """Property (c) for `blame`, where opaque parts are evaluated for real."""
+    text = f"{left} {'and' if both else 'or'} {right}"
+    if oracle.conflicts(text, "True"):
+        return  # blame stops at what section 3.2 rejects, as check does
+    rng = random.Random(text)
+    for _ in range(VALUES_PER_CONDITION):
+        values = {
+            name: rng.choice(oracle.plain_values(oracle.Variable(), rng))
+            for name in ("a", "b", "x")
+        }
+        real = oracle.real_outcome(text, values)
+        reported = evaluated(text, values, {}, concrete=True)
+        assert same_outcome(real, reported), (real, reported, values)
+
+
+# --- property (d): nothing typed by a user may crash the parser ---------------
+
+TOKENS = (
+    *("x", "y.a", "d['k']", "len(x)", "f(x)", "1", "2.5", "'s'", "None", "True"),
+    *("and", "or", "not", "in", "is", "if", "else", "for", "lambda", "await"),
+    *("<", "<=", "==", "!=", ">", "+", "-", "*", "**", "/", "%", "@", "~", "|"),
+    *("(", ")", "[", "]", "{", "}", ",", ":", ":=", "=", ".", "...", ";", "\\"),
+    *("yield", "f'{x}'", "b'x'", "1j", "0x", "1_0", "'", '"""', "#", "\n", "\t"),
+)
+RANDOM_TEXT = st.one_of(
+    st.text(),
+    st.binary().map(lambda raw: raw.decode("utf-8", "surrogateescape")),
+    st.binary().map(lambda raw: raw.decode("latin-1")),
+)
+TOKEN_SOUP = st.lists(st.sampled_from(TOKENS), min_size=1, max_size=9).map(" ".join)
+
+
+def run_check(old: str, new: str) -> tuple[int, str]:
+    """Run `flipline check` in this process, with streams as strict as real ones."""
+    from flipline.cli import main
+
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    err = io.TextIOWrapper(io.BytesIO(), "utf-8", errors="backslashreplace")
+    with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err):
+        code = main(["check", "--budget", str(BUDGET), "--", old, new])
+        out.flush()
+        err.flush()
+    printed = out.buffer.getvalue() + err.buffer.getvalue()  # type: ignore[attr-defined]
+    return code, printed.decode("utf-8")
+
+
+def is_valid_python(text: str) -> bool:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            ast.parse(text, mode="eval")
+        except (SyntaxError, ValueError):
+            return False
+    return True
+
+
+def assert_clean(old: str, new: str) -> int:
+    code, printed = run_check(old, new)
+    assert code in (0, 1, 2, 3, 4, 64), printed
+    assert "Traceback" not in printed
+    return code
+
+
+@searching(NORMAL_EXAMPLES)
+@given(RANDOM_TEXT)
+def test_random_text_never_crashes(text: str) -> None:
+    assert_clean(text, "x")
+    assert_clean("x", text)
+
+
+@searching(2 * NORMAL_EXAMPLES)
+@given(TOKEN_SOUP)
+def test_only_invalid_python_is_an_input_error(text: str) -> None:
+    text = text.strip()
+    assert (assert_clean(text, "x") == 64) == (not is_valid_python(text))
+
+
+@searching(NORMAL_EXAMPLES)
+@given(st.data())
+def test_damaged_conditions_never_crash(data: st.DataObject) -> None:
+    text = data.draw(conditions(data.draw(vocabularies())))
+    start, end = sorted(data.draw(st.tuples(*[st.integers(0, len(text))] * 2)))
+    assert_clean(text[:start] + text[end:], text)

@@ -110,6 +110,24 @@ def test_evaluation_order_decides_which_error_is_seen() -> None:
     assert evaluate_model(parse("x.a or y['b']"), names, {}) == Err("AttributeError")
 
 
+@pytest.mark.parametrize("size", [2, 15, 16, 17, 18, 30, 31, 40])
+@pytest.mark.parametrize("bad", [0, 1, 14, 15, 16, 17, 29, 30])
+def test_order_of_errors_in_sets_and_dicts(size: int, bad: int) -> None:
+    # An element that can't be hashed, then one that fails when it is evaluated.
+    names: dict[str, object] = {"x": 1, "y": [], "z": None}
+    elements = [str(i) for i in range(size)]
+    elements[min(bad, size - 2)] = "y"
+    elements[-1] = "z.q"
+    as_keys = ", ".join(f"{element}: 0" for element in elements)
+    for source in (
+        f"x in {{{', '.join(elements)}}}",
+        f"x in {{{as_keys}}}",
+        f"x in {{{as_keys}, **z}}",
+    ):
+        outcome = evaluate_concrete(parse(source), names, {})
+        assert outcome == python_outcome(source, names)
+
+
 def test_each_operand_is_evaluated_once_in_a_chain() -> None:
     reads = []
 

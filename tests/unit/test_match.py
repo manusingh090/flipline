@@ -1,9 +1,13 @@
+import random
+import time
 from difflib import SequenceMatcher
 from fractions import Fraction
 
 import pytest
 
 from flipline.match import (
+    MARGIN,
+    MIN_RATIO,
     MODULE,
     DoesNotParse,
     Found,
@@ -97,6 +101,9 @@ def test_encodings() -> None:
         (b"y = (\n", 1),
         (b"x = 1\0\n", 1),
         (b"# coding: nonsense\nx = 1\n", 1),
+        (b"# coding: rot13\nx = 1\n", 1),
+        (b"# coding: hex\nx = 1\n", 1),
+        (b"# coding: undefined\nx = 1\n", 1),
     ],
 )
 def test_files_that_do_not_parse(source: bytes, line: int) -> None:
@@ -105,12 +112,65 @@ def test_files_that_do_not_parse(source: bytes, line: int) -> None:
     assert raised.value.line == line
 
 
+def test_very_long_chains() -> None:
+    joined = " + ".join(["'a'"] * 2000)
+    chain = "if x == 0:\n    pass\n"
+    chain += "".join(f"elif x == {i}:\n    pass\n" for i in range(1, 1000))
+    source = f"text = {joined}\n{chain}def f():\n    if {joined}:\n        pass\n"
+    conditions = read(source.encode()).conditions
+    assert [f.text for f in conditions[:1000]] == [f"x == {i}" for i in range(1000)]
+    assert (conditions[1000].function, conditions[1000].line) == ("f", 2003)
+    assert conditions[1000].text in (joined, f"({joined})")
+
+
 def found(*texts: str, function: str = "f") -> list[Found]:
     return [Found(function, i + 1, text, i) for i, text in enumerate(texts)]
 
 
 def pairs_of(old: list[Found], new: list[Found]) -> list[tuple[str, str]]:
     return [(a.text, b.text) for a, b in pair(old, new).pairs]
+
+
+def similar_by_definition(old: list[Found], new: list[Found]) -> list[tuple[str, str]]:
+    """Rule 2 of SPEC.md section 7 word for word, for texts that all differ."""
+    ratios = {(a.text, b.text): ratio(a.text, b.text) for a in old for b in new}
+    return sorted(
+        (a, b)
+        for (a, b), value in ratios.items()
+        if value >= MIN_RATIO
+        and all(
+            value - rival >= MARGIN
+            for (c, d), rival in ratios.items()
+            if (c == a) != (d == b)
+        )
+    )
+
+
+def test_similar_texts_pair_by_the_rule() -> None:
+    chosen = random.Random(7)
+    words = ("x", "y", "user.age", "count", "len(x)", " < ", " == ", " and ", "1", "18")
+    accepted = 0
+    for _ in range(400):
+        texts = [
+            "".join(chosen.choices(words, k=chosen.randint(1, 7))) for _ in "123456"
+        ]
+        changed = [
+            text.replace(chosen.choice(words), chosen.choice(words)) for text in texts
+        ]
+        old = found(*dict.fromkeys(texts))
+        new = found(*(t for t in dict.fromkeys(changed) if t not in texts))
+        expected = similar_by_definition(old, new)
+        assert sorted(pairs_of(old, new)) == expected
+        accepted += len(expected)
+    assert accepted > 200
+
+
+def test_hundreds_of_renamed_conditions_pair_quickly() -> None:
+    old = found(*(f"value_{i} > {i} and ready" for i in range(400)))
+    new = found(*(f"amount_{i} > {i} and ready" for i in range(400)))
+    started = time.perf_counter()
+    assert pair(old, new).ambiguous
+    assert time.perf_counter() - started < 10
 
 
 def test_identical_text_pairs_first_in_order() -> None:

@@ -55,6 +55,9 @@ _CONVERSIONS: Final[dict[int, Callable[[object], object]]] = {
 
 MAX_RESULT_SIZE: Final = 1_000_000
 
+# How many values the Python compiler lets one display keep on the stack.
+_STACK_LIMIT: Final = 30
+
 
 class MissingValue(Exception):
     """The condition needs a name or the answer of a call that was not given."""
@@ -174,7 +177,7 @@ class _Values:
             case ast.List(elts=elements):
                 return [self.of(element) for element in elements]
             case ast.Set(elts=elements):
-                return {self.of(element) for element in elements}
+                return self.set_of(elements)
             case ast.Dict(keys=keys, values=values):
                 return self.dictionary(keys, values)
             case ast.Slice(lower=lower, upper=upper, step=step):
@@ -188,17 +191,39 @@ class _Values:
                 return format(value, self.of(spec) if spec else "")
         raise AssertionError(f"not an allowed node: {type(node).__name__}")
 
+    # Python evaluates all elements of a small set or dict before it hashes any, but
+    # adds those of a large one as it goes. That decides which of two errors comes
+    # first.
+
+    def set_of(self, elements: list[ast.expr]) -> set[object]:
+        if len(elements) <= _STACK_LIMIT:
+            found = [self.of(element) for element in elements]
+            return set(found)
+        return {self.of(element) for element in elements}
+
     def dictionary(
         self, keys: list[ast.expr | None], values: list[ast.expr]
     ) -> dict[object, object]:
         result: dict[object, object] = {}
+        waiting: list[tuple[ast.expr, ast.expr]] = []
         for key, value in zip(keys, values):
             if key is None:
+                self.add_items(result, waiting)
+                waiting = []
                 result = {**result, **self.of(value)}
-            else:
-                name = self.of(key)
-                result[name] = self.of(value)
+                continue
+            waiting.append((key, value))
+            if 2 * (len(waiting) - 1) > _STACK_LIMIT:
+                self.add_items(result, waiting)
+                waiting = []
+        self.add_items(result, waiting)
         return result
+
+    def add_items(
+        self, result: dict[object, object], items: list[tuple[ast.expr, ast.expr]]
+    ) -> None:
+        pairs = ((self.of(key), self.of(value)) for key, value in items)
+        result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
 
 
 def _given(values: Mapping[str, object], name: str) -> object:

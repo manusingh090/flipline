@@ -103,3 +103,46 @@ def test_several_witnesses_one_per_label_first() -> None:
     assert shown("0 < x < 1", "False", 2) == ['x="a"', "x=0.5"]
     assert shown("x > 18", "x >= 18 or x == 0", 3) == ["x=False", "x=0", "x=18"]
     assert shown("x < 5", "x <= 4 or x != x", 5) == ["x=4.5", 'x=float("nan")']
+
+
+def test_the_nan_note_names_the_part_that_is_nan() -> None:
+    for text in ("user.age", "d['a'].b", "d[0]"):
+        assert check(f"{text} < 5", f"not {text} >= 5").notes == (
+            f"only if {text} is NaN",
+        )
+
+
+def test_a_variable_called_len() -> None:
+    # len(x) then calls the variable, so nothing is known about its answer.
+    old, new = "x == 'a' and len is True and len(x) == 1", "x == 'a' and len is True"
+    verdict = check(old, new)
+    assert verdict.kind == "MAYBE"
+    assert verdict.assumptions == ("assumes len(x) gives a fixed value without error",)
+    assert check("len and len(x) > 3", "len and len(x) > 2").kind == "MAYBE"
+    assert check("len and len(x)", "len(x) and len").kind == "SAME"
+
+
+@pytest.mark.parametrize("text", ["__debug__", "x.__debug__", "__debug__ == 1"])
+def test_names_python_never_lets_a_witness_set(text: str) -> None:
+    verdict = check(f"{text} and x", "x")
+    assert verdict.kind == "MAYBE"
+    assert verdict.assumptions == (
+        f"assumes {text} gives a fixed yes/no without error",
+    )
+
+
+def test_texts_that_python_cannot_write_back() -> None:
+    key = "0x" + "f" * 3_600
+    verdict = check(f"x[{key}] in (1, 2)", f"x[{key}] in (1,)")
+    assert verdict.witness is not None
+    assert verdict.witness.values["x"].replay == f"{{{key}: 2}}"
+    assert check(f"x[{key}] < 5", f"not x[{key}] >= 5").notes == (
+        f"only if x[{key}] is NaN",
+    )
+    nested = "f(" + "{1: " * 165 + "x" + "}" * 165 + ")"
+    assert check(nested, f"not {nested}").kind == "MAYBE"
+
+
+def test_an_object_is_simpler_than_a_fraction() -> None:
+    old, new = "x == 1.5 or x.a or x.b or True", "x.a or True"
+    assert shown(old, new, 2) == ["x=N(a=False)", "x=1.5"]

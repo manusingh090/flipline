@@ -1,0 +1,163 @@
+"""Checks of the oracle itself, on pairs whose answer is known from plain Python.
+
+Nothing here needs Flipline. A judge that misses these could not be trusted to
+judge the program.
+"""
+
+import math
+import random
+from types import SimpleNamespace
+
+import oracle
+import pytest
+
+ALWAYS_AGREE = [
+    ("not (a and b)", "not a or not b"),
+    ("x in (1, 2)", "x == 1 or x == 2"),
+    ("x not in {1, 2}", "not (x in {1, 2})"),
+    ("1 < x", "x > 1"),
+    ("x == 1", "x == 1.0"),
+    ("0 < x < 1", "x > 0 and x < 1"),
+    ("len(x) > 3", "len(x) >= 4"),
+    ("len(x) > 3", "len(x) > 3 and x"),
+    ("True", "x or not x"),
+    ("x > 1.0", "x >= 1.0000000000000002"),
+    ("x > 9007199254740993", "x >= 9007199254740994"),
+    ("x == 'a'", "x in ('a',)"),
+    ("user.age > 18 and user.age > 5", "user.age > 18"),
+    ("is_valid(x) and y", "y and is_valid(x)"),
+    ("a < b", "b > a"),
+    ("a < b and x", "x and b > a"),
+    ("x + y > 10", "10 < x + y"),
+]
+
+CAN_DISAGREE = [
+    ("x > 18", "x >= 18"),
+    ("not (age < 18 or banned)", "age >= 18 and not banned"),
+    ("0 < x < 1", "False"),
+    ("x == x", "True"),
+    ("not x", "x is None"),
+    ("x is True", "x == True"),
+    ("x is not None and x.flag", "x.flag and x is not None"),
+    ("a and b or c", "a and (b or c)"),
+    ("x < 5", "x <= 4"),
+    ("x < 5", "x or x < 5"),
+    ("x < -5", "x <= -6"),
+    ("x > 100", "x > 100 and x < 1e400"),
+    ("x > 9007199254740992", "x >= 9007199254740994"),
+    ("x > 1.0", "x > 1.0000000000000002"),
+    ("x in {1, 2}", "x == 1 or x == 2"),
+    ("x == 0", "x == 0 and x is not False"),
+    ("data['a'] and data['b']", "data['b'] and data['a']"),
+    ("self.user['x'] > 1", "self.user['x'] >= 2"),
+    ("user.profile.age > 18", "user.profile is not None and user.profile.age > 18"),
+    ("items[0] > 1", "items[0] >= 2"),
+    ("items[-1] > 1", "items[-1] >= 2"),
+    ("len(x) > 0", "x"),
+    ("not x or len(x) > 0", "True"),
+    ("len(x) == 3 and x == 'aaa'", "len(x) == 3"),
+    ("is_valid(x)", "is_ok(x)"),
+    ("f(x) == f(x)", "True"),
+    ("is_valid(x)", "is_valid(y)"),
+    ("obj.count() > 3", "obj.count() >= 4"),
+    ("x is 5", "x == 5"),
+]
+
+
+@pytest.mark.parametrize(("old", "new"), ALWAYS_AGREE)
+def test_equal_conditions_give_no_disagreement(old: str, new: str) -> None:
+    assert oracle.find_disagreement(old, new) is None
+
+
+@pytest.mark.parametrize(("old", "new"), CAN_DISAGREE)
+def test_different_conditions_are_told_apart(old: str, new: str) -> None:
+    found = oracle.find_disagreement(old, new)
+    assert found is not None
+    if not oracle.unknown_parts(old, new):
+        assert oracle.real_outcome(old, found.values) == found.old
+        assert oracle.real_outcome(new, found.values) == found.new
+    assert found.old != found.new
+
+
+def test_only_nan_separates_a_negated_comparison() -> None:
+    found = oracle.find_disagreement("x < 5", "not x >= 5")
+    assert found is not None
+    assert isinstance(found.values["x"], float)
+    assert math.isnan(found.values["x"])
+
+
+def test_the_judge_repeats_itself() -> None:
+    pair = ("a > 1 and b.c < 2", "a >= 1 and b.c <= 2")
+    assert repr(oracle.find_disagreement(*pair)) == repr(
+        oracle.find_disagreement(*pair)
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "values", "expected"),
+    [
+        ("x > 18", {"x": 19}, oracle.Outcome(True)),
+        ("x and y", {"x": ""}, oracle.Outcome(False)),
+        ("x < 5", {"x": "a"}, oracle.Outcome(None, "TypeError")),
+        ("x.a", {"x": None}, oracle.Outcome(None, "AttributeError")),
+        ("x['a']", {"x": {}}, oracle.Outcome(None, "KeyError")),
+        ("x in {1}", {"x": []}, oracle.Outcome(None, "TypeError")),
+        ("len(x) == 2", {"x": "ab"}, oracle.Outcome(True)),
+    ],
+)
+def test_outcomes_are_pythons_own(
+    text: str, values: dict[str, object], expected: oracle.Outcome
+) -> None:
+    assert oracle.real_outcome(text, values) == expected
+
+
+def test_replay_texts_become_values() -> None:
+    assert oracle.rebuild("N(user={'x': 1.5})") == SimpleNamespace(user={"x": 1.5})
+    assert oracle.rebuild('float("-inf")') == -math.inf
+    assert type(oracle.rebuild("object()")) is object
+
+
+@pytest.mark.parametrize(
+    ("text", "unknown"),
+    [
+        ("x < 5 and data['a'].b in (1, None)", set()),
+        ("1 < len(x) <= 3 and x == x and x is not None", set()),
+        ("is_valid(x) and obj.count() > 3", {"is_valid(x)", "obj.count()"}),
+        ("b > a or a < b", {"a < b"}),
+        ("x + y > 10", {"10 < x + y"}),
+        ("x < None", {"None > x"}),
+        ("0 < x in (1, 2)", {"0 < x in (1, 2)"}),
+        ("x in 'abc'", {"x in 'abc'"}),
+    ],
+)
+def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
+    assert oracle.unknown_parts(text, "True") == unknown
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        ("x.a > 1", "x['a'] > 1", {"attr and key"}),
+        ("u.x.a", "u.x['a']", {"attr and key"}),
+        ("len(x) > 0 and x[0] > 1", "x[0] > 1", {"len and key"}),
+        ("len(x) > 0", "x.a > 1", {"len and attr"}),
+        ("len(u.x) > 0 and u.x.a", "True", {"len and attr"}),
+        ("len(u.name) > 0 and u.age > 1", "u['x'].a or u", {"attr and key"}),
+        ("len(u.name) > 0 and u.age > 1", "u.d['x'].a or u", set()),
+        ("len(x) > 0", "f(x.a) and x.a < y['b'] and g(x[0])", set()),
+    ],
+)
+def test_conflicting_uses_follow_section_3_2(
+    old: str, new: str, expected: set[str]
+) -> None:
+    assert oracle.conflicts(old, new) == expected
+
+
+@pytest.mark.parametrize(("names", "fewest"), [("abcd", 0), ("abcde", 4)])
+def test_missing_attributes_follow_section_4_6(names: str, fewest: int) -> None:
+    condition = " and ".join(f"x.{name}" for name in names)
+    variable = oracle.Pair(condition, "True").variables["x"]
+    values = oracle.distinct_values(variable, random.Random(0))
+    present = [len(vars(v)) for v in values if isinstance(v, SimpleNamespace)]
+    assert min(present) == fewest
+    assert max(present) == len(names)

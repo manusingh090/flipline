@@ -110,7 +110,8 @@ def blame(repo: str, location: str, case_text: str, rev: str) -> Blame:
 
 def parse_location(location: str) -> tuple[str, int]:
     path, colon, number = location.rpartition(":")
-    if not (colon and path and number.isdigit() and int(number) >= 1):
+    whole = number.isascii() and number.isdigit() and len(number) <= 18
+    if not (colon and path and whole and int(number) >= 1):
         raise InputError(f"expected FILE:LINE with a line from 1, got {location}")
     path = path.replace("\\", "/").removeprefix("./")
     return path, int(number)
