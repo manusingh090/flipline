@@ -3,6 +3,7 @@
 import heapq
 from collections.abc import Iterator, Sequence
 from math import prod
+from operator import getitem
 
 from flipline.types import Value
 
@@ -21,25 +22,46 @@ def cases(lists: Sequence[Sequence[Value]]) -> Iterator[tuple[Value, ...]]:
     """
     if any(not values for values in lists):
         return
-    first = [values[0] for values in lists]
+    # Comparing the replay texts variable by variable is the same as comparing
+    # one number whose digits are each value's place among its list's texts.
+    places = [_places_by_replay(values) for values in lists]
+    weights = [
+        prod(len(values) for values in lists[place + 1 :])
+        for place in range(len(lists))
+    ]
+    rank = sum(values[0].rank for values in lists)
+    tie = sum(found[0] * weight for found, weight in zip(places, weights))
+    # A waiting combination is kept as the one it came from and the place that
+    # moved on; its indices are only built once it is taken.
     start = (0,) * len(lists)
-    waiting = [(sum(v.rank for v in first), tuple(v.replay for v in first), start)]
+    waiting: list[tuple[int, int, tuple[int, ...], int]] = [(rank, tie, start, -1)]
     while waiting:
-        rank, replays, indices = heapq.heappop(waiting)
-        yield tuple(values[index] for values, index in zip(lists, indices))
+        rank, tie, parent, moved = heapq.heappop(waiting)
+        indices = parent
+        if moved >= 0:
+            indices = (*parent[:moved], parent[moved] + 1, *parent[moved + 1 :])
+        yield tuple(map(getitem, lists, indices))
         # Each combination is pushed once, by the one with its last non-zero
         # index lowered by one. Moving to a later value never lowers the key,
         # so nothing is yielded before a simpler combination.
-        last = max((place for place, index in enumerate(indices) if index), default=0)
-        for place in range(last, len(lists)):
+        for place in range(max(moved, 0), len(lists)):
             values, index = lists[place], indices[place]
             if index + 1 < len(values):
-                now, then = values[index], values[index + 1]
+                found = places[place]
                 heapq.heappush(
                     waiting,
                     (
-                        rank - now.rank + then.rank,
-                        replays[:place] + (then.replay,) + replays[place + 1 :],
-                        indices[:place] + (index + 1,) + indices[place + 1 :],
+                        rank - values[index].rank + values[index + 1].rank,
+                        tie + (found[index + 1] - found[index]) * weights[place],
+                        indices,
+                        place,
                     ),
                 )
+
+
+def _places_by_replay(values: Sequence[Value]) -> list[int]:
+    order = sorted(range(len(values)), key=lambda index: values[index].replay)
+    places = [0] * len(values)
+    for place, index in enumerate(order):
+        places[index] = place
+    return places
