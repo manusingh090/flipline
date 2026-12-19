@@ -1,6 +1,7 @@
 """Command line: argument parsing and the one place errors become exit codes."""
 
 import argparse
+import contextlib
 import errno
 import io
 import json
@@ -66,21 +67,28 @@ def _run_check(args: argparse.Namespace) -> int:
     # Looked up on the module at each call, so tests can replace it.
     verdict = compare.check(args.old, args.new, args.budget, args.witnesses)
     checks = verify(verdict, args.old, args.new) if args.verify else None
+    # A wrong witness is a bug, and no test is written for it.
+    verified = all(check.ok for check in checks or ())
+    # Written before anything is printed: with --json, a file that can't be
+    # written leaves one JSON object on stdout, the error (SPEC.md 6.4).
+    emitted = None
+    if emit_to is not None and verified:
+        emitted = _emit(emit_to, verdict, args.old, args.new)
     if args.json:
         print_json(verdict_json(verdict, args.old, args.new, checks))
     else:
         print_text("\n".join(verdict_lines(verdict, args.old, args.new, checks)))
-    if not all(check.ok for check in checks or ()):
-        return EXIT_INTERNAL  # a wrong witness is a bug, and no test is written for it
-    if emit_to is not None:
-        _emit(emit_to, verdict, args.old, args.new)
+    if not verified:
+        return EXIT_INTERNAL
+    if emitted is not None:
+        print(emitted, file=sys.stderr)
     return VERDICT_EXIT_CODES[verdict.kind]
 
 
-def _emit(path: Path, verdict: Verdict, old: str, new: str) -> None:
+def _emit(path: Path, verdict: Verdict, old: str, new: str) -> str:
+    """Write the test file and return the line that says so."""
     if verdict.kind != "DIFFERENT":
-        print(f"no test written: the verdict is {verdict.kind}", file=sys.stderr)
-        return
+        return f"no test written: the verdict is {verdict.kind}"
     content = regression_tests(old, new, verdict.witnesses)
     try:
         with path.open("x", encoding="utf-8", newline="\n") as file:
@@ -90,7 +98,7 @@ def _emit(path: Path, verdict: Verdict, old: str, new: str) -> None:
     except OSError as error:
         raise OutputError(f"cannot write {path}: {error.strerror}") from None
     count = len(verdict.witnesses)
-    print(f"wrote {count} test{'s' * (count > 1)} to {path}", file=sys.stderr)
+    return f"wrote {count} test{'s' * (count > 1)} to {path}"
 
 
 def _run_diff(args: argparse.Namespace) -> int:
@@ -258,6 +266,8 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """Run one command and return its exit code."""
     debug = False
+    # Also when the arguments themselves are wrong (SPEC.md 6.4).
+    as_json = "--json" in (sys.argv[1:] if argv is None else argv)
     for stream in (sys.stdout, sys.stderr):
         # A condition may hold characters the console can't show; never fail on them.
         if isinstance(stream, io.TextIOWrapper):
@@ -267,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
             args = _build_parser().parse_args(argv)
         except SystemExit:
             return 0  # only --help exits; _Parser.error raises instead
-        debug = args.debug
+        debug, as_json = args.debug, args.json
         status: int = args.run(args)
         return status
     except KeyboardInterrupt:
@@ -276,5 +286,14 @@ def main(argv: list[str] | None = None) -> int:
         code = exit_code(error)
         if debug and code == EXIT_INTERNAL:
             traceback.print_exc()
-        print(error_message(error), file=sys.stderr)
+        message = error_message(error)
+        print(message, file=sys.stderr)
+        if as_json:
+            _print_error_json(message.removeprefix("error: "), code)
         return code
+
+
+def _print_error_json(message: str, code: int) -> None:
+    error = {"verdict": "ERROR", "error": message, "exit_code": code}
+    with contextlib.suppress(OutputError):
+        print_json(error)  # stdout may be the very thing that can't be written
