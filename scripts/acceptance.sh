@@ -95,8 +95,9 @@ expect 1 "$file:524  AMQP._create_task_sender.send_task_message
   DIFFERENT (boundary)
     exchange=False, routing_key=False, exchange_type=False
     old: True
-    new: False" \
-    diff HEAD --repo "$work/celery"
+    new: False
+    verified: OK, Python gives True and False" \
+    diff HEAD --repo "$work/celery" --verify
 
 names=$(git -C "$work/celery" log --format=%h --abbrev=9)
 read -r fourth third second first <<< "${names//$'\n'/ }"
