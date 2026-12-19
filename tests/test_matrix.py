@@ -901,8 +901,19 @@ def test_case_118_comparison_of_constants(tmp_path: Path, old: str, new: str) ->
     assert_exact(check(old, new, cwd=tmp_path, verdict="SAME"))
 
 
-def test_case_118_arithmetic_stays_opaque(tmp_path: Path) -> None:
-    result = check("1 + 1 == 2", "True", cwd=tmp_path, verdict="SAME")
+@pytest.mark.parametrize(
+    ("old", "new", "verdict"),
+    [
+        # As an unknown answer the part may be False, which disagrees with True.
+        ("1 + 1 == 2", "True", "MAYBE"),
+        ("1 + 1 == 2 and x", "x and 1 + 1 == 2", "SAME"),
+    ],
+    ids=["against_true", "reordered"],
+)
+def test_case_118_arithmetic_stays_opaque(
+    tmp_path: Path, old: str, new: str, verdict: str
+) -> None:
+    result = check(old, new, cwd=tmp_path, verdict=verdict)
     assert_assumes(result, "1 + 1 == 2")
     assert len(result.data["assumptions"]) == 1
 
