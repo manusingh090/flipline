@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import replace
 from itertools import islice
-from typing import Final
+from typing import Final, Literal
 
 from flipline.enumerate import cases, count_cases
 from flipline.errors import Undecided, Unsupported
@@ -58,19 +58,15 @@ def _check_pair(pair: Pair, budget: int, max_witnesses: int) -> Verdict:
             return over_budget
         return Verdict("SAME", None, assumptions, None, cases_checked=checked)
     shown = tuple(_as_written(pair, witness) for witness in findings.shown())
-    if limit is not None:
-        # The notes speak about every disagreeing case, and most were never tried.
+    notes: list[str] = []
+    # The notes speak about every disagreeing case, which a short search never sees.
+    if limit is None:
+        notes = findings.notes()
         if pair.unknowns:
-            return Verdict("MAYBE", shown[0], assumptions, None, shown, checked, ())
-        return Verdict("DIFFERENT", shown[0], assumptions, None, shown, checked, ())
-    notes = findings.notes()
-    if not pair.unknowns:
-        return Verdict(
-            "DIFFERENT", shown[0], assumptions, None, shown, checked, tuple(notes)
-        )
+            notes += _whole_number_notes(pair, lists)
     # No replay can run the real call or opaque part, so the difference is unproven.
-    notes += _whole_number_notes(pair, lists)
-    return Verdict("MAYBE", shown[0], assumptions, None, shown, checked, tuple(notes))
+    kind: Literal["DIFFERENT", "MAYBE"] = "MAYBE" if pair.unknowns else "DIFFERENT"
+    return Verdict(kind, shown[0], assumptions, None, shown, checked, tuple(notes))
 
 
 def _as_written(pair: Pair, witness: Witness) -> Witness:
