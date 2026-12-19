@@ -1,14 +1,23 @@
 """The browser playground in docs/ runs the same source as the command line."""
 
+import ast
 import importlib.util
 import json
 import re
 import subprocess
 import sys
+import textwrap
+import warnings
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
+from git_support import Repo, json_items
+from git_support import timeline as blame_timeline
+from support import Result, outcome, python_outcome, run_cli
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -93,3 +102,246 @@ def test_what_the_page_gets_for_each_kind_of_answer() -> None:
     assert json.loads(answer("a and", "b", 1)) == {
         "error": "invalid syntax at line 1, column 6"
     }
+
+
+# --- the timeline tab -------------------------------------------------------------
+
+EXAMPLES = DOCS / "timeline_examples.json"
+FIXTURES = ROOT / "tests" / "fixtures"
+FILES = {"celery": "celery/app/amqp.py", "django": "django/db/models/query.py"}
+
+# The default case of each example: the one in SPEC.md section 8 for Celery, the one
+# in section 11 for Django, and a missing user for the made-up guard. Values are
+# written as replay text, so plain Python can evaluate each version with them.
+CASES = {
+    "celery": (
+        'exchange="", routing_key="xyz", exchange_type="fanout"',
+        {"exchange": '""', "routing_key": '"xyz"', "exchange_type": '"fanout"'},
+    ),
+    "django": ("batch_size=0", {"batch_size": "0"}),
+    "guard": ("user=None", {"user": "None"}),
+}
+
+# (date, answer, flipped), newest first. Each answer is what Python gives for that
+# version's condition with the case, and the test checks that again below.
+EXPECTED = {
+    "celery": [
+        ("2017-07-18", "False", True),
+        ("2016-09-07", "True", True),
+        ("2015-12-14", "False", False),
+        ("2015-11-27", "False", False),
+    ],
+    "django": [("2022-06-13", "True", True), ("2022-06-09", "False", False)],
+    "guard": [
+        ("2024-03-05", "False", True),
+        ("2024-02-10", "ERROR(AttributeError)", True),
+        ("2024-01-15", "False", False),
+    ],
+}
+
+
+@dataclass(frozen=True)
+class History:
+    """A Git repository with every version of one example, and the blame target."""
+
+    repo: Path
+    place: str
+    by_date: dict[str, str]
+
+
+def examples() -> dict[str, Any]:
+    loaded: dict[str, Any] = json.loads(EXAMPLES.read_text(encoding="utf-8"))
+    return loaded
+
+
+def fixture_files(project: str) -> list[tuple[str, str, Path]]:
+    """(full commit, committed date, file) for each fixture version, oldest first."""
+    folder = FIXTURES / project
+    found = []
+    for line in (folder / "versions.txt").read_text(encoding="utf-8").splitlines():
+        name, full, _, committed = line.split()
+        found.append((full, committed[:10], folder / f"{name}.py"))
+    return found
+
+
+def fixture_of(project: str, commit: str) -> Path:
+    (path,) = [p for full, _, p in fixture_files(project) if full.startswith(commit)]
+    return path
+
+
+def function_start(source: str, snippet: str) -> int:
+    """The first line of the one function in `source` that is `snippet`, dedented."""
+    lines = source.splitlines()
+    starts = []
+    with warnings.catch_warnings():
+        # Old Celery code has escapes like "\\*" that Python now warns about.
+        warnings.simplefilter("ignore")
+        tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            first = min([node.lineno, *(d.lineno for d in node.decorator_list)])
+            text = "\n".join(lines[first - 1 : node.end_lineno])
+            if textwrap.dedent(text) == textwrap.dedent(snippet).rstrip("\n"):
+                starts.append(first)
+    (start,) = starts
+    return start
+
+
+def condition_at(source: str, line: int) -> str:
+    """The condition of the one-line `if`, `elif` or `while` on that line."""
+    found = re.fullmatch(r"\s*(?:if|elif|while) (.+):", source.splitlines()[line - 1])
+    assert found, source.splitlines()[line - 1]
+    return found[1]
+
+
+def same_condition(first: str, second: str) -> bool:
+    def tree(text: str) -> str:
+        return ast.dump(ast.parse(text, mode="eval"))
+
+    return tree(first) == tree(second)
+
+
+def commit_on(repo: Repo, name: str, data: bytes, day: str) -> None:
+    """Commit one file with `day` as its author and committer date."""
+    target = repo.path / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    repo.git("add", "--all")
+    repo.git("commit", "--quiet", "-m", f"version of {day}", day=day)
+
+
+def build(name: str, folder: Path) -> History:
+    example = examples()[name]
+    newest = example["versions"][0]
+    if name == "guard":
+        repo = Repo.create(folder / "repo")
+        for version in reversed(example["versions"]):
+            commit_on(repo, "example.py", version["code"].encode(), version["date"])
+        by_date = {v["date"]: v["code"] for v in example["versions"]}
+        return History(repo.path, f"example.py:{example['line']}", by_date)
+    if name == "celery":
+        path = folder / "repo"
+        path.mkdir()
+        load(ROOT / "scripts" / "celery_history.py").build(path)
+    else:
+        repo = Repo.create(folder / "repo")
+        for _, day, file in fixture_files(name):
+            commit_on(repo, FILES[name], file.read_bytes(), day)
+        path = repo.path
+    by_date = {
+        day: file.read_text(encoding="utf-8") for _, day, file in fixture_files(name)
+    }
+    source = fixture_of(name, newest["commit"]).read_text(encoding="utf-8")
+    snippet = newest["code"].split("\n", 1)[1]
+    line = function_start(source, snippet) + example["line"] - 2
+    return History(path, f"{FILES[name]}:{line}", by_date)
+
+
+@pytest.fixture(scope="module")
+def timeline() -> Callable[[str, str], str]:
+    found: Callable[[str, str], str] = load(DOCS / "playground.py").timeline
+    return found
+
+
+@pytest.fixture(scope="module")
+def history(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str], History]:
+    built: dict[str, History] = {}
+
+    def get(name: str) -> History:
+        if name not in built:
+            built[name] = build(name, tmp_path_factory.mktemp(name))
+        return built[name]
+
+    return get
+
+
+def blame(history: History, case: str, *options: str) -> Result:
+    return run_cli(
+        *("blame", history.place, "--case", case, "--repo", str(history.repo)),
+        *options,
+        cwd=history.repo.parent,
+    )
+
+
+@pytest.mark.parametrize("name", ["celery", "django", "guard"])
+def test_timeline_is_the_one_blame_shows(
+    name: str,
+    timeline: Callable[[str, str], str],
+    history: Callable[[str], History],
+) -> None:
+    example = examples()[name]
+    case, names = CASES[name]
+    assert example["case"] == case
+    found = json.loads(timeline(name, case))
+    made = history(name)
+    shown = blame(made, case)
+    items = json_items(blame(made, case, "--json").json)
+    expected = EXPECTED[name]
+    assert shown.code == 1
+    rows = found["rows"]
+    lines = blame_timeline(shown.out)
+    together = zip(rows, lines, items, example["versions"], expected, strict=True)
+    for row, line, item, version, (day, answer, flipped) in together:
+        assert (row["date"], row["answer"], row["flipped"]) == (day, answer, flipped)
+        assert (line.date, line.outcome, line.flipped) == (
+            day,
+            outcome(answer),
+            flipped,
+        )
+        assert row["commit"] == version["commit"]
+        assert version["date"] == item["date"] == day
+        condition = condition_at(made.by_date[day], item["line"])
+        assert same_condition(row["condition"], condition)
+        assert python_outcome(condition, names) == outcome(answer)
+    flips = sum(flipped for _, _, flipped in expected)
+    assert found["flips"] == flips == sum(line.flipped for line in lines)
+    # Each walk goes back to the version where the condition first appears, which
+    # is not a stop: blame marks that row `introduced`.
+    assert lines[-1].introduced
+    assert found["stopped"] is None
+
+
+@pytest.mark.parametrize("case", ["user=", "x=1", "user=None, x=1"])
+def test_timeline_wrong_input_gives_the_error_blame_prints(
+    case: str,
+    timeline: Callable[[str, str], str],
+    history: Callable[[str], History],
+) -> None:
+    found = json.loads(timeline("guard", case))
+    shown = blame(history("guard"), case)
+    assert shown.code == 64
+    assert found == {"error": shown.err.strip()}
+    assert found["error"].startswith("error: ")
+    assert "Traceback" not in found["error"]
+
+
+def test_timeline_names_what_is_wrong_with_the_case(
+    timeline: Callable[[str, str], str],
+) -> None:
+    assert json.loads(timeline("guard", "user=")) == {
+        "error": "error: --case has no value for user"
+    }
+    # No version of the guard uses x (SPEC.md section 8).
+    assert re.search(r"\bx\b", json.loads(timeline("guard", "user=None, x=1"))["error"])
+
+
+@pytest.mark.parametrize("name", ["celery", "django"])
+def test_timeline_code_is_the_real_code(name: str) -> None:
+    project = name.capitalize()
+    for version in examples()[name]["versions"]:
+        first, rest = version["code"].split("\n", 1)
+        assert first.startswith("# ")
+        for part in (project, FILES[name], version["commit"], "licence"):
+            assert part in first
+        assert (FIXTURES / name / "LICENSE").is_file()
+        assert f"tests/fixtures/{name}/LICENSE" in first
+        source = fixture_of(name, version["commit"]).read_text(encoding="utf-8")
+        function_start(source, rest)
+
+
+def test_timeline_guard_says_it_is_made_up() -> None:
+    for version in examples()["guard"]["versions"]:
+        first = version["code"].split("\n", 1)[0]
+        assert first.startswith("# ")
+        assert "made-up" in first
+        assert version["commit"] in first
