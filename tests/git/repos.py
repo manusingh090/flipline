@@ -18,11 +18,17 @@ class GitRepo:
         self.git("config", "user.email", "test@example.com")
 
     def git(self, *args: str, date: str = "2024-01-01T12:00:00+00:00") -> str:
+        return self.git_with_input(b"", *args, date=date)
+
+    def git_with_input(
+        self, data: bytes, *args: str, date: str = "2024-01-01T12:00:00+00:00"
+    ) -> str:
         env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
         done = subprocess.run(
             ["git", *args],
             cwd=self.path,
             env=env,
+            input=data,
             capture_output=True,
             check=False,
             timeout=60,

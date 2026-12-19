@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from flipline import blame, cli, compare, diff
@@ -165,3 +167,19 @@ def test_internal_error_with_debug_shows_traceback(
     assert "Traceback" in err
     assert "RuntimeError: a bug" in err
     assert err.endswith("error: internal error, please report\n")
+
+
+def test_an_empty_path_for_the_emitted_test(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["check", "x > 1", "x >= 1", "--emit-test", ""]) == 64
+    assert "--emit-test needs the path of a new file" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("line", ["²", "٣", "0", "-1", "9" * 5000])
+def test_line_numbers_that_are_not_plain_digits(
+    line: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["blame", f"a.py:{line}", "--case", "x=1", "--repo", str(tmp_path)]
+    assert cli.main(argv) == 64
+    assert "expected FILE:LINE" in capsys.readouterr().err

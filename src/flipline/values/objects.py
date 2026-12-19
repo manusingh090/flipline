@@ -9,14 +9,7 @@ from typing import Final
 
 from flipline.parse import Attribute, Key, Reference, Use
 from flipline.types import Value
-from flipline.values.ranking import (
-    KIND_STEP,
-    MISSING_STEP,
-    OBJECT,
-    in_order,
-    ranked,
-    replay,
-)
+from flipline.values.ranking import Built, ranked, ranked_with_built, replay
 from flipline.values.uses import values_for_uses
 
 Step = Attribute | Key
@@ -70,12 +63,12 @@ def node_values(node: Node) -> list[Value]:
     if not node.children:
         return values_for_uses(node.uses)
     children = {step: node_values(child) for step, child in node.children.items()}
-    values = _other_values(node)
+    built = _filled_without_children(node)
     for present in _patterns(node):
         missing = len(children) - len(present)
         for chosen in product(*(children[step] for step in present)):
-            values.append(_built(dict(zip(present, chosen)), missing, _has_keys(node)))
-    return in_order(values)
+            built.append(_built(dict(zip(present, chosen)), missing, _has_keys(node)))
+    return ranked_with_built(_plain_values(node), built)
 
 
 def count_node_values(node: Node) -> int:
@@ -84,7 +77,8 @@ def count_node_values(node: Node) -> int:
         return len(values_for_uses(node.uses))
     counts = {step: count_node_values(child) for step, child in node.children.items()}
     patterns = (prod(counts[step] for step in present) for present in _patterns(node))
-    return len(_other_values(node)) + sum(patterns)
+    others = len(_plain_values(node)) + len(_filled_without_children(node))
+    return others + sum(patterns)
 
 
 def _has_keys(node: Node) -> bool:
@@ -105,31 +99,31 @@ def _patterns(node: Node) -> Iterator[tuple[Step, ...]]:
         yield ()
 
 
-def _other_values(node: Node) -> list[Value]:
-    """Return the candidates that are not an object or dict with its children."""
+def _plain_values(node: Node) -> list[Value]:
+    """Return the candidates that are not an object or dict made for the steps."""
     own = values_for_uses(node.uses, has_steps=True) if node.uses else []
-    values = ranked([None, *(value.py for value in own)])
-    if _has_keys(node) and any(use.kind == "truth" for use in node.uses):
-        values.append(_filled_without_children(node))
-    return values
+    return ranked([None, *(value.py for value in own)])
 
 
-def _filled_without_children(node: Node) -> Value:
-    # {} is false, so on its own it never shows a true dict that lacks every key.
+def _filled_without_children(node: Node) -> list[Built]:
+    """Return a true dict that lacks every key, if one is needed."""
+    if not (_has_keys(node) and any(use.kind == "truth" for use in node.uses)):
+        return []  # {} is enough, although it is false
     names = ("other" + "_" * size for size in range(len(node.children) + 1))
     name = next(name for name in names if Key(name) not in node.children)
     (zero,) = ranked([0])
-    return _built({Key(name): zero}, missing=len(node.children), has_keys=True)
+    return [_built({Key(name): zero}, len(node.children), has_keys=True)]
 
 
-def _built(children: Mapping[Step, Value], missing: int, has_keys: bool) -> Value:
-    rank = OBJECT * KIND_STEP + missing * MISSING_STEP
-    rank += sum(child.rank for child in children.values())
+def _built(children: Mapping[Step, Value], missing: int, has_keys: bool) -> Built:
+    rank = sum(child.rank for child in children.values())
+    missing += sum(c.missing for c in children.values() if isinstance(c, Built))
     if has_keys:
         keys = {s.value: v for s, v in children.items() if isinstance(s, Key)}
         items = ", ".join(f"{replay(key)}: {v.replay}" for key, v in keys.items())
-        return Value({key: v.py for key, v in keys.items()}, f"{{{items}}}", rank)
+        content = {key: v.py for key, v in keys.items()}
+        return Built(content, f"{{{items}}}", rank, missing)
     names = {s.name: v for s, v in children.items() if isinstance(s, Attribute)}
     items = ", ".join(f"{name}={v.replay}" for name, v in names.items())
     stand_in = SimpleNamespace(**{name: v.py for name, v in names.items()})
-    return Value(stand_in, f"N({items})", rank)
+    return Built(stand_in, f"N({items})", rank, missing)

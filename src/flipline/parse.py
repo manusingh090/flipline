@@ -3,7 +3,7 @@
 import ast
 import re
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Final, Literal
 
 from flipline.errors import InputError, Unsupported
@@ -55,8 +55,11 @@ _CONFLICTS: Final = {
     ("len", "attribute"): "used both with len() and with an attribute",
 }
 
+# Python allows no assignment to this name or attribute, so no witness can set it.
+_FIXED_NAME: Final = "__debug__"
+
 # A stand-in object can't have its own value for these, so they can't be modelled.
-_FIXED_ATTRIBUTES: Final = ("__class__", "__dict__")
+_FIXED_ATTRIBUTES: Final = ("__class__", "__dict__", _FIXED_NAME)
 
 LiteralValue = int | float | str | bool | None
 UseKind = Literal["truth", "order", "equality", "identity", "membership"]
@@ -85,9 +88,18 @@ class Reference:
 
     def __str__(self) -> str:
         return self.root + "".join(
-            f".{step.name}" if isinstance(step, Attribute) else f"[{step.value!r}]"
+            f".{step.name}"
+            if isinstance(step, Attribute)
+            else f"[{key_text(step.value)}]"
             for step in self.steps
         )
+
+
+def key_text(key: object) -> str:
+    """Return a text or int key as source code."""
+    if isinstance(key, int) and key.bit_length() > 10_000:
+        return hex(key)  # Python refuses to write ints of over 4,300 digits
+    return repr(key)
 
 
 @dataclass(frozen=True)
@@ -142,6 +154,9 @@ class Pair:
 def parse_pair(old: str, new: str) -> Pair:
     """Parse two conditions to compare; raise as `parse` does, or if they conflict."""
     conditions = parse(old), parse(new)
+    if any(ref.root == "len" for found in conditions for ref in found.references):
+        # With a variable called len, `len(x)` no longer asks for a length.
+        conditions = parse(old, len_is_a_name=True), parse(new, len_is_a_name=True)
     _check_shapes(*conditions)
     references: dict[Reference, tuple[Use, ...]] = {}
     unknowns: dict[str, Unknown] = {}
@@ -179,15 +194,18 @@ def _shapes(reference: Reference, use: Use) -> list[tuple[Reference, str]]:
     return [*shapes, (reference, "len")] if use.with_len else shapes
 
 
-def parse(source: str) -> Condition:
-    """Parse one condition; raise InputError or Unsupported if it can't be used."""
+def parse(source: str, len_is_a_name: bool = False) -> Condition:
+    """Parse one condition; raise InputError or Unsupported if it can't be used.
+
+    With `len_is_a_name`, `len(x)` is an unknown call like any other.
+    """
     if len(source) > MAX_LENGTH:
         raise Unsupported("input too long", source, 1, 1)
     _check_characters(source)
     tree = _syntax_tree(source)
     _check_depth(source, tree)
     _check_nodes(source, tree)
-    collector = _Collector(source)
+    collector = _Collector(source, len_is_a_name)
     collector.visit(tree)
     return Condition(
         source,
@@ -282,8 +300,9 @@ def _unsupported(kind: str, source: str, node: ast.expr) -> Unsupported:
 
 
 class _Collector:
-    def __init__(self, source: str) -> None:
+    def __init__(self, source: str, len_is_a_name: bool) -> None:
         self.source = source
+        self.len_is_a_name = len_is_a_name
         self.references: dict[Reference, tuple[Use, ...]] = {}
         self.unknowns: dict[str, Unknown] = {}
         self.unknown_nodes: dict[ast.expr, str] = {}
@@ -306,7 +325,9 @@ class _Collector:
                 for use in uses:
                     self.add(use)
                 for operand in (node.left, *node.comparators):
-                    if is_unknown_call(operand):
+                    if is_unknown_call(operand) or (
+                        self.len_is_a_name and isinstance(operand, ast.Call)
+                    ):
                         self.unknown_nodes[operand] = normalised_text(
                             self.source, operand
                         )
@@ -316,6 +337,10 @@ class _Collector:
                 self.add_opaque_part(node)
 
     def add(self, use: Use) -> None:
+        if self.len_is_a_name and use.with_len:
+            use = replace(use, with_len=False)
+            self.add_unknown(normalised_text(self.source, use.node), use)
+            return
         reference = _reference(use.node) or _len_argument(use.node)
         if reference is not None:
             self.references[reference] = (*self.references.get(reference, ()), use)
@@ -400,9 +425,10 @@ def normalised_text(source: str, node: ast.expr) -> str:
     """Return the node's normalised text."""
     try:
         return ast.unparse(node)
-    except ValueError:
-        # unparse can't write ints of over 4,300 digits or, before Python 3.12, some
-        # f-strings. The source text is less normalised but just as exact.
+    except (ValueError, RecursionError):
+        # unparse can't write ints of over 4,300 digits, some deep nesting or, before
+        # Python 3.12, some f-strings. The source text is less normalised but just as
+        # exact.
         text = ast.get_source_segment(source, node)
         assert text is not None
         return text
@@ -430,6 +456,8 @@ def _reference(node: ast.expr) -> Reference | None:
         else:
             return None
         node = node.value
+    if node.id == _FIXED_NAME:
+        return None
     return Reference(node.id, tuple(reversed(steps)))
 
 

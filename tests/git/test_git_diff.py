@@ -149,6 +149,55 @@ def test_malformed_revisions(text: str) -> None:
         parse_revisions(text)
 
 
+def test_odd_files_do_not_stop_the_others(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    joined = " + ".join(["'a'"] * 1200)
+    repo.commit({"a.py": module(f="x > 18"), "codec.py": "x = 1\n"})
+    head = repo.commit(
+        {
+            "a.py": module(f="x >= 18"),
+            "codec.py": "# coding: rot13\nx = 1\n",
+            "joined.py": f"text = {joined}\n",
+        }
+    )
+    # A submodule may be in a folder called web.py.
+    repo.git("update-index", "--add", "--cacheinfo", f"160000,{head},web.py")
+    repo.git("commit", "--quiet", "--amend", "--no-edit")
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 1
+    assert "a.py:2  f\n" in out
+    assert "codec.py  skipped: does not parse at line 1\n" in out
+    assert "web.py" not in out
+
+
+def test_file_names_that_are_not_plain_text(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Made through Git itself, since Windows can't store such names.
+    blob = repo.git("hash-object", "-w", str(write(repo, "if x > 18:\n    pass\n")))
+    names = (b"caf\xe9.py", b"a\x1b[2J.py", b"b\nSAME.py")
+    entries = b"".join(b"100644 blob %s\t%s\0" % (blob.encode(), n) for n in names)
+    tree = repo.git_with_input(entries, "mktree", "-z")
+    commit = repo.git("commit-tree", tree, "-m", "names")
+    code, out = run(capsys, repo, commit)
+    assert code == 0
+    assert out.splitlines()[::2] == [
+        "a\\x1b[2J.py:1  <module>",
+        "b\\nSAME.py:1  <module>",
+        "caf\\udce9.py:1  <module>",
+    ]
+    code, out = run(capsys, repo, commit, "--json")
+    files = [item["file"] for item in json.loads(out)]
+    assert files == ["a\x1b[2J.py", "b\nSAME.py", "caf\udce9.py"]
+
+
+def write(repo: GitRepo, text: str) -> Path:
+    path = repo.path.parent / "content"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return path
+
+
 def test_json_items(repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
     repo.commit({"a.py": module(f="x > 18", g="user.is_admin"), "b.py": "y = 1\n"})
     commit = repo.commit(

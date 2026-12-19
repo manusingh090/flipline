@@ -5,14 +5,18 @@ import io
 import tokenize
 import warnings
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from fractions import Fraction
+from functools import cache, partial
 from typing import Final, Literal
 
 MODULE: Final = "<module>"
 MIN_RATIO: Final = Fraction(6, 10)
 MARGIN: Final = Fraction(1, 10)
+# Keeps an upper limit above the exact ratio although floats are rounded.
+_ROUNDING: Final = 1e-9
 
 
 @dataclass(frozen=True)
@@ -48,47 +52,42 @@ def read(data: bytes) -> Source:
         raise DoesNotParse(error.lineno or 1) from None
     except (ValueError, MemoryError, RecursionError):
         raise DoesNotParse(1) from None
-    collector = _Collector(text)
-    collector.visit(tree)
-    return Source(tuple(collector.found), frozenset(collector.functions))
+    return _collect(text, tree)
 
 
 def _decode(data: bytes) -> str:
     # The coding cookie or BOM decides, as when Python itself reads the file.
+    # Python 3.14 already decodes the first lines while it looks for the encoding.
     try:
         encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
+        return data.decode(encoding)
     except SyntaxError as error:
         raise DoesNotParse(error.lineno or 1) from None
-    try:
-        return data.decode(encoding)
     except UnicodeDecodeError as error:
         raise DoesNotParse(data.count(b"\n", 0, error.start) + 1) from None
+    except (LookupError, UnicodeError):
+        # A codec Python knows but refuses for source code, such as rot13.
+        raise DoesNotParse(1) from None
 
 
-class _Collector(ast.NodeVisitor):
-    def __init__(self, source: str) -> None:
-        self.source = source
-        self.scope: list[str] = []
-        self.found: list[Found] = []
-        self.functions = {MODULE}
-
-    def _scoped(
-        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
-    ) -> None:
-        self.scope.append(node.name)
-        self.functions.add(".".join(self.scope))
-        self.generic_visit(node)
-        self.scope.pop()
-
-    visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _scoped
-
-    def _condition(self, node: ast.If | ast.While) -> None:
-        function = ".".join(self.scope) or MODULE
-        text = condition_text(self.source, node.test)
-        self.found.append(Found(function, node.lineno, text, len(self.found)))
-        self.generic_visit(node)
-
-    visit_If = visit_While = _condition
+def _collect(source: str, tree: ast.AST) -> Source:
+    # A loop, not recursion: every `elif` is nested in the one before, and some
+    # files join hundreds of texts with `+`.
+    found: list[Found] = []
+    functions = {MODULE}
+    waiting: list[tuple[ast.AST, tuple[str, ...]]] = [(tree, ())]
+    while waiting:
+        node, scope = waiting.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            scope = (*scope, node.name)
+            functions.add(".".join(scope))
+        elif isinstance(node, (ast.If, ast.While)):
+            function = ".".join(scope) or MODULE
+            text = condition_text(source, node.test)
+            found.append(Found(function, node.lineno, text, len(found)))
+        children = [(child, scope) for child in ast.iter_child_nodes(node)]
+        waiting.extend(reversed(children))
+    return Source(tuple(found), frozenset(functions))
 
 
 def condition_text(source: str, test: ast.expr) -> str:
@@ -148,16 +147,58 @@ def pair(old: list[Found], new: list[Found]) -> Pairing:
 
 
 def _similar_pairs(old: list[Found], new: list[Found]) -> list[tuple[Found, Found]]:
-    ratios = {(a, b): ratio(a.text, b.text) for a in old for b in new}
+    # Comparing two texts is slow, so most pairs are ruled out by a cheap upper limit.
+    old_letters = [Counter(found.text) for found in old]
+    new_letters = [Counter(found.text) for found in new]
+    limits = [[_limit(a, b) for b in new_letters] for a in old_letters]
+
+    @cache
+    def exact(i: int, j: int) -> Fraction:
+        return ratio(old[i].text, new[j].text)
+
+    def exact_in_column(j: int, i: int) -> Fraction:
+        return exact(i, j)
+
     accepted = []
-    for (a, b), value in ratios.items():
-        if value < MIN_RATIO:
+    for i, row in enumerate(limits):
+        j = _clear_best(row, partial(exact, i))
+        if j is None:
             continue
-        rivals = [ratios[a, other] for other in new if other != b]
-        rivals += [ratios[other, b] for other in old if other != a]
-        if all(value - rival >= MARGIN for rival in rivals):
-            accepted.append((a, b))
+        column = [limits[other][j] for other in range(len(old))]
+        if _clear_best(column, partial(exact_in_column, j)) == i:
+            accepted.append((old[i], new[j]))
     return accepted
+
+
+def _limit(a: Counter[str], b: Counter[str]) -> float:
+    """Return a number no smaller than the ratio: the share of letters in common."""
+    total = a.total() + b.total()
+    shared = sum(min(count, b[letter]) for letter, count in a.items())
+    return 2 * shared / total + _ROUNDING if total else 1.0
+
+
+def _clear_best(limits: list[float], exact: Callable[[int], Fraction]) -> int | None:
+    """Return the candidate that beats every other one by the margin, if there is one.
+
+    Candidates are compared in order of their limits, and only until the others can
+    neither win nor come close enough to the best one to matter.
+    """
+    best, first, second = None, Fraction(0), Fraction(0)
+    for index in sorted(range(len(limits)), key=lambda index: -limits[index]):
+        limit = limits[index]
+        contested = first - second < MARGIN
+        if limit < MIN_RATIO and first < MIN_RATIO:
+            return None
+        if contested and limit < first + MARGIN:
+            return None
+        if not contested and limit <= first - MARGIN:
+            break
+        value = exact(index)
+        if value > first:
+            best, first, second = index, value, first
+        else:
+            second = max(second, value)
+    return best if first >= MIN_RATIO and first - second >= MARGIN else None
 
 
 def ratio(a: str, b: str) -> Fraction:

@@ -48,7 +48,7 @@ Any other comparison or boolean operand that `check` cannot model, but that cont
 
 Before keying, a single comparison between two operands that are not both literals is normalised: operands ordered by their `ast.unparse` text, operator mirrored to match (`b > a` becomes `a < b`). So `a < b` and `b > a` are the same opaque part.
 
-Measured on 5,372 real condition edits from 8 popular Python repositories (Django, Celery, pytest, Flask, Black, httpx, Requests, Scrapy): 67.9% are fully modelled, 30.4% contain opaque parts, 1.6% are `UNSUPPORTED`. The README repeats this with the measuring script.
+Measured with `scripts/real_world.py` on the last 500 non-merge commits touching `.py` files in each of 8 popular Python repositories (Django, Celery, pytest, Flask, Black, httpx, Requests, Scrapy), 832 changed conditions: 55.9% are fully modelled, 38.2% contain opaque parts, 5.9% are `UNSUPPORTED`. The README repeats this.
 
 ### 3.2 Unsupported
 
@@ -58,6 +58,7 @@ Only these are `UNSUPPORTED`, naming the node kind, source text, line and column
 - one root reached both by attribute and by key (`x.a` and `x["a"]` in the same pair)
 - one reference used both with `len()` and with subscripts in the same pair
 - one reference used both with `len()` and with attribute steps in the same pair (`len(x) > 0 and x.a > 1`): no candidate value has both a length and an attribute, so `SAME` could be wrong
+- one reference used both in `in`/`not in` with a set literal and with attribute or key steps in the same pair (`x[0] == "#" and x in {"b"}`): the stand-in objects and dicts cannot be hashed, but real values often can, so `SAME` could be wrong
 - nesting deeper than 200 levels (checked before any recursion)
 - a condition longer than 10,000 characters
 
@@ -256,7 +257,7 @@ Each pair with different text is run through `check` and reported with file, new
 
 ```
 $ flipline diff 767e6b994 --repo ./celery
-celery/app/amqp.py:525  AMQP.send_task_message
+celery/app/amqp.py:524  AMQP._create_task_sender.send_task_message
   old: not exchange or not routing_key and exchange_type == 'direct'
   new: (not exchange or not routing_key) and exchange_type == 'direct'
   DIFFERENT (boundary)
@@ -271,7 +272,7 @@ celery/app/amqp.py:525  AMQP.send_task_message
 
 The line refers to the file at `--rev` (default `HEAD`). The line must be the line of an `if`, `elif` or `while` keyword; otherwise (a plain statement, a line in the middle of a multi-line condition, a line past the end of the file) exit 64 naming the line. Python allows at most one such keyword per line. Multi-line conditions are found by the line of their keyword.
 
-**Case syntax:** comma-separated `name=value`, parsed with Flipline's own parser (no `eval`). Allowed values, and answers for unknown calls written as `<call text>=True|False`: literals, `float("nan")`, `float("inf")`, `float("-inf")`, `N(attr=value, ...)`, dict and list literals. A name not used in the condition, a name the condition needs that is missing, or any other value form → exit 64 naming it.
+**Case syntax:** comma-separated `name=value`, parsed with Flipline's own parser (no `eval`). Allowed values, and answers for unknown calls written as `<call text>=True|False`: literals, `float("nan")`, `float("inf")`, `float("-inf")`, `N(attr=value, ...)`, dict and list literals. A name that no visited version of the condition uses, a name the condition at `--rev` needs that is missing, or any other value form → exit 64 naming it.
 
 **Walk:**
 
@@ -487,6 +488,9 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 108 | a pair needing the full 200,000 combinations with no mismatch; and row 1 | — | first under 20 s; row 1 under 1 s, stopping early |
 | 109 | `x > 18` | `x >= 18` with `--witnesses 1` | stops early after the first ordinary mismatch: `cases_checked` is less than the total combination count |
 | 110 | `len(x) > 0 and x.a > 1` | `len(x) > 0 and x.a > 2` | UNSUPPORTED, `x` used with both `len()` and an attribute |
+| 111 | `x[0] == "#" and x in {"b"}` | `x[0] == "#" and x not in {"b"}` | UNSUPPORTED, `x` used with both a set and a key |
+| 112 | blame where only an older version uses `limit`: without it, then with `limit=1` in `--case` | — | without: stops, naming `limit`; with: evaluated normally |
+| 113 | `x < N`, where `N` is 1 followed by 400 zeros | `x <= N` | DIFFERENT boundary, witness x=`N` |
 
 Any bug found later (by fuzzing or review) becomes a new numbered row and test.
 
@@ -512,6 +516,7 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - Whether code ever reaches a condition (earlier `elif`s, reassigned variables)
 - Comparing two variables, arithmetic, text ordering, substring `in` and other opaque parts in `check`/`diff`: treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE` (section 3.1). `blame` evaluates them for real
 - Custom objects with their own `==`, and values outside the value model
+- Objects that count as false while having attributes (`x.a and x` against `x.a`), and attributes of numbers, text and other built-in values (`x > 0 and x.real == 5`): `SAME` can be wrong for these
 - Unknown calls that raise, have side effects, or return different answers on repeated calls
 - Conditions moved between functions or files beyond what `git log --follow` tracks
 - List and tuple indexing (`IndexError`); integer subscripts are modelled as dict keys

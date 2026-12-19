@@ -69,17 +69,15 @@ def diff(repo: str, revisions: str) -> Diff:
     items: list[Item] = []
     for change in repository.changed_files(old, new.full):
         if (change.new_path or change.old_path or "").endswith(".py"):
-            items += _file_items(repository, change, old, new.full)
+            items += _file_items(repository, change)
     return Diff(new, items)
 
 
-def _file_items(
-    repository: Repository, change: Change, old: str, new: str
-) -> list[Item]:
+def _file_items(repository: Repository, change: Change) -> list[Item]:
     path = change.new_path or change.old_path or ""
     sides = [
-        repository.run("show", "--no-textconv", f"{commit}:{name}") if name else b""
-        for commit, name in ((new, change.new_path), (old, change.old_path))
+        repository.show(blob) if blob else b""
+        for blob in (change.new_blob, change.old_blob)
     ]
     if any(len(data) > MAX_FILE_SIZE for data in sides):
         return [Item("skipped", path, reason="file too large")]
@@ -145,12 +143,13 @@ def diff_lines(result: Diff) -> list[str]:
         return ["no conditions changed"]
     lines = []
     for item in result.items:
+        file = _printable(item.file)
         if item.kind == "skipped":
-            lines.append(f"{item.file}  skipped: {item.reason}")
+            lines.append(f"{file}  skipped: {item.reason}")
             continue
-        place = item.file if item.line is None else f"{item.file}:{item.line}"
+        place = file if item.line is None else f"{file}:{item.line}"
         if item.kind == "removed":
-            place = f"{item.file}  (old line {item.line})"
+            place = f"{file}  (old line {item.line})"
         lines.append(f"{place}  {item.function}")
         if item.kind == "pair" and item.verdict is not None:
             assert item.old is not None and item.new is not None
@@ -165,6 +164,11 @@ def diff_lines(result: Diff) -> list[str]:
         else:
             lines.append(f"  {item.reason}")
     return lines
+
+
+def _printable(name: str) -> str:
+    # A file name may hold line breaks and terminal codes, which could fake a report.
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in name)
 
 
 def diff_json(result: Diff) -> list[dict[str, object]]:
