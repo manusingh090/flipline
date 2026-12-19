@@ -6,9 +6,9 @@ import pytest
 
 from flipline.compare import check
 from flipline.parse import Reference, parse_pair
-from flipline.types import Err, Ok, Outcome, Value
 from flipline.values import values_for
 from flipline.values.ranking import ranked
+from flipline.verdicts import Err, Ok, Outcome, Value
 from flipline.witness import (
     Findings,
     assignments,

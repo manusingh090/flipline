@@ -6,9 +6,9 @@ import pytest
 
 from flipline.enumerate import cases, count_cases
 from flipline.parse import Reference, parse_pair
-from flipline.types import Value
 from flipline.values import values_for
 from flipline.values.ranking import ranked
+from flipline.verdicts import Value
 
 
 def brute_force(lists: list[list[Value]]) -> list[tuple[Value, ...]]:

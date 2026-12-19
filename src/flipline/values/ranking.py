@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Final
 
-from flipline.types import Value
+from flipline.verdicts import Value
 
 BOOL, INT, TEXT, NONE, OBJECT, FRACTION, INFINITE, NAN = range(8)
 

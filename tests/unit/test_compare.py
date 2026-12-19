@@ -2,7 +2,7 @@ import pytest
 
 from flipline.compare import SHORT_SEARCH, check
 from flipline.errors import InputError
-from flipline.types import Err, Ok
+from flipline.verdicts import Err, Ok
 from flipline.witness import assignments
 
 

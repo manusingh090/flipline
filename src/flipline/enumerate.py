@@ -5,7 +5,7 @@ from collections.abc import Iterator, Sequence
 from math import prod
 from operator import getitem
 
-from flipline.types import Value
+from flipline.verdicts import Value
 
 
 def count_cases(sizes: Sequence[int]) -> int:

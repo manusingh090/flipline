@@ -11,8 +11,8 @@ from typing import Final, Literal
 
 from flipline.evaluate import evaluate_model
 from flipline.parse import Condition, Pair, Reference, key_text, normalised_text
-from flipline.types import Err, Ok, Outcome, Value, Witness
 from flipline.values.ranking import FalseObject, has_missing
+from flipline.verdicts import Err, Ok, Outcome, Value, Witness
 
 Label = Literal[
     "crash",

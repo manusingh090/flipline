@@ -17,7 +17,7 @@ from git_support import Repo
 from flipline import compare
 from flipline.cli import main
 from flipline.compare import check
-from flipline.types import Err, Ok, Outcome, Value, Verdict
+from flipline.verdicts import Err, Ok, Outcome, Value, Verdict
 from flipline.verify import verify, verify_witness
 
 

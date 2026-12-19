@@ -6,8 +6,8 @@ import pytest
 
 from flipline.compare import check
 from flipline.emit import regression_tests
-from flipline.types import Err, Ok, Witness
 from flipline.values.ranking import ranked
+from flipline.verdicts import Err, Ok, Witness
 
 
 def run_pytest(path: Path) -> subprocess.CompletedProcess[str]:

@@ -6,8 +6,8 @@ import pytest
 
 from flipline.evaluate import evaluate_model
 from flipline.parse import Use, parse, parse_pair
-from flipline.types import Value
 from flipline.values.uses import values_for_uses
+from flipline.verdicts import Value
 
 
 def uses_in(*sources: str) -> list[Use]:
