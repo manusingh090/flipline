@@ -17,6 +17,7 @@ from flipline.limits import MAX_DIGITS, without_long_numbers
 MODULE: Final = "<module>"
 MIN_RATIO: Final = Fraction(6, 10)
 MARGIN: Final = Fraction(1, 10)
+MAX_COMPARISONS: Final = 250_000
 # Keeps an upper limit above the exact ratio although floats are rounded.
 _ROUNDING: Final = 1e-9
 # What `read` puts in place of a number Python refuses.
@@ -304,6 +305,10 @@ def _whole_parts(text: str) -> set[str]:
 
 
 def _similar_pairs(old: list[Found], new: list[Found]) -> list[tuple[Found, Found]]:
+    # Thousands of conditions on one name, all edited, take minutes to compare
+    # and still pair nothing: so many look alike that none is 0.1 ahead (SPEC.md 7).
+    if len(old) * len(new) > MAX_COMPARISONS:
+        return []
     # Comparing two texts is slow, so most pairs are ruled out by a cheap upper limit.
     old_letters = [Counter(found.text) for found in old]
     new_letters = [Counter(found.text) for found in new]
