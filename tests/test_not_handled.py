@@ -202,3 +202,22 @@ def test_not_handled_other_number_types(
     result = check(old, new, cwd=tmp_path, verdict="SAME")
     assert result.data["assumptions"] == []
     assert real(old, x=value) != real(new, x=value)
+
+
+OUTSIDE_IF = {
+    "assert": "def f(x):\n    assert x {} 3\n    return x\n",
+    "comprehension": "def f(y):\n    return [i for i in y if i {} 3]\n",
+    "conditional_value": "def f(x):\n    return 1 if x {} 3 else 0\n",
+    "match_guard": (
+        "def f(x):\n    match x:\n        case int() if x {} 3:\n"
+        "            return 1\n    return 0\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("source", OUTSIDE_IF.values(), ids=OUTSIDE_IF.keys())
+def test_not_handled_conditions_outside_if_elif_while(repo: Repo, source: str) -> None:
+    repo.commit({"a.py": source.format(">")})
+    repo.commit({"a.py": source.format(">=")})
+    result = repo.diff("HEAD")
+    assert (result.code, result.out) == (0, "no if, elif or while condition changed\n")
