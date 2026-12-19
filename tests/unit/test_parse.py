@@ -302,7 +302,7 @@ def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> 
         "x in [y]",
         "x in {1: 2}",
         "a < b < 3",
-        "x < 5 < 7",
+        "x < 5 < 'a'",
         "x < x",
         "-x",
         "x + y",
@@ -646,3 +646,29 @@ def test_float_is_a_call_where_float_is_a_name() -> None:
     pair = parse_pair("x > float('inf')", "float")
     assert "x > float('inf')" in [unknown.text for unknown in pair.unknowns.values()]
     assert Reference("x") in parse_pair("x > float('inf')", "float(y) > 1").references
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("x < 1 < 2", {"x": ["order [1]"]}),
+        ("1 < 2 < x", {"x": ["order [2]"]}),
+        ("x < 1 < 0", {"x": ["order [1]"]}),
+        ("2 < 1 < x", {}),
+        ("x < 1 < 0 < y", {"x": ["order [1]"]}),
+        ("x < 1 < 2 < y", {"x": ["order [1]"], "y": ["order [2]"]}),
+        ("x == 1 == 1.0", {"x": ["equality [1]"]}),
+        ("x < 2**64 < 2**65", {"x": ["order [18446744073709551616]"]}),
+    ],
+)
+def test_a_step_between_two_literals_is_decided_at_once(
+    source: str, found: dict[str, list[str]]
+) -> None:
+    condition = parse(source)
+    assert condition.unknowns == {}
+    assert uses(source) == found
+
+
+@pytest.mark.parametrize("source", ["x < 1 < 'a'", "x < None < 1", "x < 1 < 2 in y"])
+def test_a_chain_with_a_literal_step_that_raises_stays_opaque(source: str) -> None:
+    assert parse(source).references == {}

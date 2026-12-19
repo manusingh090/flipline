@@ -1,10 +1,12 @@
 """Read one condition: allowed syntax, limits and input errors (SPEC.md section 3)."""
 
 import ast
+import operator
 import re
 import warnings
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 from flipline.errors import InputError, Unsupported
 from flipline.literals import as_written, fold
@@ -411,6 +413,16 @@ def _use(
     return Use(kind, node, literals, with_len, in_set, in_dict)
 
 
+_COMPARED: Final[dict[type[ast.cmpop], Callable[[Any, Any], bool]]] = {
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+}
+
+
 def _comparison_uses(
     source: str, node: ast.Compare, set_is_a_name: bool = False
 ) -> list[Use] | None:
@@ -422,6 +434,15 @@ def _comparison_uses(
     uses = []
     operands = [node.left, *node.comparators]
     for left, op, right in zip(operands, node.ops, operands[1:]):
+        match _literal(left), _literal(right):
+            case (known,), (other,):
+                try:
+                    answer = _COMPARED[type(op)](known, other)
+                except TypeError:
+                    return None  # `1 < "a"` raises every time: opaque, as written
+                if not answer:
+                    break  # the steps after a false one are never evaluated
+                continue
         use = _step_use(source, left, op, right, set_is_a_name)
         if use is None:
             return None
