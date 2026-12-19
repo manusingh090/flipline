@@ -73,3 +73,7 @@ def test_json_replay_only_for_different() -> None:
     assert (different["old"], different["new"]) == ("False", "True")
     maybe = verdict_json(check("f(x)", "g(x)"), "f(x)", "g(x)")
     assert maybe["replay"] is None
+
+
+def test_one_case_is_singular() -> None:
+    assert lines("1 < 2", "True") == ["SAME", "  checked 1 case"]

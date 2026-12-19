@@ -23,7 +23,8 @@ def verdict_lines(
         return [head] if checks is None else [head, no_replay]
     lines = [_head(verdict)]
     if verdict.kind == "SAME":
-        lines.append(f"  checked {verdict.cases_checked} cases")
+        cases = "case" if verdict.cases_checked == 1 else "cases"
+        lines.append(f"  checked {verdict.cases_checked} {cases}")
     for number, witness in enumerate(verdict.witnesses, start=1):
         check = checks[number - 1] if checks else None
         lines += _witness_lines(verdict, number, witness, old, new, check)
