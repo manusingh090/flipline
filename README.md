@@ -356,11 +356,11 @@ MAYBE (boundary)
 
 | Command | What it does | Time |
 |---|---|---|
-| `python3 -m pytest` | all 1,575 tests except the slow fuzz run | 67 to 124 s in CI, on Python 3.11, 3.12, 3.13 and 3.14 |
+| `python3 -m pytest` | all 1,578 tests except the slow fuzz run | 84 to 123 s in CI, on Python 3.11, 3.12, 3.13 and 3.14 |
 | `python3 -m pytest tests/test_hostile.py -v` | 63 tests with hostile input and broken repositories | 4.4 s in CI, together with the 43 `--verify` and realistic tests |
-| `coverage run -m pytest && coverage report` | after `pip install -e ".[dev]"`: the same tests, counting the lines and branches of `src/` they reach | 148 s in CI, where it fails under 95% |
+| `coverage run -m pytest && coverage report` | after `pip install -e ".[dev]"`: the same tests, counting the lines and branches of `src/` they reach | 164 s in CI, where it fails under 95% |
 | `python3 -m pytest -m slow` | compares 120,000 random condition pairs with Python's `eval`, including the label, order and notes of the inputs shown | 6 minutes on the laptop with its 20 parts split over 14 processes |
-| `python3 scripts/planted_bugs.py` | plants 18 bugs in a copy of the source, one at a time, and checks that the tests notice | 36 s in CI, in a job of its own |
+| `python3 scripts/planted_bugs.py` | plants 18 bugs in a copy of the source, one at a time, and checks that the tests notice | 25 s in CI, in a job of its own |
 | `python3 scripts/check_readme.py` | runs every `$ flipline` example in this README and compares the output with the one shown | 9 s on the laptop |
 | `bash scripts/acceptance.sh --quick` | fresh clone and environment, the hostile-input, `--verify` and realistic tests, the README examples, then each command for real | 20 s in CI |
 | `bash scripts/acceptance.sh` | the same with all tests | |
