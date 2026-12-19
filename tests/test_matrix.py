@@ -903,21 +903,16 @@ def test_case_118_comparison_of_constants(tmp_path: Path, old: str, new: str) ->
     assert_exact(check(old, new, cwd=tmp_path, verdict="SAME"))
 
 
+# Section 3: arithmetic on number literals stands for its value, so `1 + 1 == 2` is a
+# comparison of constants like `1 < 2`. Arithmetic that raises stays opaque; the
+# not-handled tests show that.
 @pytest.mark.parametrize(
-    ("old", "new", "verdict"),
-    [
-        # As an unknown answer the part may be False, which disagrees with True.
-        ("1 + 1 == 2", "True", "MAYBE"),
-        ("1 + 1 == 2 and x", "x and 1 + 1 == 2", "SAME"),
-    ],
+    ("old", "new"),
+    [("1 + 1 == 2", "True"), ("1 + 1 == 2 and x", "x and 1 + 1 == 2")],
     ids=["against_true", "reordered"],
 )
-def test_case_118_arithmetic_stays_opaque(
-    tmp_path: Path, old: str, new: str, verdict: str
-) -> None:
-    result = check(old, new, cwd=tmp_path, verdict=verdict)
-    assert_assumes(result, "1 + 1 == 2")
-    assert len(result.data["assumptions"]) == 1
+def test_case_118_arithmetic_on_literals(tmp_path: Path, old: str, new: str) -> None:
+    assert_exact(check(old, new, cwd=tmp_path, verdict="SAME"))
 
 
 @pytest.mark.parametrize(

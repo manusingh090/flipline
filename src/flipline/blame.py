@@ -1,5 +1,6 @@
 """`blame`: follow one condition back through history with one case (SPEC.md 8)."""
 
+import re
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
@@ -96,6 +97,12 @@ class Blame:
         return {"UNSUPPORTED": 4, "UNKNOWN": 3}.get(self.stop.kind, 0)
 
 
+def _line_count(data: bytes) -> int:
+    # Python ends a line at \r\n, \r or \n; a last line needs no end.
+    ends = len(re.findall(rb"\r\n|\r|\n", data))
+    return ends + (1 if data and not data.endswith((b"\n", b"\r")) else 0)
+
+
 def blame(repo: str, location: str, case_text: str, rev: str) -> Blame:
     """Run the walk of SPEC.md section 8 for the condition at FILE:LINE."""
     path, line = parse_location(location)
@@ -107,14 +114,18 @@ def blame(repo: str, location: str, case_text: str, rev: str) -> Blame:
         raise GitError(f"{path} is not in {rev}{_path_hint(repository, commit, path)}")
     if repository.is_folder(blob):
         raise GitError(f"{path} is a folder in {rev}, not a file")
+    data = repository.show(blob)
     try:
-        source = read(repository.show(blob))
+        source = read(data)
     except DoesNotParse as error:
         raise InputError(
             f"{path} does not parse at line {error.line}, so line {line} has no condition"
         ) from None
     target = [found for found in source.conditions if found.line == line]
     if not target:
+        lines = _line_count(data)
+        if line > lines:
+            raise InputError(f"line {line} is past the end of {path} ({lines} lines)")
         raise InputError(f"no if, elif or while keyword at line {line} of {path}")
     check_needed(case, target[0].text)
     if repository.is_shallow():
