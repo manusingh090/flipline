@@ -1,11 +1,12 @@
 """Count what `flipline diff` says about recent commits of real projects.
 
-Usage: python3 scripts/real_world.py [--commits N] [--jobs N] CLONE...
+Usage: python3 scripts/real_world.py [--commits N] [--jobs N] [--verify] CLONE...
 
 Each CLONE is a local clone; make one with `git clone --no-checkout URL`. For the
 last N commits of each that are not merges and touch a .py file, this runs
 `flipline diff` and counts the verdicts of every changed condition. Nothing in the
-clones is run or imported.
+clones is run or imported. With --verify, every DIFFERENT answer is also run in
+plain Python, as `--verify` does, and counted as confirmed or failed.
 """
 
 import argparse
@@ -24,6 +25,7 @@ from pathlib import Path
 from flipline.diff import diff
 from flipline.errors import Unsupported
 from flipline.parse import parse_pair
+from flipline.verify import verify
 
 VERDICTS = ("SAME", "DIFFERENT", "MAYBE", "UNKNOWN", "UNSUPPORTED")
 MODELLED = "no unknown parts, so the answer is definite or over budget"
@@ -41,6 +43,7 @@ class Result:
     verdicts: Counter[str] = field(default_factory=Counter)
     parts: Counter[str] = field(default_factory=Counter)
     others: Counter[str] = field(default_factory=Counter)
+    replayed: Counter[str] = field(default_factory=Counter)
     slowest: tuple[float, str] = (0.0, "")
     failures: list[str] = field(default_factory=list)
 
@@ -49,6 +52,7 @@ class Result:
         self.verdicts += other.verdicts
         self.parts += other.parts
         self.others += other.others
+        self.replayed += other.replayed
         self.slowest = max(self.slowest, other.slowest)
         self.failures += other.failures
 
@@ -72,7 +76,7 @@ def part_of(old: str, new: str) -> str:
     return CALLS if all(isinstance(node, ast.Call) for node in nodes) else OPAQUE
 
 
-def measure(clone: str, commit: str) -> Result:
+def measure(clone: str, commit: str, replay: bool = False) -> Result:
     started = time.perf_counter()
     result = Result(commits=1)
     try:
@@ -88,6 +92,11 @@ def measure(clone: str, commit: str) -> Result:
             continue
         result.verdicts[item.verdict.kind] += 1
         result.parts[part_of(item.old, item.new)] += 1
+        if replay:
+            for check in verify(item.verdict, item.old, item.new):
+                result.replayed["confirmed" if check.ok else "failed"] += 1
+                if not check.ok:
+                    result.failures.append(f"{clone} {commit}: {check.detail}")
     return result
 
 
@@ -106,6 +115,7 @@ def main() -> int:
     parser.add_argument("clones", nargs="+", metavar="CLONE")
     parser.add_argument("--commits", type=int, default=200, metavar="N")
     parser.add_argument("--jobs", type=int, default=4, metavar="N")
+    parser.add_argument("--verify", action="store_true")
     args = parser.parse_args()
 
     total = Result()
@@ -119,7 +129,9 @@ def main() -> int:
             ).splitlines()
             commits = [line.split()[0] for line in found]
             project = Result()
-            for result in pool.map(measure, repeat(clone), commits, chunksize=4):
+            for result in pool.map(
+                measure, repeat(clone), commits, repeat(args.verify), chunksize=4
+            ):
                 project.add(result)
             total.add(project)
             name = Path(clone).resolve().name
@@ -136,6 +148,11 @@ def main() -> int:
     for part in PARTS:
         share = 100 * total.parts[part] / pairs if pairs else 0
         print(f"{part}: {total.parts[part]} of {pairs} ({share:.1f}%)")
+    if args.verify:
+        confirmed, failed = total.replayed["confirmed"], total.replayed["failed"]
+        print(
+            f"\nplain Python confirmed {confirmed} DIFFERENT answers, {failed} failed"
+        )
     print("\nnot compared, listed by diff on their own:")
     for reason, count in sorted(total.others.items()):
         print(f"  {reason}: {count}")
