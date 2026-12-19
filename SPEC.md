@@ -558,3 +558,6 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - `b if a else c`: treated as a fixed yes/no (an opaque part)
 - `x in {"a": 1}`, `x in {}`, `x in set()`, `x in ""`, `x == []`, `x in [[]]`: treated as fixed yes/no answers
 - `x > float("nan")`: the whole comparison is treated as a fixed yes/no (an opaque part)
+- Complex numbers, `Decimal` and `Fraction`: they are not in the value model, so `SAME` can be wrong for them. `x == 1 or x > 1` against `x >= 1` differs for `1+0j`, and `x == x and x >= 1` against `x >= 1` for `Decimal("NaN")`
+- Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them
+- Arithmetic on literals (`1 / 0`, `2**64`) and chains with a comparison of two literals (`x < 1 < 2`): treated as a fixed yes/no without error
