@@ -158,9 +158,14 @@ class Pair:
 def parse_pair(old: str, new: str) -> Pair:
     """Parse two conditions to compare; raise as `parse` does, or if they conflict."""
     conditions = parse(old), parse(new)
-    if any(ref.root == "len" for found in conditions for ref in found.references):
-        # With a variable called len, `len(x)` no longer asks for a length.
-        conditions = parse(old, len_is_a_name=True), parse(new, len_is_a_name=True)
+    # With a variable called len, `len(x)` no longer asks for a length, and with one
+    # called set, `set()` is no longer an empty set.
+    len_name = any(
+        ref.root == "len" for found in conditions for ref in found.references
+    )
+    set_name = any(uses_set_as_a_name(found.tree) for found in conditions)
+    if len_name or set_name:
+        conditions = parse(old, len_name, set_name), parse(new, len_name, set_name)
     _check_shapes(*conditions)
     references: dict[Reference, tuple[Use, ...]] = {}
     unknowns: dict[str, Unknown] = {}
@@ -207,10 +212,13 @@ def _shapes(reference: Reference, use: Use) -> list[tuple[Reference, str]]:
     return shapes
 
 
-def parse(source: str, len_is_a_name: bool = False) -> Condition:
+def parse(
+    source: str, len_is_a_name: bool = False, set_is_a_name: bool = False
+) -> Condition:
     """Parse one condition; raise InputError or Unsupported if it can't be used.
 
-    With `len_is_a_name`, `len(x)` is an unknown call like any other.
+    With `len_is_a_name`, `len(x)` is an unknown call like any other, and with
+    `set_is_a_name`, so is `set()`.
     """
     if len(source) > MAX_LENGTH:
         raise Unsupported("input too long", source, 1, 1)
@@ -218,7 +226,8 @@ def parse(source: str, len_is_a_name: bool = False) -> Condition:
     tree = _syntax_tree(source)
     _check_depth(source, tree)
     _check_nodes(source, tree)
-    collector = _Collector(source, len_is_a_name)
+    set_is_a_name = set_is_a_name or uses_set_as_a_name(tree)
+    collector = _Collector(source, len_is_a_name, set_is_a_name)
     collector.visit(tree)
     return Condition(
         source,
@@ -313,9 +322,10 @@ def _unsupported(kind: str, source: str, node: ast.expr) -> Unsupported:
 
 
 class _Collector:
-    def __init__(self, source: str, len_is_a_name: bool) -> None:
+    def __init__(self, source: str, len_is_a_name: bool, set_is_a_name: bool) -> None:
         self.source = source
         self.len_is_a_name = len_is_a_name
+        self.set_is_a_name = set_is_a_name
         self.references: dict[Reference, tuple[Use, ...]] = {}
         self.unknowns: dict[str, Unknown] = {}
         self.unknown_nodes: dict[ast.expr, str] = {}
@@ -331,12 +341,18 @@ class _Collector:
             case _ if _is_fixed_literal(node):
                 pass
             case ast.Compare():
-                uses = _comparison_uses(self.source, node)
+                uses = _comparison_uses(self.source, node, self.set_is_a_name)
                 if uses is None:
                     self.add_opaque_part(node)
                     return
                 for use in uses:
                     self.add(use)
+                for index, operand in enumerate(node.comparators):
+                    if not self.set_is_a_name and is_empty_set_call(operand):
+                        # Python treats `x in {}` like `x in set()`: False, or
+                        # TypeError for a value that can't be hashed.
+                        empty = ast.Dict(keys=[], values=[])
+                        node.comparators[index] = ast.copy_location(empty, operand)
                 for operand in (node.left, *node.comparators):
                     if is_unknown_call(operand) or (
                         self.len_is_a_name and isinstance(operand, ast.Call)
@@ -381,7 +397,9 @@ def _use(
     return Use(kind, node, literals, with_len, in_set)
 
 
-def _comparison_uses(source: str, node: ast.Compare) -> list[Use] | None:
+def _comparison_uses(
+    source: str, node: ast.Compare, set_is_a_name: bool = False
+) -> list[Use] | None:
     """Return the use in each step of a comparison, or None if one can't be modelled."""
     if len(node.ops) > 1 and not all(
         isinstance(op, _ORDER + _EQUALITY) for op in node.ops
@@ -390,7 +408,7 @@ def _comparison_uses(source: str, node: ast.Compare) -> list[Use] | None:
     uses = []
     operands = [node.left, *node.comparators]
     for left, op, right in zip(operands, node.ops, operands[1:]):
-        use = _step_use(source, left, op, right)
+        use = _step_use(source, left, op, right, set_is_a_name)
         if use is None:
             return None
         uses.append(use)
@@ -398,7 +416,11 @@ def _comparison_uses(source: str, node: ast.Compare) -> list[Use] | None:
 
 
 def _step_use(
-    source: str, left: ast.expr, op: ast.cmpop, right: ast.expr
+    source: str,
+    left: ast.expr,
+    op: ast.cmpop,
+    right: ast.expr,
+    set_is_a_name: bool = False,
 ) -> Use | None:
     if isinstance(op, _ORDER + _EQUALITY) and _literal(left):
         left, right = right, left
@@ -415,10 +437,11 @@ def _step_use(
     if isinstance(op, (ast.Is, ast.IsNot)):
         singleton = literal and (literal[0] is None or isinstance(literal[0], bool))
         return _use("identity", left, literal) if singleton else None
-    elements = _elements(right)
+    elements = _elements(right, set_is_a_name)
     if elements is None:
         return None
-    return _use("membership", left, elements, in_set=isinstance(right, ast.Set))
+    hashed = isinstance(right, (ast.Set, ast.Dict, ast.Call))
+    return _use("membership", left, elements, in_set=hashed)
 
 
 def _opaque_key(source: str, node: ast.expr) -> str:
@@ -445,6 +468,26 @@ def normalised_text(source: str, node: ast.expr) -> str:
         text = ast.get_source_segment(source, node)
         assert text is not None
         return text
+
+
+def is_empty_set_call(node: ast.AST) -> bool:
+    match node:
+        case ast.Call(func=ast.Name(id="set"), args=[], keywords=[]):
+            return True
+    return False
+
+
+def uses_set_as_a_name(tree: ast.AST) -> bool:
+    """Tell whether `set` occurs other than as the callee of `set()`."""
+    callees = {
+        id(node.func)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and is_empty_set_call(node)
+    }
+    return any(
+        isinstance(node, ast.Name) and node.id == "set" and id(node) not in callees
+        for node in ast.walk(tree)
+    )
 
 
 def is_unknown_call(node: ast.expr) -> bool:
@@ -533,8 +576,17 @@ def _is_number(literal: tuple[object, ...]) -> bool:
     )
 
 
-def _elements(node: ast.expr) -> tuple[LiteralValue, ...] | None:
-    """Return the values in a collection of literals, or None if it isn't one."""
+def _elements(
+    node: ast.expr, set_is_a_name: bool = False
+) -> tuple[LiteralValue, ...] | None:
+    """Return the values in a collection of literals, or None if it isn't one.
+
+    `{}` and `set()` are a set without elements (SPEC.md 3).
+    """
+    if isinstance(node, ast.Dict) and not node.keys:
+        return ()
+    if not set_is_a_name and is_empty_set_call(node):
+        return ()
     if not isinstance(node, (ast.List, ast.Tuple, ast.Set)):
         return None
     literals = [_literal(element) for element in node.elts]

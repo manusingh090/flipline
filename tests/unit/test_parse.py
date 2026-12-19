@@ -1,9 +1,11 @@
+import ast
 import time
 import warnings
 
 import pytest
 
 from flipline.errors import InputError, Unsupported, exit_code
+from flipline.evaluate import unknown_calls
 from flipline.parse import Attribute, Key, Reference, Use, parse, parse_pair
 
 
@@ -548,3 +550,35 @@ def test_case_23_input_errors_on_either_side(source: str) -> None:
 def test_broken_multi_line_f_string_is_an_input_error() -> None:
     with pytest.raises(InputError, match=r"at line \d+, column \d+$"):
         parse(" f'''{(\n (% b\"q\"\n)\n)!r:>{(x)}}é\n{(1)}'''")
+
+
+@pytest.mark.parametrize("source", ["x in {}", "x not in {}", "x in set()"])
+def test_an_empty_dict_or_set_call_is_a_set_without_elements(source: str) -> None:
+    condition = parse(source)
+    (use,) = condition.references[Reference("x")]
+    assert (use.kind, use.literals, use.in_set) == ("membership", (), True)
+    assert condition.unknowns == {}
+
+
+def test_set_is_an_unknown_call_where_set_is_a_name() -> None:
+    for source in (
+        "set and x in set()",
+        "x in set() or set.ready",
+        "set > 1 and x in set()",
+    ):
+        assert "x in set()" in parse(source).unknowns
+    pair = parse_pair("x in set()", "set")
+    assert "x in set()" in pair.unknowns
+    assert Reference("x") not in pair.references
+
+
+def test_set_with_arguments_is_a_call_as_before() -> None:
+    assert "x in set(y)" in parse("x in set(y)").unknowns
+    assert "x in set(())" in parse("x in set(())").unknowns
+
+
+def test_the_evaluated_tree_holds_an_empty_dict_and_the_text_stays() -> None:
+    condition = parse("x in set()")
+    assert condition.source == "x in set()"
+    assert "set" not in ast.dump(condition.tree)
+    assert list(unknown_calls(condition.tree)) == []
