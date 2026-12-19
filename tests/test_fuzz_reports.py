@@ -518,6 +518,68 @@ def check_labels(pair: oracle.Pair, shown: list[Case], labels: list[str]) -> Non
         assert label in possible, f"{label!r} instead of {possible} for {case}"
 
 
+def check_order(
+    pair: oracle.Pair,
+    shown: list[Case],
+    labels: list[str],
+    max_witnesses: int,
+    fixed: list[Case],
+) -> None:
+    """Sections 5.6 and 6.1, against each other and against the fixed cases."""
+
+    def simpler(one: Case, other: Case) -> bool:
+        return compare(pair, one.values, other.values) == -1
+
+    def same(case: Case, spelled: bool = True) -> tuple[str, ...]:
+        values = case.values
+        return tuple(
+            f"{name}={shape(values[name], spelled)}" for name in sorted(values)
+        )
+
+    seen = {same(case) for case in shown}
+    outlines = {same(case, spelled=False) for case in shown}
+    assert len(seen) == len(shown) <= max_witnesses, f"shown twice: {shown}"
+    firsts = len(set(labels))
+    assert len(set(labels[:firsts])) == firsts, f"a label comes too late: {labels}"
+    for one, other in itertools.combinations(range(len(shown)), 2):
+        if one >= firsts or other < firsts or labels[one] == labels[other]:
+            assert not simpler(shown[other], shown[one]), (
+                f"{shown[other]} is simpler than {shown[one]}, shown before it"
+            )
+    for case in fixed:
+        if contains(case.values, is_made_up):
+            if same(case, spelled=False) in outlines:
+                continue  # probably shown, with the letters that Flipline chose
+        elif same(case) in seen:
+            continue
+        assert not simpler(case, shown[0]), f"{case} is simpler than {shown[0]}"
+        assert len(shown) == max_witnesses, f"{case} is missing, but there is room"
+        if firsts < len(shown):
+            assert not simpler(case, shown[-1]), f"{case} instead of {shown[-1]}"
+        possible = possible_labels(pair, case)
+        if len(possible) > 1:
+            continue
+        (label,) = possible
+        if label in labels:
+            first = shown[labels.index(label)]
+            assert not simpler(case, first), f"{case} is a simpler {label} than {first}"
+        else:
+            assert firsts == len(shown), f"no witness for {label}, such as {case}"
+            assert not simpler(case, shown[-1]), f"{case} instead of {shown[-1]}"
+
+
+def check_report(old: str, new: str, verdict, max_witnesses: int) -> None:
+    """Everything a `DIFFERENT` or `MAYBE` verdict says about its witnesses."""
+    pair = oracle.Pair(old, new)
+    assert 1 <= len(verdict.witnesses) <= max_witnesses
+    assert verdict.witness == verdict.witnesses[0]
+    shown = shown_cases(pair, verdict.witnesses)
+    labels = [witness.label for witness in verdict.witnesses]
+    fixed = fixed_cases(pair)
+    check_labels(pair, shown, labels)
+    check_order(pair, shown, labels, max_witnesses, fixed)
+
+
 # --- each check catches a mistake --------------------------------------------
 
 
@@ -537,6 +599,14 @@ def witness(pair: oracle.Pair, label: str, replays: dict[str, str]) -> SimpleNam
     replayed = {name: SimpleNamespace(replay=text) for name, text in replays.items()}
     old, new = reported(pair.old), reported(pair.new)
     return SimpleNamespace(values=replayed, old=old, new=new, label=label)
+
+
+def report(old: str, new: str, *found: tuple, most: int = 1, notes: tuple = ()) -> None:
+    """Check a made-up report; each witness is its label and its replay texts."""
+    pair = oracle.Pair(old, new)
+    witnesses = tuple(witness(pair, label, texts) for label, texts in found)
+    verdict = SimpleNamespace(witness=witnesses[0], witnesses=witnesses, notes=notes)
+    check_report(old, new, verdict, most)
 
 
 # A pair, values that show a difference, their label, and a label that is wrong.
@@ -573,6 +643,61 @@ def test_a_wrong_outcome_is_caught() -> None:
     found.new, found.old = found.old, found.new
     with pytest.raises(AssertionError):
         shown_cases(pair, [found])
+
+
+THREE = ("x > 18", "x >= 18 or x == 0")
+FOUR = ("x > 18", "x >= 18 or x == 0 or x != x")
+FIRST, SECOND = (BOUNDARY, {"x": "False"}), (BOUNDARY, {"x": "0"})
+THIRD, LAST = (BOUNDARY, {"x": "18"}), (NAN, {"x": "float('nan')"})
+USER = ("user.age > 18 and user.active", "user.active and user.age >= 18")
+ROW_12 = ("a and b or c", "a and (b or c)")
+
+
+@pytest.mark.parametrize(
+    ("pair", "most", "found"),
+    [
+        (THREE, 1, [FIRST]),
+        (THREE, 2, [FIRST, SECOND]),
+        (THREE, 5, [FIRST, SECOND, THIRD]),
+        (FOUR, 2, [FIRST, LAST]),
+        (FOUR, 3, [FIRST, LAST, SECOND]),
+        (USER, 1, [(BOUNDARY, {"user": "N(age=18, active=True)"})]),
+        (ROW_12, 1, [(BOUNDARY, {"a": "False", "b": "False", "c": "True"})]),
+    ],
+)
+def test_the_right_choice_of_witnesses_passes(
+    pair: tuple[str, str], most: int, found: list
+) -> None:
+    report(*pair, *found, most=most)
+
+
+@pytest.mark.parametrize(
+    ("pair", "most", "found", "why"),
+    [
+        (THREE, 1, [SECOND], "simpler than"),
+        (THREE, 2, [FIRST, THIRD], "instead of"),
+        (THREE, 3, [FIRST, THIRD, SECOND], "shown before it"),
+        (THREE, 3, [FIRST, SECOND], "there is room"),
+        (THREE, 3, [FIRST, SECOND, SECOND], "shown twice"),
+        (THREE, 1, [FIRST, SECOND], "2 <= 1"),
+        (FOUR, 2, [FIRST, SECOND], "no witness for NaN"),
+        (FOUR, 3, [FIRST, SECOND, LAST], "too late"),
+        (FOUR, 3, [SECOND, LAST, FIRST], "shown before it"),
+        (FOUR, 2, [LAST, FIRST], "shown before it"),
+        (USER, 1, [(CRASH, {"user": "N(age=0)"})], "simpler than"),
+        (
+            ROW_12,
+            1,
+            [(BOUNDARY, {"a": "False", "b": "True", "c": "True"})],
+            "simpler than",
+        ),
+    ],
+)
+def test_a_wrong_choice_of_witnesses_is_caught(
+    pair: tuple[str, str], most: int, found: list, why: str
+) -> None:
+    with pytest.raises(AssertionError, match=why):
+        report(*pair, *found, most=most)
 
 
 @pytest.mark.parametrize(
