@@ -20,11 +20,15 @@ from git_support import (
     reported_pairs,
 )
 from support import (
+    FALSE_OBJECT,
     JSON_KEYS,
     Checked,
+    F,
     base_env,
     check,
     is_nan,
+    json_program,
+    outcome,
     run_cli,
     run_twice,
     same_value,
@@ -815,6 +819,34 @@ def test_case_113_int_past_every_float(tmp_path: Path) -> None:
         label="boundary",
         witness={"x": huge},
     )
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "label", "outcomes"),
+    [
+        ("x.a and x", "x.a", "boundary", ("False", "True")),
+        (
+            "x is not None and not x and x.a and (x.b or True)",
+            "x is not None and not x and x.a",
+            "crash",
+            ("AttributeError", "True"),
+        ),
+    ],
+    ids=["alone", "missing_b"],
+)
+def test_case_114_object_that_counts_as_false(
+    tmp_path: Path, old: str, new: str, label: str, outcomes: tuple[str, str]
+) -> None:
+    result = check(
+        old,
+        new,
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label=label,
+        witness={"x": F(a=True)},
+    )
+    assert (outcome(result.data["old"]), outcome(result.data["new"])) == outcomes
+    assert FALSE_OBJECT in json_program(result.data["replay"])
 
 
 # --- diff (section 7) -------------------------------------------------------------
