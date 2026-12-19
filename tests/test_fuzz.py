@@ -59,7 +59,14 @@ EMPTY_SETS = [
     ("len(s) in set()", "False"),
     ("user.name in {} or user.age > 1", "user.age > 1"),
     ("x in {} and x.a", "False"),
-    ("x in {}", "x in set()"),  # differs only for a set, unhashable only in `{}`
+]
+# Only a set tells these apart: it can't be hashed for `{}`, but a set looks it up
+# as a frozenset (SPEC.md 4.4).
+SET_WITNESSES = [
+    ("x in {}", "x in set()"),
+    ("x in {} or x", "x in {1} and False or x"),  # `set()` and `{0}`
+    ("len(x) == 30 and x in {}", "len(x) == 30 and x in {1}"),  # 30 elements
+    ("set or x in {}", "set or x in {1} and False"),  # `set` is a name too
 ]
 ANSWERED = ("SAME", "DIFFERENT", "MAYBE")
 SAID = (*(f"label {label}" for label in LABELS), "only if NaN", ONLY_FRACTIONS)
@@ -291,7 +298,7 @@ def test_concrete_mode_agrees_with_eval(left: str, right: str, both: bool) -> No
         assert same_outcome(real, reported), (real, reported, values)
 
 
-@pytest.mark.parametrize(("old", "new"), EMPTY_SETS)
+@pytest.mark.parametrize(("old", "new"), EMPTY_SETS + SET_WITNESSES)
 def test_empty_sets_are_judged_by_python(old: str, new: str) -> None:
     judge(old, new, max_witnesses=3)
 
@@ -323,6 +330,7 @@ REPLAYED = [
     ("data['a'] and data['b']", "data['b'] and data['a']"),
     ("x < 5", "not x >= 5"),
     ("x > 18", "x >= 18"),
+    *SET_WITNESSES,
 ]
 DEFINES_F = re.compile(r"\bF = type\(")
 
@@ -420,6 +428,26 @@ def test_a_wrong_replay_is_caught(
 ) -> None:
     """Replays written by hand as section 6.3 describes them, right and wrong."""
     shown = made_replay(old, new, witness, header)
+    if error is None:
+        check_replay(old, new, shown)
+    else:
+        with pytest.raises(AssertionError, match=error):
+            check_replay(old, new, shown)
+
+
+@pytest.mark.parametrize(("bound", "error"), [(True, None), (False, "not callable")])
+def test_a_variable_called_set_is_bound_by_lambda_parameters(
+    bound: bool, error: str | None
+) -> None:
+    """Assigned in turn, `set = False` would come before `x = set()` (NOTES.md)."""
+    old, new = SET_WITNESSES[-1]
+    witness = {"set": "False", "x": "set()"}
+    shown = made_replay(old, new, witness, HEADER)
+    if bound:
+        params = ", ".join(f"{name}={text}" for name, text in witness.items())
+        body = f"(print(r(lambda: {old})), print(r(lambda: {new})))"
+        program = f"{HEADER}(lambda {params}: {body})()\n"
+        shown["replay"] = f"python3 -c {shlex.quote(program)}"
     if error is None:
         check_replay(old, new, shown)
     else:
