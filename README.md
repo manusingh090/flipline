@@ -12,6 +12,8 @@ Flipline reads the `if`, `elif` and `while` conditions of Python code. It checks
 <!-- The link works once GitHub Pages is on: Settings > Pages > Deploy from a branch > main, /docs. -->
 - **Demo video:** _link to be added_
 
+[Tour](#five-minute-tour) · [Real commits](#on-4000-real-commits) · [Commands](#the-three-commands) · [How it works](#how-it-works) · [Compared with other tools](#compared-with-other-tools) · [Guarantees](#guarantees-and-the-tests-behind-them) · [Not handled](#not-handled) · [Numbers](#numbers) · [AI use](#how-ai-tools-were-used) · [Licence](#licence)
+
 ## The Celery story
 
 In September 2016, a Celery commit rewrote one `if` in `celery/app/amqp.py`. Because `and` binds tighter than `or`, messages sent with `exchange=""` to a fanout exchange now took the wrong branch. Ten months later another commit added the missing brackets, to "restore behavior so Broadcast queues work". Today `git blame` on that line names only the commit that repaired it. Flipline finds both.
@@ -45,6 +47,26 @@ The repair, `767e6b994`, reached the main line through the merge `3af6a635c`, so
 
 </details>
 
+## Five-minute tour
+
+1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime. From a clone of this repository:
+
+```
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e ".[test]"
+python3 -m pytest
+```
+
+`.[test]` installs only `pytest` and `hypothesis`; `.[dev]` adds the linters and `coverage` that CI uses.
+
+2. Check one pair, and let plain Python confirm the answer: `flipline check "x is not None and x.flag" "x.flag and x is not None" --verify`. The output is under [`check`](#check-do-two-conditions-always-agree).
+3. Run `diff` on the small Celery repository from the story: `flipline diff HEAD --repo ../celery-demo --verify`. The output is under [`diff`](#diff-what-did-a-commit-change).
+4. `blame` is the command in the story above.
+5. Throw bad input at it: `python3 -m pytest tests/test_hostile.py -v` runs 63 tests with hostile input and broken repositories.
+
+**On Windows**, use `python` instead of `python3`, and `.venv\Scripts\activate` to activate. The examples in this README and `scripts/acceptance.sh` are written for a POSIX shell, so run them in Git Bash or WSL. The printed `replay` command is quoted for a POSIX shell too; on Windows, `--verify` runs the same check without copying anything. In PowerShell, `check`, `diff`, `blame`, `--verify` and `--emit-test` work as shown, except that Windows PowerShell 5.1 drops double quotes inside an argument: write the texts in `--case` with single quotes, as in `--case "exchange='', routing_key='xyz', exchange_type='fanout'"`.
+
 ## A second real bug: Django
 
 In June 2022, Django's `bulk_update()` checked its `batch_size` with `batch_size is not None and batch_size < 0`, under the message "Batch size must be a positive integer". So `0` got through. Commit `4996eaa7b5` changed `<` to `<=`:
@@ -66,22 +88,20 @@ print(r(lambda: (batch_size is not None and batch_size <= 0)))'
 
 To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both versions of the file are in `tests/fixtures/django`.
 
+## On 4,000 real commits
+
+Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, pytest, Flask, Black, httpx, Requests and Scrapy) and compared the 832 conditions that changed. What that shows:
+
+- **A quarter can be decided completely.** 24.8% have no unknown part, so the answer is `SAME`, `DIFFERENT` or, for a few, over budget.
+- **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`, so Flipline answers `MAYBE` and prints what it assumed: 69% of all the answers.
+- **Every difference is real.** 203 answers were `DIFFERENT`, and plain Python confirmed all 203 with `--verify`.
+- **Little is refused.** Only 5.9% were `UNSUPPORTED`, mostly generator expressions and `:=`.
+
+So `check` and `blame` are the precise tools, and `diff` is a list of what to look at. The tables and the command are under [Numbers](#numbers).
+
 ## What the answers promise
 
 `DIFFERENT` always comes with a real input, and the replay shows the difference in plain Python. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It is not a proof for every Python object. Custom `==`, unknown calls that raise, and the other cases under [Not handled](#not-handled) can make it wrong, and an answer that relies on an assumption prints it.
-
-## Install and test
-
-Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime. From a clone of this repository:
-
-```
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -e ".[test]"
-python3 -m pytest
-```
-
-On Windows, use `python` instead of `python3` and `.venv\Scripts\activate` for the second line. `.[test]` installs only `pytest` and `hypothesis`; `.[dev]` adds the linters and `coverage` that CI uses.
 
 ## The three commands
 
@@ -197,6 +217,12 @@ See [the Celery story](#the-celery-story) above. `--case` gives the input, and `
 
 ## How it works
 
+What is new here, in three points:
+
+- **One value per piece of the number line.** A few values stand for every number, text and missing attribute, so the check is complete for the model and fast.
+- **Answers that say what they assume.** Besides `SAME` and `DIFFERENT` there are `MAYBE`, `UNKNOWN` and `UNSUPPORTED`, and `only if` notes say which inputs a difference needs.
+- **Inputs that plain Python confirms.** Every `DIFFERENT` comes with an input that runs without Flipline (`--verify`, `--emit-test`).
+
 **One value per piece is enough.** In `age > 18`, every number above 18 gives the same answer. The literals in both conditions cut the number line into a few such pieces, so one value from each piece stands for all of them. Flipline does the same for text, lengths, `None`, missing attributes and keys, and values of the wrong type. It then evaluates both conditions on every combination of these values. If the number of combinations goes over a budget, Flipline still tries the 20,000 simplest ones: a difference found there is shown as usual, and otherwise the answer is `UNKNOWN`, never `SAME`. A part made only of literals, such as `0`, `1 < 2` or `[] in {1}`, gets the answer Python gives it, including the error.
 
 **Its own evaluator instead of an SMT solver.** Users have nothing extra to install. A solver encoding would have to reimplement Python's behaviour for `NaN`, type errors and short-circuiting. Flipline's inputs are ordinary Python values, so they can be replayed in plain Python.
@@ -226,9 +252,18 @@ Flipline evaluates with Python's own operators, gives an input as a `python3 -c`
 
 | | Python's own `NaN`, `None` and short-circuit behaviour | An input you can replay | What must be installed |
 |---|---|---|---|
-| An SMT solver such as z3 | only as far as you encode it. With `age` as a real number, z3 5.5.0 finds no difference in the `NaN` example above; with a 64-bit float encoding written by hand it finds `age = NaN`. As two booleans, the guard moved after `x.flag` looks the same, because the crash is not in the encoding | a model in the solver's terms, to translate back into Python | the `z3-solver` package, and an encoding of each condition |
+| An SMT solver such as z3 | only as far as you encode it (below) | a model in the solver's terms, to translate back into Python | the `z3-solver` package, and an encoding of each condition |
 | Mutation testing | yes, it runs your real code, but only on the inputs your tests already use | no new input: it reports changes that no test noticed | the tool, and tests that reach the condition |
 | Code review | as far as the reviewer remembers them | no | nothing |
+
+Tried with `z3-solver` 5.5.0, using [docs/z3_comparison.py](docs/z3_comparison.py), which says how to install z3 (it is not a dependency of Flipline or its tests):
+
+| Pair | z3, the usual encoding | Flipline |
+|---|---|---|
+| `not (age < 18 or banned)` against `age >= 18 and not banned` | `age` as a real number: equal | `DIFFERENT`, `age=NaN` |
+| `x is not None and x.flag` against `x.flag and x is not None` | the parts as booleans: equal | `DIFFERENT`, `AttributeError` for `x=None` |
+
+To be fair: with a 64-bit float encoding (`Float64`), z3 does find `age = NaN`. The point is that someone must first write Python's rules into the encoding. The installed `z3` package takes 22 MB; Flipline's source is 144 KB with no dependencies.
 
 A solver can do what Flipline cannot: it can prove that two conditions agree for every value of the types it models, and it handles arithmetic and comparisons between two variables, which Flipline treats as fixed yes/no answers.
 
@@ -251,7 +286,7 @@ A solver can do what Flipline cannot: it can prove that two conditions agree for
 | Bad input gives an error message, not a traceback | every test in `tests/test_hostile.py`, `test_random_text_never_crashes` |
 | Exit codes are as listed above | `test_case_68_exit_codes`, `test_check_exit_code`, `test_diff_exit_code` |
 
-**Tested, not proven:** `SAME` means that every case in the value model agreed. That the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`, `test_candidates_cover_every_behaviour`). The known exceptions are listed under "Not handled".
+**Tested, not proven:** `SAME` means that every case in the value model agreed. That the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`). In plain words, `test_candidates_cover_every_behaviour` checks this: for a random condition, every random value that is not in Flipline's list must give the same result as some value in the list. The known exceptions are listed under "Not handled".
 
 **Assumptions:** an unknown call such as `is_valid(x)` is assumed to return the same answer every time and not to raise. A comparison written both ways in one pair, such as `a < b` and `b > a`, is assumed to give the same answer both ways. Every answer that relies on this prints it.
 
@@ -299,17 +334,17 @@ Realistic conditions with several variables, such as an access guard that loses 
 
 ## Not handled
 
-- Whether code ever reaches a condition (earlier `elif`s, reassigned variables).
-- Comparing two variables, arithmetic, text ordering, substring `in` and similar parts in `check` and `diff`. They are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE`. `blame` evaluates them for real.
-- Custom objects with their own `==`, and values outside the value model.
-- A value compared with a number or text that also has attributes or keys in the same pair (`x > 0 and x.real == 5`) is `UNSUPPORTED`, because no value in the model is both.
-- Unknown calls that raise, have side effects, or return different answers on repeated calls.
-- Conditions moved between functions, or between files beyond what `git log --follow` tracks.
-- List and tuple indexing (`IndexError`). Integer subscripts are modelled as dict keys.
-- Unknown calls in `blame` need their answer in `--case`. Without it the walk stops with `UNKNOWN`.
-- Unknown calls compared with numbers are tried with fractions too, so they usually give `MAYBE`.
-- `len()` together with a key or attribute of the same reference is `UNSUPPORTED`.
-- `b if a else c`, `x > float("nan")`, and membership in a dict, an empty collection, a text or a list of lists (`x in {"a": 1}`, `x in {}`, `x in set()`, `x in ""`, `x in [[]]`), and `x == []`: each is treated as one fixed yes/no answer, so the result is `SAME` with that assumption printed, or `MAYBE`.
+- Whether code ever reaches a condition (earlier `elif`s, reassigned variables). Test: `test_not_handled_reachability_is_not_checked`.
+- Comparing two variables, arithmetic, text ordering, substring `in` and similar parts in `check` and `diff`. They are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE`. `blame` evaluates them for real. Tests: `test_case_17_mirrored_opaque_part`, `test_case_18_arithmetic_is_opaque`, `test_case_28_text_ordering_is_opaque`, `test_case_30_substring_is_opaque`, `test_case_107_opaque_parts_are_evaluated`.
+- Custom objects with their own `==`, and values outside the value model. Test: `test_not_handled_custom_equality_can_make_same_wrong`.
+- A value compared with a number or text that also has attributes or keys in the same pair (`x > 0 and x.real == 5`) is `UNSUPPORTED`, because no value in the model is both. Test: `test_case_115_number_or_text_with_steps`.
+- Unknown calls that raise, have side effects, or return different answers on repeated calls. Test: `test_not_handled_unknown_calls_that_raise_or_change_their_answer`.
+- Conditions moved between functions, or between files beyond what `git log --follow` tracks. Tests: `test_case_49_moved_condition`, `test_not_handled_condition_moved_to_another_file`.
+- List and tuple indexing (`IndexError`). Integer subscripts are modelled as dict keys. Test: `test_not_handled_list_indexing_is_a_dict_key`.
+- Unknown calls in `blame` need their answer in `--case`. Without it the walk stops with `UNKNOWN`. Test: `test_case_89_call_answer`.
+- Unknown calls compared with numbers are tried with fractions too, so they usually give `MAYBE`. Test: `test_case_81_call_compared_with_ints`.
+- `len()` together with a key or attribute of the same reference is `UNSUPPORTED`. Tests: `test_case_101_length_and_key`, `test_case_110_length_and_attribute`.
+- `b if a else c`, `x > float("nan")`, and membership in a dict, an empty collection, a text or a list of lists (`x in {"a": 1}`, `x in {}`, `x in set()`, `x in ""`, `x in [[]]`), and `x == []`: each is treated as one fixed yes/no answer, so the result is `SAME` with that assumption printed, or `MAYBE`. Test: `test_not_handled_parts_treated_as_a_fixed_answer`.
 
 The real output of each, cut with `...`:
 
@@ -373,7 +408,7 @@ Measured on 19 December 2026 with Python 3.11 on one Windows laptop.
 - **Performance:** a file of 20,000 lines with 10,000 `if`s takes 3 s for `diff` of a commit that changes one of them, and 4 s for `blame` on that line (`test_ten_thousand_conditions_in_one_file`).
 - **Coverage:** 98% of the lines and branches in `src/`, measured in CI, which fails under 95%.
 - **Planted bugs:** 18 of 18 caught. They include `>=` evaluated as `>`, `NaN` never tried, every object counted as true, a literal treated as unknown, and a missing assumption.
-- **Real commits:** `python3 scripts/real_world.py --commits 500 --jobs 8 django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. It needs a clone of each project in the current folder, made with `git clone --no-checkout`. A smaller sample runs with the normal tests and needs no network: `test_diff_of_every_real_commit` runs `diff` on every bundled version of the Celery and Django files, and `test_every_real_condition_agrees_with_itself` checks each of their conditions against itself.
+- **Real commits:** `python3 scripts/real_world.py --commits 500 --jobs 12 --verify django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. With `--verify`, plain Python confirmed all 203 `DIFFERENT` answers, and none failed. It needs a clone of each project in the current folder, made with `git clone --no-checkout`. A smaller sample runs with the normal tests and needs no network: `test_diff_of_every_real_commit` runs `diff` on every bundled version of the Celery and Django files, and `test_every_real_condition_agrees_with_itself` checks each of their conditions against itself.
 
 Three real changes, as Flipline reports them:
 
@@ -397,7 +432,7 @@ A difference is not always a bug: these three were intended. Flipline shows what
 | Scrapy | 0 | 31 | 71 | 0 | 5 |
 | **Total** | 5 | 203 | 575 | 0 | 49 |
 
-69% of these answers are `MAYBE`, because real conditions are full of calls that Flipline does not run. So `check` and `blame` are the precise tools, and `diff` is a list of what to look at. By what they contain, the 832 changed conditions split like this:
+69% of these answers are `MAYBE`, because real conditions are full of calls that Flipline does not run. By what they contain, the 832 changed conditions split like this:
 
 | Part | Count | Share |
 |---|---|---|
