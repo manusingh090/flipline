@@ -29,6 +29,9 @@ def run_pytest(path: Path) -> subprocess.CompletedProcess[str]:
         ("pytest and not bool", "pytest", 1),
         ("x.a.b > 1", "x.a.b >= 1", 3),
         ("x == x", "True", 1),
+        ("x.a and x", "x.a", 1),
+        ("not x.u and x.u.v and (x.u.w or True)", "not x.u and x.u.v", 1),
+        ("F.a and F", "F.a", 1),
     ],
 )
 def test_emitted_file_passes(tmp_path: Path, old: str, new: str, wanted: int) -> None:
@@ -53,3 +56,10 @@ def test_a_variable_named_like_the_error_is_a_parameter() -> None:
     witness = Witness({"TypeError": value}, Err("TypeError"), Ok(True), "crash")
     content = regression_tests("TypeError < 1", "True", [witness])
     assert "(lambda TypeError=None: (TypeError < 1))()" in content
+
+
+def test_the_false_class_is_defined_only_when_used() -> None:
+    for old, new, defined in (("x.a and x", "x.a", True), ("x > 1", "x >= 1", False)):
+        verdict = check(old, new)
+        text = regression_tests(old, new, verdict.witnesses)
+        assert ('F = type("F", (N,), {"__bool__": lambda s: False})' in text) is defined

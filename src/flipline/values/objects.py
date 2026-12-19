@@ -9,7 +9,13 @@ from typing import Final
 
 from flipline.parse import Attribute, Key, Reference, Use
 from flipline.types import Value
-from flipline.values.ranking import Built, ranked, ranked_with_built, replay
+from flipline.values.ranking import (
+    Built,
+    FalseObject,
+    ranked,
+    ranked_with_built,
+    replay,
+)
 from flipline.values.uses import values_for_uses
 
 Step = Attribute | Key
@@ -64,10 +70,13 @@ def node_values(node: Node) -> list[Value]:
         return values_for_uses(node.uses)
     children = {step: node_values(child) for step, child in node.children.items()}
     built = _filled_without_children(node)
+    falsy = (False, True) if _needs_false_twins(node) else (False,)
     for present in _patterns(node):
         missing = len(children) - len(present)
         for chosen in product(*(children[step] for step in present)):
-            built.append(_built(dict(zip(present, chosen)), missing, _has_keys(node)))
+            found = dict(zip(present, chosen))
+            for false in falsy:
+                built.append(_built(found, missing, _has_keys(node), false))
     return ranked_with_built(_plain_values(node), built)
 
 
@@ -78,7 +87,16 @@ def count_node_values(node: Node) -> int:
     counts = {step: count_node_values(child) for step, child in node.children.items()}
     patterns = (prod(counts[step] for step in present) for present in _patterns(node))
     others = len(_plain_values(node)) + len(_filled_without_children(node))
-    return others + sum(patterns)
+    twins = 2 if _needs_false_twins(node) else 1
+    return others + twins * sum(patterns)
+
+
+def _needs_false_twins(node: Node) -> bool:
+    # An object used alone can be false while it has attributes (`x.a and x`), and
+    # with one missing too (SPEC.md 4.9). A dict with keys is always true.
+    return not _has_keys(node) and any(
+        use.kind == "truth" and not use.with_len for use in node.uses
+    )
 
 
 def _has_keys(node: Node) -> bool:
@@ -115,15 +133,20 @@ def _filled_without_children(node: Node) -> list[Built]:
     return [_built({Key(name): zero}, len(node.children), has_keys=True)]
 
 
-def _built(children: Mapping[Step, Value], missing: int, has_keys: bool) -> Built:
+def _built(
+    children: Mapping[Step, Value], missing: int, has_keys: bool, false: bool = False
+) -> Built:
     rank = sum(child.rank for child in children.values())
-    missing += sum(c.missing for c in children.values() if isinstance(c, Built))
+    inner = [child for child in children.values() if isinstance(child, Built)]
+    missing += sum(child.missing for child in inner)
+    has_false = false or any(child.has_false for child in inner)
     if has_keys:
         keys = {s.value: v for s, v in children.items() if isinstance(s, Key)}
         items = ", ".join(f"{replay(key)}: {v.replay}" for key, v in keys.items())
         content = {key: v.py for key, v in keys.items()}
-        return Built(content, f"{{{items}}}", rank, missing)
+        return Built(content, f"{{{items}}}", rank, missing, has_false)
     names = {s.name: v for s, v in children.items() if isinstance(s, Attribute)}
     items = ", ".join(f"{name}={v.replay}" for name, v in names.items())
-    stand_in = SimpleNamespace(**{name: v.py for name, v in names.items()})
-    return Built(stand_in, f"N({items})", rank, missing)
+    kind, letter = (FalseObject, "F") if false else (SimpleNamespace, "N")
+    stand_in = kind(**{name: v.py for name, v in names.items()})
+    return Built(stand_in, f"{letter}({items})", rank, missing, has_false)

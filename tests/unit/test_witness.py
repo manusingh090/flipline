@@ -4,6 +4,7 @@ import sys
 
 import pytest
 
+from flipline.compare import check
 from flipline.parse import Reference, parse_pair
 from flipline.types import Err, Ok, Outcome, Value
 from flipline.values import values_for
@@ -188,3 +189,34 @@ def test_replay_command_is_posix_quoted() -> None:
     command = replay_command("x == 'a'", "x", {"x": value("a")})
     assert command.startswith("python3 -c 'import types; N = types.SimpleNamespace\n")
     assert "'\"'\"'a'\"'\"'" in command
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        ("x.a and x", "x.a", ["False", "True"]),
+        (
+            "not x.u and x.u.v and (x.u.w or True)",
+            "not x.u and x.u.v",
+            ["ERROR(AttributeError)", "True"],
+        ),
+        ("F.a and F", "F.a", ["False", "True"]),
+    ],
+)
+def test_replay_defines_the_false_class_when_used(
+    old: str, new: str, expected: list[str]
+) -> None:
+    witness = check(old, new).witness
+    assert witness is not None
+    program = replay_program(old, new, witness.values)
+    assert program.count('F = type("F", (N,), {"__bool__": lambda s: False})') == 1
+    assert run(program) == expected
+    assert expected == [outcome_text(witness.old), outcome_text(witness.new)]
+
+
+def test_replay_without_a_false_object_has_no_false_class() -> None:
+    old, new = "x.a > 1", "x.a >= 1"
+    witness = check(old, new).witness
+    assert witness is not None
+    assert assignments(witness.values) == "x=N(a=1)"
+    assert "F = type(" not in replay_program(old, new, witness.values)

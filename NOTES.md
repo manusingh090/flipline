@@ -86,3 +86,5 @@ Decisions not already in `SPEC.md`, one line each.
 - Evidence: `scripts/celery_history.py` builds the Celery repository for `acceptance.sh` from the fixtures, so the script needs no network beyond `pip`.
 - Evidence: `scripts/real_world.py` skips merges, so each edit counts once. A changed condition is "with opaque parts" if anything but an unknown call is treated as a fixed yes/no; a condition with only unknown calls counts as fully modelled.
 - Review: `blame` can only tell that a `--case` name is never used once the walk has ended, so that error comes after the walk and no timeline is printed. A missing name is still reported before it.
+- Improvements: a false twin (4.9) is made only for a node followed by attribute steps, and only when that node is used alone, not through `len()`. A dict with keys is always true, so it gets none.
+- Improvements: a witness variable named `F` is passed as a lambda parameter only when the replay or emitted test defines `F`; otherwise it is assigned as before.
