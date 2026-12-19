@@ -96,6 +96,8 @@ def blame(repo: str, location: str, case_text: str, rev: str) -> Blame:
     blob = repository.blob(commit.full, path)
     if blob is None:
         raise GitError(f"{path} is not in {rev}")
+    if repository.is_folder(blob):
+        raise GitError(f"{path} is a folder in {rev}, not a file")
     try:
         source = read(repository.show(blob))
     except DoesNotParse as error:

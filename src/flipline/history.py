@@ -210,6 +210,10 @@ class Repository:
         found = self._try("rev-parse", "--verify", "--quiet", f"{commit}:{path}")
         return found.decode().strip() if found else None
 
+    def is_folder(self, name: str) -> bool:
+        """Tell whether a name returned by `blob` is a folder instead of a file."""
+        return self.run("cat-file", "-t", name).strip() == b"tree"
+
     def show(self, blob: str) -> bytes:
         """The bytes of one file version."""
         return self.run("show", "--no-textconv", blob)
