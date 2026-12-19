@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -217,3 +218,24 @@ def test_json_items(repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
     assert items[0]["witness"] == {"x": "18"}
     assert items[0]["replay"].startswith("python3 -c ")
     assert all(list(i)[-4:] == ["file", "line", "commit", "date"] for i in items)
+
+
+def test_ten_thousand_conditions_in_one_file(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lines = [f"    if x == {i} and y:\n        return {i}" for i in range(10_000)]
+    source = "def f(x, y):\n" + "\n".join(lines) + "\n"
+    repo.commit({"big.py": source})
+    repo.commit({"big.py": source.replace("if x == 5000 and", "if x >= 5000 and")})
+    started = time.perf_counter()
+    code, out = run(capsys, repo, "HEAD")
+    took = time.perf_counter() - started
+    assert code == 1
+    assert out.startswith("big.py:10002  f\n  old: x == 5000 and y\n")
+    started = time.perf_counter()
+    code = main(
+        ["blame", "big.py:10002", "--repo", str(repo.path), "--case", "x=5000, y=1"]
+    )
+    took += time.perf_counter() - started
+    assert code == 0, capsys.readouterr()
+    assert took < 20

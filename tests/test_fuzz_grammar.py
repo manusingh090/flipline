@@ -108,7 +108,30 @@ CONSTRUCTS = (
     "opaque part",
     "membership",
     "len",
+    "literal operand",
 )
+# Parts of operands without names or calls, which Python evaluates (SPEC.md 3.1).
+CONSTANTS = ("0", "1", "-1", "0.0", "''", "'a'", "None", "True", "False")
+NEGATED_CONSTANTS = ("-0.0", "-True", "-2", "-1.5", "-'a'")
+NOT_CONTAINERS = {*CONSTANTS, *NEGATED_CONSTANTS} - {"''", "'a'"}
+# Each raises TypeError while Python builds or compares it.
+RAISING = (
+    "1 < 'a'",
+    "None < 0",
+    "(1,) < ('a',)",
+    "{1: 0} < {1: 0}",
+    "[] in {1}",
+    "'a' in 1",
+    "1 in 'a'",
+    "{[]}",
+    "{[]: 1}",
+    "{([],)}",
+    "not {[]}",
+    "-'a'",
+    "(0, {[]})",
+)
+# Ordering across types raises, so equality and lookups come up more often.
+LITERAL_OPS = ("<", "<=", ">", ">=", *("==", "!=", "in", "not in") * 2)
 
 ORDER = ("<", "<=", ">", ">=")
 EQUAL = ("==", "!=")
@@ -153,11 +176,87 @@ SINGLETONS = st.sampled_from(("None", "True", "False"))
 
 
 @st.composite
+def literal_values(draw: st.DrawFn, depth: int = 2) -> str:
+    """Constants, collections of them, `not` of those, and comparisons inside.
+
+    Every part is put in brackets; `ast.unparse` removes those not needed.
+    """
+    shape = draw(st.integers(0, 10 if depth else 4))
+    if shape <= 3:
+        return draw(st.sampled_from(CONSTANTS))
+    if shape == 4:
+        return draw(st.sampled_from(NEGATED_CONSTANTS))
+    if shape == 5:
+        return f"({draw(literal_comparisons(depth - 1))})"
+    inner = draw(st.lists(literal_values(depth - 1), max_size=3))
+    items = ", ".join(f"({item})" for item in inner)
+    if shape == 6:
+        return f"({items},)" if inner else "()"
+    if shape == 7:
+        return f"[{items}]"
+    if shape == 8:
+        return f"{{{items}}}" if inner else "{0}"
+    if shape == 9:
+        keys = draw(st.lists(literal_values(depth - 1), max_size=2))
+        pairs = zip(keys, inner, strict=False)
+        return "{" + ", ".join(f"({key}): ({value})" for key, value in pairs) + "}"
+    return f"not ({draw(literal_values(depth - 1))})"
+
+
+@st.composite
+def literal_containers(draw: st.DrawFn, depth: int) -> str:
+    """Something to look a value up in; mostly a collection or a text."""
+    found = draw(literal_values(depth))
+    while draw(st.integers(0, 3)) and found in NOT_CONTAINERS:
+        found = draw(literal_values(depth))
+    return found
+
+
+@st.composite
+def literal_comparisons(draw: st.DrawFn, depth: int = 1) -> str:
+    terms = [draw(literal_values(depth))]
+    for _ in range(draw(st.sampled_from((1, 1, 1, 2)))):
+        op = draw(st.sampled_from(LITERAL_OPS))
+        in_ = op.endswith("in")
+        right = literal_containers(depth) if in_ else literal_values(depth)
+        terms += [op, f"({draw(right)})"]
+    terms[0] = f"({terms[0]})"
+    return " ".join(terms)
+
+
+@st.composite
+def literal_operands(draw: st.DrawFn) -> str:
+    """An operand that is not opaque although it is no reference (SPEC.md 3.1)."""
+    shape = draw(st.integers(0, 9))
+    if shape <= 3:
+        text = draw(literal_values())
+    elif shape == 4:
+        text = draw(st.sampled_from(RAISING))
+    else:
+        text = draw(literal_comparisons())
+    return ast.unparse(ast.parse(text, mode="eval"))
+
+
+@st.composite
+def literal_conditions(draw: st.DrawFn) -> str:
+    """A whole condition of literal operands joined by `and`, `or` and `not`."""
+    text = draw(literal_operands())
+    for _ in range(draw(st.integers(0, 2))):
+        joined = f"({text}) {draw(st.sampled_from(('and', 'or')))} "
+        text = joined + f"({draw(literal_operands())})"
+        if draw(st.integers(0, 3)) == 0:
+            text = f"not ({text})"
+    return ast.unparse(ast.parse(text, mode="eval"))
+
+
+@st.composite
 def atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
     term = draw(st.sampled_from(terms))
     numbers = LENGTHS if term.startswith("len(") else NUMBERS
     anything = st.one_of(numbers, numbers, TEXTS, SINGLETONS)
-    shape = draw(st.integers(0, 15))
+    shape = draw(st.integers(0, 16))
+    if shape == 16:
+        return draw(literal_operands())
     if shape <= 4:
         op, number = draw(st.sampled_from(ORDER)), draw(numbers)
         return f"{term} {op} {number}" if shape else f"{number} {op} {term}"
@@ -352,6 +451,10 @@ def pairs(draw: st.DrawFn) -> tuple[str, str]:
     elif special <= 6:
         old, new = draw(st.sampled_from(TRUTHY))
         return old, edited(draw, new, meaning=False)
+    elif special <= 8:
+        old = draw(literal_conditions())
+        if draw(st.booleans()):  # edits of literals seldom change an answer
+            return old, draw(st.one_of(literal_conditions(), SINGLETONS))
     else:
         old = draw(conditions(terms))
         if draw(st.integers(0, 9)) == 0:
@@ -369,7 +472,18 @@ def constructs(*texts: str) -> set[str]:
     """Which of the constructs named in SPEC.md section 12 a pair contains."""
     found = set()
     for text in texts:
-        for node in ast.walk(ast.parse(text, mode="eval")):
+        tree = ast.parse(text, mode="eval")
+        inside_literals = set()
+        for place in _operands(tree):
+            operand = _at(place)
+            if oracle.is_literal_operand(operand):
+                inside_literals |= {id(node) for node in ast.walk(operand)}
+                bare = isinstance(operand, ast.Constant)
+                if not (bare and isinstance(operand.value, bool)):
+                    found.add("literal operand")  # `True` and `False` were before
+        for node in ast.walk(tree):
+            if id(node) in inside_literals:
+                continue  # counted as a literal operand, not as what it holds
             if isinstance(node, ast.Compare):
                 if len(node.ops) > 1:
                     found.add("chained comparison")

@@ -13,11 +13,15 @@ dependencies = []
 flipline = "flipline.__main__:main"
 
 [project.optional-dependencies]
-dev = [
+test = [
     "pytest>=8,<10",
     "hypothesis>=6.100,<7",
+]
+dev = [
+    "flipline[test]",
     "ruff>=0.17.8,<0.18",
     "mypy>=2.5,<2.6",
+    "coverage>=7.18,<8",
 ]
 
 [tool.setuptools.packages.find]
@@ -27,6 +31,13 @@ where = ["src"]
 testpaths = ["tests"]
 addopts = "--strict-markers -m 'not slow'"
 markers = ["slow: long fuzz runs, excluded by default; run with -m slow"]
+
+[tool.coverage.run]
+branch = true
+source = ["flipline"]
+
+[tool.coverage.report]
+fail_under = 95
 
 [tool.ruff]
 extend-exclude = ["*.md", "tests/fixtures"]

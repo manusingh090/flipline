@@ -116,6 +116,29 @@ def literal(node: ast.expr) -> tuple[bool, object]:
     return False, None
 
 
+def is_literal_operand(node: ast.expr) -> bool:
+    """Whether a part has no names, calls or arithmetic, so its value is known.
+
+    SPEC.md 3.1: constants, unary minus, `not`, tuples, lists, sets, dicts and
+    comparisons of these are evaluated exactly, errors included. "Constants" is
+    read as the literals of section 3.
+    """
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (bool, int, float, str, type(None)))
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.Not)):
+        return is_literal_operand(node.operand)
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return all(map(is_literal_operand, node.elts))
+    if isinstance(node, ast.Dict):
+        keys = [key for key in node.keys if key is not None]  # None: `**` unpacking
+        return len(keys) == len(node.keys) and all(
+            map(is_literal_operand, (*keys, *node.values))
+        )
+    if isinstance(node, ast.Compare):
+        return all(map(is_literal_operand, (node.left, *node.comparators)))
+    return False
+
+
 def is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -171,7 +194,8 @@ class Pair:
     """Two conditions, their variables, and runnable forms of both.
 
     Unknown calls and opaque parts are replaced by plain names, because section
-    4.8 assumes each gives one fixed answer and never raises.
+    4.8 assumes each gives one fixed answer and never raises. Operands made only
+    of literals (3.1) are kept, so that real Python evaluates them.
     """
 
     def __init__(self, old: str, new: str) -> None:
@@ -191,8 +215,8 @@ class Pair:
             return ast.BoolOp(op=node.op, values=parts)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             return ast.UnaryOp(op=node.op, operand=self._condition(node.operand))
-        if isinstance(node, ast.Constant) and isinstance(node.value, bool):
-            return node
+        if is_literal_operand(node):
+            return node  # run as written: Python's own value, or its error
         if isinstance(node, ast.Compare) and _is_modelled(node):
             return self._comparison(node)
         if path(node) or measured(node):

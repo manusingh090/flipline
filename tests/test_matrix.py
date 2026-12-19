@@ -873,7 +873,95 @@ def test_case_115_number_or_text_with_steps(tmp_path: Path, old: str, new: str) 
     assert re.search(r"\bx\b", result.data["reason"])
 
 
-# --- diff (section 7) -------------------------------------------------------------
+def assert_exact(result: Checked) -> None:
+    """Section 3.1: an operand of constants only is not opaque, so nothing is assumed."""
+    assert result.data["assumptions"] == []
+    assert "assumes" not in result.text.out
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("0", "False"), ("-1", "True"), ("''", "False"), ("[]", "False")],
+    ids=["zero", "minus_one", "empty_text", "empty_list"],
+)
+def test_case_116_constant(tmp_path: Path, old: str, new: str) -> None:
+    assert_exact(check(old, new, cwd=tmp_path, verdict="SAME"))
+
+
+def test_case_117_constant_operand(tmp_path: Path) -> None:
+    assert_exact(check("x and 0", "False", cwd=tmp_path, verdict="SAME"))
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("1 < 2", "True"), ("None is None", "True"), ("(1, 2) < (1, 3)", "True")],
+    ids=["ints", "identity", "tuples"],
+)
+def test_case_118_comparison_of_constants(tmp_path: Path, old: str, new: str) -> None:
+    assert_exact(check(old, new, cwd=tmp_path, verdict="SAME"))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "verdict"),
+    [
+        # As an unknown answer the part may be False, which disagrees with True.
+        ("1 + 1 == 2", "True", "MAYBE"),
+        ("1 + 1 == 2 and x", "x and 1 + 1 == 2", "SAME"),
+    ],
+    ids=["against_true", "reordered"],
+)
+def test_case_118_arithmetic_stays_opaque(
+    tmp_path: Path, old: str, new: str, verdict: str
+) -> None:
+    result = check(old, new, cwd=tmp_path, verdict=verdict)
+    assert_assumes(result, "1 + 1 == 2")
+    assert len(result.data["assumptions"]) == 1
+
+
+@pytest.mark.parametrize(
+    "old",
+    ['1 < "a"', "[] in {1}"],
+    ids=["int_and_text", "unhashable_list"],
+)
+def test_case_119_constant_comparison_raises(tmp_path: Path, old: str) -> None:
+    result = check(
+        old, "False", cwd=tmp_path, verdict="DIFFERENT", label="crash", witness={}
+    )
+    assert (outcome(result.data["old"]), outcome(result.data["new"])) == (
+        "TypeError",
+        "False",
+    )
+
+
+def test_case_120_short_search_over_budget(tmp_path: Path) -> None:
+    # Two candidates per name (4.3, truth only): 2**20 is over the budget of 200,000.
+    names = [f"v{i}" for i in range(20)]
+    result = check(" or ".join(names), "v0", cwd=tmp_path, verdict="DIFFERENT")
+    assert result.data["cases_checked"] <= 20_000
+    assert not any("only" in note for note in result.data["notes"])
+    assert "only if" not in result.text.out
+    assert "only for fractions" not in result.text.out
+
+
+def test_case_121_false_object_without_length(tmp_path: Path) -> None:
+    # F() is neither 0 nor None and counts as false, so only len() is left to run,
+    # and an object with no __len__ raises TypeError (4.9, len() with truthiness).
+    result = check(
+        "s not in (0, None) and not s and len(s) == 0",
+        "s not in (0, None) and not s",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="crash",
+        witness={"s": F()},
+    )
+    assert (outcome(result.data["old"]), outcome(result.data["new"])) == (
+        "TypeError",
+        "True",
+    )
+    assert FALSE_OBJECT in json_program(result.data["replay"])
+
+
+# --- diff (section 7)-------------------------------------------------------------
 
 BOUNDARY = ("x > 18", "x >= 18")
 

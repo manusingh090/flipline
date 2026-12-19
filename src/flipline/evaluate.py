@@ -104,6 +104,8 @@ def _outcome(tree: ast.expr, values: "_Values") -> Outcome:
     try:
         return Ok(bool(values.of(tree)))
     except (MissingValue, Undecided):
+        # Not Python's answer: an input is missing or too large to compute, which
+        # the caller reports instead of an outcome (SPEC.md 5.4, 8).
         raise
     except Exception as error:  # noqa: BLE001 - whatever Python raises is the outcome
         return Err(type(error).__name__)
@@ -123,6 +125,8 @@ class _Values:
         self.answered = answered
 
     def of(self, node: ast.expr) -> Any:
+        # Unknown calls and opaque parts take the answer of the case being tried,
+        # never their own evaluation (SPEC.md 3.1, 4.8).
         key = self.answered.get(node)
         if key is not None:
             return _given(self.answers, key)
@@ -151,6 +155,8 @@ class _Values:
                 return self.display(node)
 
     def comparison(self, node: ast.Compare) -> object:
+        # `a < b < c` evaluates `b` once and stops at the first false step, so a
+        # later operand that would raise is never reached (SPEC.md 5.1).
         left = self.of(node.left)
         result: object = True
         for op, operand in zip(node.ops, node.comparators):
@@ -162,6 +168,8 @@ class _Values:
         return result
 
     def boolean(self, stops_at: bool, operands: list[ast.expr]) -> object:
+        # Like Python, `and` and `or` give back an operand, not a bool, so
+        # `(x or y) == 0` compares the operand itself.
         value: object = None
         for operand in operands:
             value = self.of(operand)

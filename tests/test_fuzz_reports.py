@@ -408,6 +408,12 @@ def _by_membership(pair: oracle.Pair, values: Values) -> bool | None:
     names = {leaf.id for leaf, _ in (*old, *new) if isinstance(leaf, ast.Name)}
     if any(_has_lookup(texts[name]) for name in names & set(texts)):
         return None  # an opaque part such as `x in 'abc'`
+    literals = [ast.unparse(leaf) for leaf, _ in (*old, *new)]
+    if any(
+        _has_lookup(text) and oracle.is_literal_operand(_tree(text))
+        for text in literals
+    ):
+        return None  # a lookup without a subject, such as `[] in {1}`
     lookups = {_subject(leaf) for leaf, _ in (*old, *new) if _is_lookup(leaf)}
     differing = [s for s in lookups if _answers(old, s) != _answers(new, s)]
     if not differing:
@@ -470,7 +476,7 @@ def _subject(leaf: ast.expr) -> str | None:
         for term in terms
         if isinstance(term, (ast.Name, ast.Attribute, ast.Subscript, ast.Call))
     }
-    return min(subjects)
+    return min(subjects, default=None)  # None: made only of literals (3.1)
 
 
 def _answers(seen: list, subject: str | None) -> set:
