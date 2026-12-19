@@ -113,7 +113,7 @@ BUGS = [
     Bug(
         "a pair over the budget is not searched at all",
         "compare.py",
-        "        if max(lengths) > limit:\n            return over_budget",
+        "        if max(lengths) > min(LONGEST_LIST, budget):\n            return over_budget",
         "        return over_budget",
         (f"{MATRIX}120_short_search_over_budget",),
     ),
