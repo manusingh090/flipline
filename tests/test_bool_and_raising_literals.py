@@ -57,9 +57,10 @@ def test_bool_of_a_comparison_stands_for_the_comparison(tmp_path: Path) -> None:
 # position, `bool` used as a variable makes `bool(x)` an ordinary call, `bool()`
 # has no operand, the test of an `if`-expression keeps its text in the part's key
 # (NOTES), `9**9**9` is too large to compute, `[][0]` has a subscript, and the value
-# model has no values for `x + 1`. Each part has a candidate answer that disagrees
-# with the other side, so 5.4 gives MAYBE. The assumption names each part as written,
-# as for `x + y > 10` in row 18.
+# model has no values for `x + 1`, before or after the operand that raises (NOTES:
+# every other operand must be a reference, an unknown call or made of literals).
+# Each part has a candidate answer that disagrees with the other side, so 5.4 gives
+# MAYBE. The assumption names each part as written, as for `x + y > 10` in row 18.
 @pytest.mark.parametrize(
     ("old", "new", "parts"),
     [
@@ -73,8 +74,17 @@ def test_bool_of_a_comparison_stands_for_the_comparison(tmp_path: Path) -> None:
         ),
         ("x == [][0]", "False", ["x == [][0]"]),
         ("x + 1 == 1/0", "False", ["x + 1 == 1 / 0"]),
+        ("1/0 == x + 1", "False", ["1 / 0 == x + 1"]),
     ],
-    ids=["too_large", "bool_as_variable", "no_operand", "if_test", "subscript", "sum"],
+    ids=[
+        "too_large",
+        "bool_as_variable",
+        "no_operand",
+        "if_test",
+        "subscript",
+        "sum",
+        "sum_after",
+    ],
 )
 def test_parts_that_stay_unknown(
     tmp_path: Path, old: str, new: str, parts: list[str]
@@ -105,13 +115,16 @@ def witness_lines(result: Checked) -> list[str]:
 # candidates for a set that can't be built, and any value shows the crash.
 RAISING = [
     ("x == 1/0", "False", "x=False", "ERROR(ZeroDivisionError)", "False"),
+    # Python never reads `x` here, but it is still a reference of the pair, so it
+    # gets the candidates of section 4 and the same witness.
+    ("1/0 == x", "False", "x=False", "ERROR(ZeroDivisionError)", "False"),
     ("x in {[]}", "False", None, "ERROR(TypeError)", "False"),
     ("x.a == 1/0", "False", "x=None", "ERROR(AttributeError)", "False"),
     # Moved from test_not_handled.py: `1 / 0 > 0` is a comparison whose literal
     # operand always raises, so it is no longer a fixed yes/no. `x` is truth-only.
     ("x and 1 / 0 > 0", "x", "x=True", "ERROR(ZeroDivisionError)", "True"),
 ]
-RAISING_IDS = ["equal", "unhashable", "attribute_first", "and"]
+RAISING_IDS = ["equal", "raising_first", "unhashable", "attribute_first", "and"]
 
 
 FIELDS = ("old", "new", "shown", "old_answer", "new_answer")
