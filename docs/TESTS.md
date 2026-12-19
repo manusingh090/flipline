@@ -49,6 +49,7 @@ Realistic conditions with several variables, such as an access guard that loses 
 | Merge commits | a flip made on a merged branch shows at the merge, on the first-parent line | `test_case_64_merge_commit`, `test_a_flip_on_a_merged_branch_shows_at_the_merge`, `test_file_history_follows_renames_and_first_parents` |
 | Renamed files | `blame` goes on before the rename; `diff` compares the old path with the new one | `test_case_66_file_rename`, `test_case_76_renamed_file`, `test_a_multi_line_condition_and_a_renamed_file` |
 | Odd file names and encodings | names with escape codes, newlines, `*` or `[1]`; Latin-1 with a coding cookie; invalid UTF-8 | `test_file_names_that_are_not_plain_text`, `test_a_path_is_never_a_pattern`, `test_case_86_source_encodings`, `test_encodings` |
+| `diff --format github` on a file name and a condition holding `::error::` and line breaks | one escaped `::notice` line; neither can end the command and start its own | `test_format_github_cannot_be_written_into_by_the_analysed_code`, `test_format_github_writes_a_command_for_each_condition_to_look_at` |
 | A `git` program planted in the project | a `git` program in the analysed folder is never started; a slow `git` is stopped after the timeout | `test_a_git_program_in_the_analysed_folder_never_runs`, `test_case_67_git_timeout`, `test_the_analysed_project_is_never_run` |
 
 ## When Flipline refuses to guess
