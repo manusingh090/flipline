@@ -324,3 +324,46 @@ def test_shallow_clone(
     repo.git("clone", "--quiet", "--depth=1", repo.path.as_uri(), str(shallow))
     code, out = run(capsys, "blame", "a.py:2", "--repo", str(shallow), "--case", "x=18")
     assert (code, out) == (3, "UNKNOWN: history truncated, run git fetch --unshallow\n")
+
+
+def test_a_reordered_guard_is_followed(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = repo.commit({"a.py": module(f="x is not None and x.flag")})
+    second = repo.commit({"a.py": module(f="x.flag and x is not None")})
+    code, rows, _ = blame(capsys, repo, "a.py:2", "x=None")
+    assert code == 1
+    assert rows == [
+        (short(second), "ERROR(AttributeError)", "<- answer flipped"),
+        (short(first), "False", "introduced"),
+    ]
+
+
+def test_an_added_guard_is_followed_to_the_condition_before_it(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = repo.commit({"a.py": module(f="conn")})
+    second = repo.commit({"a.py": module(f="conn and not conn.closing")})
+    code, rows, _ = blame(capsys, repo, "a.py:2", "conn=N(closing=True)")
+    assert code == 1
+    assert rows == [
+        (short(second), "False", "<- answer flipped"),
+        (short(first), "True", "introduced"),
+    ]
+
+
+def test_a_path_from_a_subfolder_gets_a_hint(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit({"sub/m.py": module(f="x > 18")})
+    folder = str(repo.path / "sub")
+    code = main(["blame", "m.py:2", "--repo", folder, "--case", "x=1"])
+    assert code == 66
+    assert capsys.readouterr().err == (
+        "error: m.py is not in HEAD"
+        " (paths start at the top of the repository: sub/m.py)\n"
+    )
+    # From the top, or for a file that is nowhere, there is nothing to add.
+    assert main(["blame", "nowhere.py:2", "--repo", folder, "--case", "x=1"]) == 66
+    assert capsys.readouterr().err == "error: nowhere.py is not in HEAD\n"
+    assert main(["blame", "sub/m.py:2", "--repo", folder, "--case", "x=1"]) == 0

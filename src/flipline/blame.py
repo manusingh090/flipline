@@ -95,7 +95,7 @@ def blame(repo: str, location: str, case_text: str, rev: str) -> Blame:
     commit = repository.commit(rev)
     blob = repository.blob(commit.full, path)
     if blob is None:
-        raise GitError(f"{path} is not in {rev}")
+        raise GitError(f"{path} is not in {rev}{_path_hint(repository, commit, path)}")
     if repository.is_folder(blob):
         raise GitError(f"{path} is a folder in {rev}, not a file")
     try:
@@ -290,3 +290,11 @@ def _item(
         "commit": commit.full if commit else None,
         "date": commit.date if commit else None,
     }
+
+
+def _path_hint(repository: Repository, commit: Commit, path: str) -> str:
+    # Paths start at the top of the repository, unlike `git blame` in a subfolder.
+    prefix = repository.prefix()
+    if prefix and repository.blob(commit.full, prefix + path) is not None:
+        return f" (paths start at the top of the repository: {prefix}{path})"
+    return ""

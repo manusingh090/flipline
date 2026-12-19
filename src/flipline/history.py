@@ -98,6 +98,7 @@ class Repository:
         self.timeout = timeout_seconds()
         self.program = git_program()
         self.path = path
+        self.given = path
         top = self._try("rev-parse", "--show-toplevel")
         if top is None and self._try("rev-parse", "--git-dir") is None:
             raise GitError(f"not a Git repository: {path}")
@@ -113,14 +114,21 @@ class Repository:
             raise GitError(f"git {args[0]} failed: {detail}")
         return done.stdout
 
+    def prefix(self) -> str:
+        """The folder the repository was given in, below its top, such as `sub/`."""
+        done = self._call(("rev-parse", "--show-prefix"), b"", self.given)
+        if done.returncode != 0:
+            return ""
+        return done.stdout.decode("utf-8", "surrogateescape").strip()
+
     def _try(self, *args: str) -> bytes | None:
         done = self._call(args, b"")
         return done.stdout if done.returncode == 0 else None
 
     def _call(
-        self, args: tuple[str, ...], stdin: bytes
+        self, args: tuple[str, ...], stdin: bytes, folder: str | None = None
     ) -> "subprocess.CompletedProcess[bytes]":
-        command = [self.program, "-C", self.path, *_SETTINGS, *args]
+        command = [self.program, "-C", folder or self.path, *_SETTINGS, *args]
         env = {k: v for k, v in os.environ.items() if k not in _OTHER_REPOSITORY}
         env |= {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
         pipe = subprocess.PIPE

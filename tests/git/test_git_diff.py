@@ -47,7 +47,7 @@ def test_a_pure_rename_reports_nothing(
     repo.commit({"old.py": module(f="x > 18")})
     repo.git("mv", "old.py", "new.py")
     repo.commit({})
-    assert run(capsys, repo, "HEAD") == (0, "no conditions changed\n")
+    assert run(capsys, repo, "HEAD") == (0, "no if, elif or while condition changed\n")
 
 
 def test_a_multi_line_condition(
@@ -120,7 +120,10 @@ def test_ranges_compare_the_two_ends(
     start = repo.commit({"a.py": module(f="x > 18")})
     repo.commit({"a.py": module(f="x > 21")})
     end = repo.commit({"a.py": module(f="x > 18")})
-    assert run(capsys, repo, f"{start}..{end}") == (0, "no conditions changed\n")
+    assert run(capsys, repo, f"{start}..{end}") == (
+        0,
+        "no if, elif or while condition changed\n",
+    )
     code, _ = run(capsys, repo, f"{start}..HEAD~1")
     assert code == 1
 
@@ -239,3 +242,43 @@ def test_ten_thousand_conditions_in_one_file(
     took += time.perf_counter() - started
     assert code == 0, capsys.readouterr()
     assert took < 20
+
+
+def test_a_reordered_guard_is_paired(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit({"a.py": module(f="x is not None and x.flag")})
+    repo.commit({"a.py": module(f="x.flag and x is not None")})
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 1
+    assert out.startswith(
+        "a.py:2  f\n"
+        "  old: x is not None and x.flag\n"
+        "  new: x.flag and x is not None\n"
+        "  DIFFERENT (crash)\n"
+        "    x=None\n"
+    )
+    assert "added" not in out and "removed" not in out
+
+
+def test_an_added_guard_pairs_with_the_only_condition_left(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit({"a.py": module(f="conn")})
+    repo.commit({"a.py": module(f="conn and not conn.closing")})
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 1
+    assert out.startswith(
+        "a.py:2  f\n  old: conn\n  new: conn and (not conn.closing)\n  DIFFERENT"
+    )
+
+
+def test_the_only_conditions_left_without_a_shared_part_stay_apart(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit({"a.py": module(f="not explanation")})
+    repo.commit({"a.py": module(f="left == right")})
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 3
+    assert "removed" in out and "added" in out
+    assert "ambiguous condition match" in out

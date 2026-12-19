@@ -13,10 +13,12 @@ from flipline.match import (
     DoesNotParse,
     Found,
     Pairing,
+    _same_parts_pairs,
     _similar_pairs,
     by_function,
     follow,
     pair,
+    pair_the_rest,
     ratio,
     read,
 )
@@ -135,7 +137,7 @@ def pairs_of(old: list[Found], new: list[Found]) -> list[tuple[str, str]]:
 
 
 def similar_by_definition(old: list[Found], new: list[Found]) -> list[tuple[str, str]]:
-    """Rule 2 of SPEC.md section 7 word for word, for texts that all differ."""
+    """Rule 3 of SPEC.md section 7 word for word, for texts that all differ."""
     ratios = {(a.text, b.text): ratio(a.text, b.text) for a in old for b in new}
     return sorted(
         (a, b)
@@ -163,7 +165,7 @@ def test_similar_texts_pair_by_the_rule() -> None:
         old = found(*dict.fromkeys(texts))
         new = found(*(t for t in dict.fromkeys(changed) if t not in texts))
         expected = similar_by_definition(old, new)
-        assert sorted(pairs_of(old, new)) == expected
+        assert sorted((a.text, b.text) for a, b in _similar_pairs(old, new)) == expected
         accepted += len(expected)
     assert accepted > 200
 
@@ -183,11 +185,7 @@ def pair_by_scanning(old: list[Found], new: list[Found]) -> Pairing:
     taken = {found for pair in result.pairs for found in pair}
     left = [f for f in old if f not in taken and f.text not in result.duplicated]
     right = [f for f in new if f not in taken and f.text not in result.duplicated]
-    similar = _similar_pairs(left, right)
-    result.pairs.extend(similar)
-    taken.update(found for pair in similar for found in pair)
-    result.removed = [found for found in left if found not in taken]
-    result.added = [found for found in right if found not in taken]
+    pair_the_rest(result, left, right)
     result.pairs.sort(key=lambda pair: pair[1].index)
     return result
 
@@ -288,3 +286,85 @@ def test_follow_reports_an_unclear_match() -> None:
     assert follow(newer[0], newer, found("count < 11", "count < 12")) == "ambiguous"
     twice = found("x", "x")
     assert follow(twice[0], twice, found("x")) == "ambiguous"
+
+
+def test_the_same_parts_in_another_order_pair() -> None:
+    # 0.54 alike as text, below the 0.6 of the similarity rule.
+    old, new = "x is not None and x.flag", "x.flag and x is not None"
+    assert ratio(old, new) < MIN_RATIO
+    assert pairs_of(found(old, "other"), found(new, "different")) == [(old, new)]
+    assert pairs_of(found("a > 1 and b", "c"), found("b and a > 1", "d")) == [
+        ("a > 1 and b", "b and a > 1")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("a and (b and c)", "(c and a) and b"),
+        ("a or b and c", "c and b or a"),
+        ("not (a and b)", "not (b and a)"),
+        ("x and (y or z)", "(z or y) and x"),
+    ],
+)
+def test_the_same_parts_form_flattens_and_sorts(old: str, new: str) -> None:
+    assert pairs_of(found(old, "p"), found(new, "q")) == [(old, new)]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("a and b or c", "a and (b or c)"),
+        ("not a and b", "not (a and b)"),
+        ("a and b", "a or b"),
+    ],
+)
+def test_other_structures_are_not_the_same_parts(old: str, new: str) -> None:
+    assert _same_parts_pairs(found(old), found(new)) == []
+
+
+def test_the_same_parts_twice_on_one_side_are_not_paired() -> None:
+    old = found("a and b and c", "c and b and a")
+    new = found("b and c and a")
+    assert _same_parts_pairs(old, new) == []
+    assert _same_parts_pairs(new, old) == []
+    assert _same_parts_pairs(old[:1], new) == [(old[0], new[0])]
+
+
+def test_the_only_one_left_pairs_with_a_part_in_common() -> None:
+    assert pairs_of(found("conn"), found("conn and not conn.closing")) == [
+        ("conn", "conn and not conn.closing")
+    ]
+    assert pairs_of(found("not ready"), found("ready or forced")) == [
+        ("not ready", "ready or forced")
+    ]
+
+
+def test_the_only_one_left_without_a_part_in_common_is_not_paired() -> None:
+    result = pair(found("not explanation"), found("left == right"))
+    assert result.pairs == [] and result.ambiguous
+    assert pair(found("x > 1"), found("y.flag")).pairs == []
+    # A shared name alone is not a shared part.
+    assert ratio("user.active", "user is None") < MIN_RATIO
+    result = pair(found("user.active"), found("user is None"))
+    assert result.pairs == [] and result.ambiguous
+
+
+def test_the_only_one_left_needs_one_on_each_side() -> None:
+    result = pair(found("conn", "x"), found("conn and not conn.closing"))
+    assert result.pairs == []
+    assert [f.text for f in result.removed] == ["conn", "x"]
+
+
+def test_pair_the_rest_lists_what_is_left() -> None:
+    result = Pairing()
+    pair_the_rest(result, found("a and b", "q"), found("b and a", "z"))
+    assert [(a.text, b.text) for a, b in result.pairs] == [("a and b", "b and a")]
+    assert [f.text for f in result.removed] == ["q"]
+    assert [f.text for f in result.added] == ["z"]
+
+
+def test_follow_takes_the_reordered_condition() -> None:
+    newer = found("x.flag and x is not None")
+    older = found("x is not None and x.flag")
+    assert follow(newer[0], newer, older) == older[0]

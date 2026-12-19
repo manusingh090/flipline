@@ -160,6 +160,13 @@ BUGS = [
         ("tests/unit/test_match.py",),
     ),
     Bug(
+        "the only conditions left pair without a part in common",
+        "match.py",
+        "and _whole_parts(old[0].text) & _whole_parts(new[0].text)",
+        "and True",
+        ("tests/unit/test_match.py",),
+    ),
+    Bug(
         "`blame` follows merged branches too",
         "history.py",
         'walk = ("log", "--first-parent", "--follow"',

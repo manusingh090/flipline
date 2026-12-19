@@ -162,7 +162,7 @@ Two conditions agree on a combination when their outcomes are equal: the same bo
 
 ### 5.3 Budget
 
-The number of combinations is computed **before** enumerating: the product, over every reference and every distinct unknown call in either condition, of the length of its candidate list. A root with attributes or keys is one reference whose candidates are its whole object patterns (4.6, 4.7). If it exceeds the budget (default 200,000, `--budget N`), only the first 20,000 combinations in the order of 6.1 are tried. If one disagrees, it is reported as usual, without `only if` notes. Otherwise the verdict is `UNKNOWN: over budget (<count> cases)`. `SAME` is never given. Nothing is tried if one reference alone has more than 20,000 candidates. With a smaller `--budget`, the smaller number counts. Enumeration runs in simplicity order (6.1), so the first mismatches found are the simplest. It stops early as soon as both hold: (a) the requested number of witnesses is found, and (b) the `only if` notes of 5.5 are decided, which happens as soon as one disagreeing combination contains neither `NaN` nor a non-integer float (both notes are then false). Otherwise it goes through every combination, so a note is only ever printed after all combinations were checked. `SAME` always requires every combination. `check()` itself returns `UNSUPPORTED` and `UNKNOWN` verdicts; it does not raise for unsupported syntax.
+The number of combinations is computed **before** enumerating: the product, over every reference and every distinct unknown call in either condition, of the length of its candidate list. A root with attributes or keys is one reference whose candidates are its whole object patterns (4.6, 4.7). If it exceeds the budget (default 200,000, `--budget N`), only the first 20,000 combinations in the order of 6.1 are tried. If one disagrees, it is reported as usual, without `only if` notes. Otherwise the verdict is `UNKNOWN: over budget (<count> cases)`. `SAME` is never given. Over the budget, a pair whose two conditions are the same is `SAME`, and prints `same condition on both sides` instead of the number of cases. Nothing is tried if one reference alone has more than 50,000 candidates. With a smaller `--budget`, the smaller number counts. Enumeration runs in simplicity order (6.1), so the first mismatches found are the simplest. It stops early as soon as both hold: (a) the requested number of witnesses is found, and (b) the `only if` notes of 5.5 are decided, which happens as soon as one disagreeing combination contains neither `NaN` nor a non-integer float (both notes are then false). Otherwise it goes through every combination, so a note is only ever printed after all combinations were checked. `SAME` always requires every combination. `check()` itself returns `UNSUPPORTED` and `UNKNOWN` verdicts; it does not raise for unsupported syntax.
 
 ### 5.4 Verdicts and exit codes
 
@@ -176,6 +176,7 @@ The number of combinations is computed **before** enumerating: the product, over
 | input error | Bad command, syntax error, empty input, null byte, bad `--case`, `blame` line with no condition or more than one. | 64 |
 | Git / file error | Not a Git repo, unknown commit, file missing. | 66 |
 | internal error | A bug in Flipline. Prints `internal error, please report`; traceback only with `--debug`. | 70 |
+| output error | A file or the output can't be written. | 73 |
 | interrupted | Ctrl-C. Prints nothing. | 130 |
 
 All error-to-exit mapping lives in `errors.py`. No command ever prints a raw traceback without `--debug`.
@@ -264,9 +265,10 @@ In both forms, for each changed `.py` file (max 5 MB), read both versions with `
 
 1. Pair conditions whose normalised text (`ast.unparse`) is identical. If one text occurs several times, pair by order only when old and new have the same count; otherwise `UNKNOWN: duplicate conditions`.
 2. Pair conditions that have the same parts in another order: the operands of every `and` and `or`, flattened and sorted by text, are equal. Only if that form occurs once among the unpaired conditions on each side.
-3. Pair the rest by `difflib.SequenceMatcher(None, a, b).ratio()` on normalised text: a pair is accepted only if its ratio is ≥ 0.6 and beats every other candidate for either side by ≥ 0.1.
-4. If one unpaired condition is left on each side of the function and both contain the same comparison or operand, pair them.
-5. Unpaired conditions are listed as `removed` / `added`. If both sides of a function have unpaired conditions, add `UNKNOWN: ambiguous condition match`.
+3. Pair conditions that are equal apart from comparison operators and literals, if that shape occurs once among the unpaired conditions on each side.
+4. Pair the rest by `difflib.SequenceMatcher(None, a, b).ratio()` on normalised text: a pair is accepted only if its ratio is ≥ 0.6 and beats every other candidate for either side by ≥ 0.1.
+5. If one unpaired condition is left on each side of the function and both contain the same comparison or operand, pair them.
+6. Unpaired conditions are listed as `removed` / `added`. If both sides of a function have unpaired conditions, add `UNKNOWN: ambiguous condition match`. If exactly one condition is unpaired on each side, the line is `UNKNOWN: possibly rewritten, not compared` instead of `UNKNOWN: ambiguous condition match`.
 
 Each pair with different text is run through `check` and reported with file, new line number, old text, new text and the verdict. An `UNSUPPORTED` or `UNKNOWN` pair is reported the same way, with its reason line in place of a witness. Identical pairs are not reported. A file over 5 MB is reported as `skipped: file too large`; a file that does not parse as `skipped: does not parse at line <l>`; other files are still processed.
 
@@ -297,10 +299,10 @@ The line refers to the file at `--rev` (default `HEAD`). The line must be the li
 
 1. If the repo is shallow (`git rev-parse --is-shallow-repository`), return `UNKNOWN: history truncated, run git fetch --unshallow`.
 2. List commits that touched the file, newest first, following first parents and renames (`git log --first-parent --follow --format=%H %cs -- <file>`), max 2,000.
-3. At each commit, find the same condition: same enclosing function qualified name, then the same pairing rules as `diff` (section 7: identical text, the same parts, ratio ≥ 0.6 with a 0.1 margin, the only one left) against the condition tracked from the newer commit.
+3. At each commit, find the same condition: same enclosing function qualified name, then the same pairing rules as `diff` (section 7: identical text, the same parts, the same shape, ratio ≥ 0.6 with a 0.1 margin, the only one left) against the condition tracked from the newer commit.
 4. Evaluate the case on it. An outcome different from the next newer commit's is a flip.
 5. A condition at some commit that contains an unknown call is evaluated with the answer given in `--case` by exact call text (`'is_valid(x)=True'`). If the case gives no answer for it, the walk stops there with `UNKNOWN: needs an answer for is_valid(x) at <commit>`, naming every missing call, so the user can rerun with it. If a condition at an older commit needs a name that the case does not give, the walk stops there with `UNKNOWN: needs a value for limit at <commit>` (row 112). A condition that is `UNSUPPORTED` at a commit stops the walk there with reason `unsupported at <commit>: <what>`.
-6. Stop with a reason when: the condition was introduced (found in no older commit — `introduced`), the function is gone (`UNKNOWN: condition moved`), the file is missing (`file not present`), the match is ambiguous (`UNKNOWN: ambiguous condition match`), or the limit is reached.
+6. Stop with a reason when: the condition was introduced (found in no older commit — `introduced`), the function is gone (`UNKNOWN: condition moved`), the file is missing (`file not present`), the match is ambiguous (`UNKNOWN: ambiguous condition match`), or the limit is reached. If the older version of the function has an unpaired condition, the reason is `possibly rewritten` instead of `introduced`, followed by `from: <condition>` if there is exactly one.
 
 Each file version is identified by its blob id (`git rev-parse <commit>:<path>`) and parsed at most once per blob id, so a walk over many commits does not re-parse unchanged files. If `git` is not on the PATH: exit 66, `git not found`.
 
@@ -561,3 +563,5 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - Complex numbers, `Decimal` and `Fraction`: they are not in the value model, so `SAME` can be wrong for them. `x == 1 or x > 1` against `x >= 1` differs for `1+0j`, and `x == x and x >= 1` against `x >= 1` for `Decimal("NaN")`
 - Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them
 - Arithmetic on literals (`1 / 0`, `2**64`) and chains with a comparison of two literals (`x < 1 < 2`): treated as a fixed yes/no without error
+- Over the budget, nothing is tried if one name alone has more than 50,000 values (an object with about 15 attributes): `UNKNOWN`
+- Conditions rewritten so much that their texts are less than 0.6 alike, unless they have the same parts in another order or are the only ones left and share a part: `diff` lists them as removed and added, and `blame` says `possibly rewritten`
