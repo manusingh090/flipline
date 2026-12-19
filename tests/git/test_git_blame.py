@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 import pytest
-from conftest import GitRepo
+from repos import GitRepo
 
 from flipline.cli import main
 from flipline.match import read

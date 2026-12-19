@@ -2,7 +2,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import GitRepo
+from repos import GitRepo
 
 from flipline.errors import GitError, InputError
 from flipline.history import Change, Repository
