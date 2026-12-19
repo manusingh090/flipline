@@ -348,6 +348,8 @@ def _step_use(
         return None
     literal = _literal(right)
     if isinstance(op, _ORDER):
+        # Text order and `x < None` are opaque parts: the model has numbers only on
+        # the number line (SPEC.md 3, 3.1).
         return _use("order", left, literal) if _is_number(literal) else None
     if isinstance(op, _EQUALITY):
         same = _is_subject(right) and normalised_text(source, left) == normalised_text(
@@ -420,6 +422,7 @@ def _reference(node: ast.expr) -> Reference | None:
 
 def _key(node: ast.expr) -> Key | None:
     match _literal(node):
+        # `d[True]` is `d[1]`, so a bool key would be one key with two names (SPEC.md 4.7).
         case (bool(),):
             return None
         case (str() | int() as value,):
@@ -491,6 +494,8 @@ def _elements(
     if not isinstance(node, (ast.List, ast.Tuple, ast.Set)):
         return None
     literals = [_literal(element) for element in node.elts]
+    # Over 1,000 elements would make too many candidates, and an element that isn't
+    # a literal has no value to compare with: either is an opaque part (SPEC.md 3, 3.1).
     if len(literals) > MAX_ELEMENTS or () in literals:
         return None
     return tuple(literal[0] for literal in literals)

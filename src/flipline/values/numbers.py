@@ -22,9 +22,13 @@ def number_values(literals: Iterable[Number]) -> list[object]:
         if not (isinstance(literal, float) and math.isnan(literal))
     ]
     points = sorted(set(literals))
+    # Always: both ends of the number line, the one number that is false, and NaN,
+    # which every ordering calls false (SPEC.md 4.1).
     values: list[object] = [-math.inf, math.inf, 0, math.nan]
     for literal in literals:
         values.append(literal)
+        # The ints next to an int border; the floats between two ints come from the
+        # gaps below (SPEC.md 4.1).
         if isinstance(literal, int):
             values += [literal - 1, literal + 1]
         else:
