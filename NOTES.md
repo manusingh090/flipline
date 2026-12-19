@@ -85,3 +85,4 @@ Decisions not already in `SPEC.md`, one line each.
 - Review: a condition that starts with `-` and has no spaces needs `--` first (`flipline check -- "-1<x" "x>-1"`), as `argparse` reads it as an option. `"-1 < x"` works as it is.
 - Evidence: `scripts/celery_history.py` builds the Celery repository for `acceptance.sh` from the fixtures, so the script needs no network beyond `pip`.
 - Evidence: `scripts/real_world.py` skips merges, so each edit counts once. A changed condition is "with opaque parts" if anything but an unknown call is treated as a fixed yes/no; a condition with only unknown calls counts as fully modelled.
+- Review: `blame` can only tell that a `--case` name is never used once the walk has ended, so that error comes after the walk and no timeline is printed. A missing name is still reported before it.

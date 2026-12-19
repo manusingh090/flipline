@@ -1,10 +1,9 @@
-import ast
 import math
 from types import SimpleNamespace
 
 import pytest
 
-from flipline.case import check_names, parse_case
+from flipline.case import check_needed, check_used, names_in, parse_case
 from flipline.errors import InputError
 
 
@@ -81,7 +80,8 @@ def test_bad_cases_name_the_bad_part(case: str, named: str) -> None:
 
 
 def names(condition: str, case: str) -> None:
-    check_names(parse_case(case), ast.parse(condition, mode="eval").body)
+    check_needed(parse_case(case), condition)
+    check_used(parse_case(case), names_in(condition))
 
 
 def test_names_must_match_the_condition() -> None:
@@ -90,9 +90,11 @@ def test_names_must_match_the_condition() -> None:
     names("x > 0 and is_valid(z)", "x=1")
     names("x > 0 and is_valid(z)", "x=1, z=2")
     names("x > 0", "x=1, is_valid(x)=True")
-    with pytest.raises(InputError, match="zz, which the condition does not use"):
+    with pytest.raises(InputError, match="zz, which no visited version"):
         names("x > 18", "x=1, zz=2")
-    with pytest.raises(InputError, match="does not use"):
+    with pytest.raises(InputError, match="names len, which no visited version"):
         names("len(x) > 0", "x=[1], len=2")
     with pytest.raises(InputError, match="needs a value for y, z"):
         names("x and y or z", "x=1")
+    with pytest.raises(InputError, match="value for x; the condition does not use zz"):
+        names("x > 18", "zz=1")
