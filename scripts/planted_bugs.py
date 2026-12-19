@@ -134,8 +134,8 @@ BUGS = [
     Bug(
         "a difference that needs an unknown answer counts as proven",
         "compare.py",
-        "if not pair.unknowns:",
-        "if True:",
+        '"MAYBE" if pair.unknowns else "DIFFERENT"',
+        '"DIFFERENT"',
         (HOSTILE,),
     ),
     Bug(
