@@ -119,6 +119,7 @@ class Variable:
 def run(code: CodeType, values: dict[str, object]) -> Outcome:
     try:
         names = {"__builtins__": {}, "len": len, "set": set, "float": float}
+        names["bool"] = bool
         return Outcome(bool(eval(code, names, values)))
     except (TypeError, AttributeError, LookupError, ArithmeticError) as error:
         return Outcome(None, type(error).__name__)
@@ -266,10 +267,27 @@ def elements(node: ast.expr, calls: bool = True) -> list[ast.expr] | None:
 
 def names_set(tree: ast.expr) -> bool:
     """Whether `set` is a name of the condition, other than a function called."""
+    return is_variable(tree, "set")
+
+
+def is_variable(tree: ast.expr, name: str) -> bool:
+    """Whether the name occurs in the condition other than as a function called."""
     called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
     return any(
-        isinstance(node, ast.Name) and node.id == "set" and id(node) not in called
+        isinstance(node, ast.Name) and node.id == name and id(node) not in called
         for node in ast.walk(tree)
+    )
+
+
+def is_bool_call(node: ast.expr) -> bool:
+    """`bool(<operand>)`, which stands for the operand in a yes/no position (3)."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "bool"
+        and len(node.args) == 1
+        and not isinstance(node.args[0], ast.Starred)
+        and not node.keywords
     )
 
 
@@ -328,10 +346,15 @@ class Pair:
         self.orders_a_name = False  # a reference ordered against a number (5.4)
         parsed = [ast.parse(text.strip(), mode="eval").body for text in (old, new)]
         self.empty_set_calls = not any(map(names_set, parsed))
+        self.bool_calls = not any(is_variable(tree, "bool") for tree in parsed)
         self.trees = (self._condition(parsed[0]), self._condition(parsed[1]))
         self.old, self.new = map(compiled, self.trees)
 
     def _condition(self, node: ast.expr) -> ast.expr:
+        if self.bool_calls and is_bool_call(node):
+            # Run as written, so real Python gives the truth value and its error.
+            inside = self._condition(node.args[0])  # type: ignore[attr-defined]
+            return ast.Call(ast.Name("bool", ast.Load()), [inside], [])
         if isinstance(node, ast.BoolOp):
             parts = [self._condition(part) for part in node.values]
             return ast.BoolOp(op=node.op, values=parts)

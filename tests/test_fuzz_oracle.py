@@ -51,6 +51,11 @@ ALWAYS_AGREE = [
     ("x in [float('nan')]", "False"),  # a new NaN, never one from outside
     ("x in (float('nan'), 1)", "x == 1"),
     ("float('nan') == float('nan')", "False"),
+    ("bool(x)", "not not x"),  # `bool(...)` as a yes/no stands for its operand
+    ("not bool(x.a)", "not x.a"),
+    ("bool(bool(x)) and bool(x or y)", "x and (x or y)"),
+    ("bool(1 < 'a')", "1 < 'a'"),
+    ("bool(x > 1)", "x > 1"),
 ]
 
 CAN_DISAGREE = [
@@ -104,6 +109,9 @@ CAN_DISAGREE = [
     ("x < 1 < 0", "False"),  # `x < 1` is still evaluated, and may raise
     ("x < float('nan')", "False"),
     ("x in {float('nan')}", "False"),
+    ("bool(x) == True", "x"),  # compared, so an unknown call
+    ("bool and bool(x)", "bool and x"),  # `bool` is a variable, so is `bool(x)`
+    ("bool()", "False"),
 ]
 # Only an object that counts as false shows the difference (SPEC.md row 114).
 NEEDS_FALSE_OBJECT = [
@@ -173,6 +181,9 @@ def test_the_judge_repeats_itself() -> None:
         ("-'a'", {}, oracle.Outcome(None, "TypeError")),
         ("not {0: 0}", {}, oracle.Outcome(False)),
         ("-0.0", {}, oracle.Outcome(False)),
+        ("bool(x)", {"x": ""}, oracle.Outcome(False)),
+        ("bool(x.a)", {"x": None}, oracle.Outcome(None, "AttributeError")),
+        ("bool and x", {"bool": 1, "x": 2}, oracle.Outcome(True)),
     ],
 )
 def test_outcomes_are_pythons_own(
@@ -238,6 +249,12 @@ def test_replay_texts_become_values() -> None:
         ("x in set(()) or x in frozenset()", {"x in set(())", "x in frozenset()"}),
         ("set or x in set()", {"x in set()"}),  # `set()` calls the name `set`
         ("set.a and x in {}", set()),
+        ("bool(x) and not bool(y.a) or bool(bool(z) or w)", set()),
+        ("bool(f(x)) or bool(a < b)", {"f(x)", "a < b"}),
+        ("bool(x) == True or bool(x) > 0", {"bool(x)"}),
+        ("bool() or bool(x, y) or bool(x=1)", {"bool()", "bool(x, y)", "bool(x=1)"}),
+        ("bool and bool(x)", {"bool(x)"}),  # `bool` is a variable in the pair
+        ("a if bool(x) else b", {"a if bool(x) else b"}),  # the test is no yes/no
     ],
 )
 def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
@@ -333,6 +350,7 @@ def test_conflicting_uses_follow_section_3_2(
         ("False and 0 < x", "False", True),  # never run, but a use all the same
         ("x < 1 < 0", "False", True),  # `x < 1` runs before the false step
         ("1 < 2 < x", "x", True),
+        ("bool(x > 1)", "True", True),
         ("len(x) > 1", "x == 1 or x in (1, 2)", False),
         ("x > True", "x != 1.5", False),  # no number for ordering (section 3)
         ("x + 1 > 3", "-x < 0 or 1 < 2", False),
@@ -346,6 +364,7 @@ def test_conflicting_uses_follow_section_3_2(
         ("x > 1 / 0", "True", None),
         ("x <= True + 1", "True", None),
         ("f(x > 1)", "True", None),
+        ("bool(x > 1) or bool", "True", None),  # `bool(...)` is an unknown call
     ],
 )
 def test_the_note_on_numbers_follows_section_5_4(
