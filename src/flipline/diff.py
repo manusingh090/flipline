@@ -10,6 +10,7 @@ from flipline.match import DoesNotParse, Found, Source, by_function, pair, read
 from flipline.report import verdict_json, verdict_lines, verified_json
 from flipline.verdicts import Verdict
 from flipline.verify import Verification, verify
+from flipline.witness import outcome_text, shown_assignments
 
 MAX_FILE_SIZE: Final = 5 * 1024 * 1024
 _NOTHING: Final = Source((), frozenset())
@@ -185,6 +186,53 @@ def diff_lines(result: Diff) -> list[str]:
         else:
             lines.append(f"  {item.reason}")
     return lines
+
+
+def github_lines(result: Diff) -> list[str]:
+    """One GitHub workflow command for each condition to look at (SPEC.md 7)."""
+    lines = []
+    for item in result.items:
+        found = _finding(item)
+        if found is None:
+            continue
+        kind, message = found
+        command = "warning" if kind == "DIFFERENT" else "notice"
+        place = f"file={_property(item.file)}"
+        if item.line is not None and item.kind != "skipped":
+            place += f",line={item.line}"
+        title = _property(f"Flipline: {kind}")
+        lines.append(f"::{command} {place},title={title}::{_data(message)}")
+    return lines
+
+
+def _finding(item: Item) -> tuple[str, str] | None:
+    """The verdict and message of an item worth a look; a SAME pair is none."""
+    if item.kind == "skipped":
+        return "UNKNOWN", f"skipped: {item.reason}"
+    if item.kind == "unknown":
+        return "UNKNOWN", f"{item.function}: {item.reason}"
+    verdict = item.verdict
+    if item.kind != "pair" or verdict is None or verdict.kind == "SAME":
+        return None
+    change = f"{item.old} -> {item.new}"
+    witness = verdict.witness
+    if witness is None:
+        return verdict.kind, f"{change}: {verdict.reason}"
+    differs = "differs" if verdict.kind == "DIFFERENT" else "may differ"
+    outcomes = f"{outcome_text(witness.old)} -> {outcome_text(witness.new)}"
+    values = shown_assignments(witness.values)
+    return verdict.kind, f"{change} {differs} for {values} ({outcomes})"
+
+
+def _data(text: str) -> str:
+    # A line break would end the command, and the next line could be a command of
+    # its own, written by whoever named the file or wrote the condition.
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def _property(text: str) -> str:
+    # In a property, `:` would end the list and `,` would start a new property.
+    return _data(text).replace(":", "%3A").replace(",", "%2C")
 
 
 def _printable(name: str) -> str:

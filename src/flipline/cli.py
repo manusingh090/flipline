@@ -102,11 +102,17 @@ def _emit(path: Path, verdict: Verdict, old: str, new: str) -> str:
 
 
 def _run_diff(args: argparse.Namespace) -> int:
+    if args.json and args.format == "github":
+        raise InputError("--format github can't be combined with --json")
     result = diff.diff(args.repo, args.revisions)
     if args.verify:
         result = diff.verified(result)
     if args.json:
         print_json(diff.diff_json(result))
+    elif args.format == "github":
+        lines = diff.github_lines(result)
+        if lines:
+            print_text("\n".join(lines))
     else:
         print_text("\n".join(diff.diff_lines(result)))
     return result.exit_code
@@ -216,6 +222,12 @@ def _add_diff(commands: "argparse._SubParsersAction[_Parser]", common: _Parser) 
     )
     _add_repo_option(diff_command)
     _add_verify_option(diff_command)
+    diff_command.add_argument(
+        "--format",
+        choices=("text", "github"),
+        default="text",
+        help="github: one GitHub workflow command for each condition to look at",
+    )
     diff_command.set_defaults(run=_run_diff)
 
 
