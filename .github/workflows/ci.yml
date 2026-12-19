@@ -58,7 +58,8 @@ jobs:
       - run: python -m pytest
 
   planted-bugs:
-    # Kept out of the default test run: it adds over a minute.
+    # Kept out of the default test run: it adds over a minute. One run per core,
+    # so the test with a time limit of a second is not slowed by the others.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -69,7 +70,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: pip install -e ".[test]"
-      - run: python scripts/planted_bugs.py --jobs 4
+      - run: python scripts/planted_bugs.py --jobs 2
 
   ubuntu-24-04:
     # Ubuntu's own Git (2.43), older than the one on GitHub's runners.
