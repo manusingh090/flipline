@@ -57,7 +57,7 @@ OPAQUE = (
     "f'{x}' == 'a'",
     "(x if y else s) == 1",
     "x + 1",
-    "x > 1 / 0",  # literal arithmetic that raises stays opaque (section 13)
+    "x > 9 ** 9 ** 9",  # literal arithmetic too large to compute (section 13)
     "x <= True + 1",
     "x < 1 < 'a'",  # so does a chain with a literal step that raises
 )
@@ -203,8 +203,8 @@ NUMBERS = st.one_of(
     st.floats(allow_nan=False),
 ).map(_number_text)
 # Number literals written as arithmetic or as `float(...)` stand for their value
-# (SPEC.md section 3), and those that raise stay opaque (section 13). Operands are
-# small, so nothing comes near "too large to compute", for which no limit is set.
+# (SPEC.md section 3), and a comparison with one that raises gives its error.
+# Operands are small, so nothing comes near "too large to compute".
 SMALL = st.one_of(st.integers(-3, 20).map(str), st.sampled_from(("0.5", "1.5", "2.0")))
 ARITHMETIC = st.one_of(
     st.sampled_from(

@@ -33,6 +33,8 @@ MAX_ELEMENTS = 1_000
 # Arithmetic on number literals larger than this stays opaque (SPEC.md section 13,
 # `9**9**9`). The spec names no limit, so the grammar stays far below it.
 MAX_BITS = 1_000_000
+# Characters or items that finding a literal's error may build in all (NOTES.md).
+MAX_BUILT = 1_000_000
 FLOAT_TEXTS = {"inf": math.inf, "-inf": -math.inf, "nan": math.nan}
 UNARY: dict[type[ast.unaryop], Callable[[object], object]] = {
     ast.USub: operator.neg,
@@ -47,7 +49,15 @@ COMPARE: dict[type[ast.cmpop], Callable[[object, object], object]] = {
     ast.Eq: operator.eq,
     ast.NotEq: operator.ne,
 }
+OTHER_COMPARE: dict[type[ast.cmpop], Callable[[object, object], object]] = {
+    ast.In: lambda item, container: item in container,  # type: ignore[operator]
+    ast.NotIn: lambda item, container: item not in container,  # type: ignore[operator]
+    ast.Is: operator.is_,
+    ast.IsNot: operator.is_not,
+}
+CHAIN = COMPARE | OTHER_COMPARE
 BINARY: dict[type[ast.operator], Callable[[object, object], object]] = {
+    ast.MatMult: operator.matmul,
     ast.Add: operator.add,
     ast.Sub: operator.sub,
     ast.Mult: operator.mul,
@@ -121,7 +131,13 @@ def run(code: CodeType, values: dict[str, object]) -> Outcome:
         names = {"__builtins__": {}, "len": len, "set": set, "float": float}
         names["bool"] = bool
         return Outcome(bool(eval(code, names, values)))
-    except (TypeError, AttributeError, LookupError, ArithmeticError) as error:
+    except (
+        TypeError,
+        AttributeError,
+        LookupError,
+        ArithmeticError,
+        ValueError,
+    ) as error:
         return Outcome(None, type(error).__name__)
 
 
@@ -198,6 +214,112 @@ def _too_large(op: ast.operator, left: object, right: object) -> bool:
         if isinstance(op, ast.LShift):
             return right > MAX_BITS
     return False
+
+
+class TooLarge(Exception):
+    """A literal operand too large to compute, which stays opaque (section 13)."""
+
+
+def literal_error(node: ast.expr) -> str | None:
+    """The error that a literal operand always raises (section 3), or None.
+
+    It is found in Python's own order, so `[1 / 0, 9 ** 9 ** 9]` raises before it
+    gets too large. A part too large to compute never counts: `9 ** 9 ** 9`, or
+    more than `MAX_BUILT` characters or items made by binary operators in all.
+    """
+    if not _is_literal_shape(node):
+        return None
+    try:
+        _evaluate(node, [0])
+    except TooLarge:
+        return None
+    except (ArithmeticError, TypeError, ValueError) as error:
+        return type(error).__name__
+    return None
+
+
+def _is_literal_shape(node: ast.expr) -> bool:
+    """Constants, unary and binary operators, collections and comparisons of these."""
+    if isinstance(node, ast.Constant) or is_float_call(node):
+        return True
+    if isinstance(node, ast.UnaryOp):
+        return _is_literal_shape(node.operand)
+    if isinstance(node, ast.BinOp):
+        return _is_literal_shape(node.left) and _is_literal_shape(node.right)
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        return all(map(_is_literal_shape, node.elts))
+    if isinstance(node, ast.Dict):
+        keys = [key for key in node.keys if key is not None]  # None: `**` unpacking
+        return len(keys) == len(node.keys) and all(
+            map(_is_literal_shape, (*keys, *node.values))
+        )
+    if isinstance(node, ast.Compare):
+        return all(map(_is_literal_shape, (node.left, *node.comparators)))
+    return False
+
+
+def _evaluate(node: ast.expr, built: list[int]) -> object:
+    """A literal operand's value, computed step by step in Python's order."""
+    if isinstance(node, ast.Constant):
+        return node.value
+    if is_float_call(node):
+        return FLOAT_TEXTS[node.args[0].value]  # type: ignore[attr-defined]
+    if isinstance(node, ast.UnaryOp):
+        operand = _evaluate(node.operand, built)
+        if isinstance(node.op, ast.Not):
+            return not operand
+        return UNARY[type(node.op)](operand)
+    if isinstance(node, ast.BinOp):
+        left, right = _evaluate(node.left, built), _evaluate(node.right, built)
+        if _too_large(node.op, left, right):
+            raise TooLarge
+        size = _made_size(node.op, left, right)  # counted before it is made
+        _count(built, size or 0)
+        result = BINARY[type(node.op)](left, right)
+        if size is None and isinstance(result, SEQUENCES):
+            _count(built, len(result))
+        return result
+    if isinstance(node, ast.Dict):
+        pairs = [
+            (_evaluate(key, built), _evaluate(value, built))  # type: ignore[arg-type]
+            for key, value in zip(node.keys, node.values, strict=True)
+        ]
+        return dict(pairs)
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        items = [_evaluate(element, built) for element in node.elts]
+        return {ast.Tuple: tuple, ast.List: list, ast.Set: set}[type(node)](items)
+    assert isinstance(node, ast.Compare)
+    left = _evaluate(node.left, built)
+    for op, comparator in zip(node.ops, node.comparators, strict=True):
+        right = _evaluate(comparator, built)
+        if not CHAIN[type(op)](left, right):
+            return False
+        left = right
+    return True
+
+
+SEQUENCES = (str, bytes, list, tuple)
+
+
+def _made_size(op: ast.operator, left: object, right: object) -> int | None:
+    """The length of the text, bytes, list or tuple that `+` or `*` would make."""
+    if isinstance(op, ast.Mult):
+        for sequence, times in ((left, right), (right, left)):
+            if isinstance(sequence, SEQUENCES) and isinstance(times, int):
+                return len(sequence) * max(times, 0)
+    if (
+        isinstance(op, ast.Add)
+        and isinstance(left, SEQUENCES)
+        and type(left) is type(right)
+    ):
+        return len(left) + len(right)  # type: ignore[arg-type]
+    return None
+
+
+def _count(built: list[int], size: int) -> None:
+    built[0] += size
+    if built[0] > MAX_BUILT:
+        raise TooLarge
 
 
 def is_literal_operand(node: ast.expr) -> bool:
@@ -364,6 +486,10 @@ class Pair:
             return node  # run as written: Python's own value, or its error
         if isinstance(node, ast.Compare) and _is_modelled(node, self.empty_set_calls):
             return self._comparison(node)
+        if isinstance(node, ast.Compare):
+            place = _raising_place(node)
+            if place is not None:
+                return self._raising(node, place)
         if path(node) or measured(node):
             self._test(node, lambda term: term)
             return node
@@ -407,6 +533,40 @@ class Pair:
             )
         ]
         return ast.Compare(left=replaced[0], ops=node.ops, comparators=replaced[1:])
+
+    def _raising(self, node: ast.Compare, place: int) -> ast.expr:
+        """A comparison that reaches a literal operand that raises (section 3).
+
+        Python evaluates the operands before it, and the links between them, then
+        raises; nothing after it is evaluated.
+        """
+        terms = [node.left, *node.comparators]
+        if place > 1:
+            head = ast.Compare(terms[0], node.ops[: place - 1], terms[1:place])
+            done = self._comparison(head)
+            terms[:place] = [done.left, *done.comparators]
+        elif place == 1:
+            terms[0] = self._before_error(terms[0], node.ops[0], terms[1])
+        return ast.Compare(terms[0], node.ops, terms[1:])
+
+    def _before_error(
+        self, term: ast.expr, op: ast.cmpop, raising: ast.expr
+    ) -> ast.expr:
+        """The one operand evaluated before a literal that raises.
+
+        Only whether it can be evaluated counts: a missing attribute or key, or
+        `len()` of something without a length, raises first.
+        """
+        if _is_unknown_call(term):
+            return self._unknown(term, yes_no_only=False)
+        if measured(term):
+            self._test(term, lambda term: _compare(term, op, raising))
+        elif reference := path(term):
+            self._find(reference)
+            use = _compare(term, op, raising)
+            uses = self.uses.setdefault(reference[0], {})
+            uses.setdefault(ast.unparse(use), compiled(use))
+        return term
 
     def _unknown(self, node: ast.expr, yes_no_only: bool) -> ast.expr:
         key = unknown_key(node)
@@ -509,6 +669,31 @@ def _is_modelled(node: ast.Compare, empty_set_calls: bool) -> bool:
     return all(
         _literal_step(*link) is not None or _is_modelled_link(*link) for link in links
     )
+
+
+def _raising_place(node: ast.Compare) -> int | None:
+    """Where a comparison reaches a literal operand that always raises (section 3).
+
+    It counts only if every operand before it is a reference, an unknown call or
+    a literal, with links between them that are modelled (NOTES.md): the value
+    model has no values for `x + 1`, nor for `a < b`. None if it does not count.
+    """
+    terms = [node.left, *node.comparators]
+    for place, term in enumerate(terms):
+        if literal_error(term):
+            return place
+        known = path(term) or measured(term) or _is_unknown_call(term)
+        if not (known or is_literal_operand(term)):
+            return None
+        if place:
+            link = (terms[place - 1], node.ops[place - 1], term)
+            try:
+                step = _literal_step(*link)
+            except TypeError:
+                return None  # raises there, before reaching it
+            if step is False or (step is None and not _is_modelled_link(*link)):
+                return None
+    return None
 
 
 def _is_modelled_link(left: ast.expr, op: ast.cmpop, right: ast.expr) -> bool:
@@ -791,7 +976,8 @@ def _may_order(node: ast.Compare) -> bool:
 
 def _ordered(term: ast.expr, other: ast.expr) -> bool:
     """A name, step or call against a number as written, even one that section 3
-    can't compute (`1 / 0`, `True + 1`, `1j`); a bare `True` is not one."""
+    can't compute (`True + 1`, `1j`, `9 ** 9 ** 9`). Not a bare `True`, nor one
+    that raises, since the term is never compared with it."""
     named = isinstance(term, (ast.Name, ast.Attribute, ast.Subscript, ast.Call))
     bare_bool = isinstance(other, ast.Constant) and isinstance(other.value, bool)
     return (
@@ -800,6 +986,7 @@ def _ordered(term: ast.expr, other: ast.expr) -> bool:
         and not literal(term)[0]
         and not bare_bool
         and _arithmetic(other)
+        and not literal_error(other)
     )
 
 
