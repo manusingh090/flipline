@@ -14,8 +14,9 @@ class GitRepo:
         self.days = 0
         path.mkdir()
         self.git("init", "--quiet", "--initial-branch=main")
-        self.git("config", "user.name", "Test")
-        self.git("config", "user.email", "test@example.com")
+        # Written directly: on Windows every git process costs about 60 ms.
+        with (path / ".git" / "config").open("a", encoding="utf-8") as config:
+            config.write("[user]\n\tname = Test\n\temail = test@example.com\n")
 
     def git(self, *args: str, date: str = "2024-01-01T12:00:00+00:00") -> str:
         return self.git_with_input(b"", *args, date=date)
@@ -52,10 +53,21 @@ class GitRepo:
         stamp = date or f"2024-01-{self.days:02d}T12:00:00+00:00"
         self.git("add", "--all")
         self.git("commit", "--quiet", "--allow-empty", "-m", "change", date=stamp)
-        return self.git("rev-parse", "HEAD")
+        return self.head()
 
     def merge(self, branch: str) -> str:
         self.days += 1
         stamp = f"2024-01-{self.days:02d}T12:00:00+00:00"
         self.git("merge", "--quiet", "--no-ff", "-m", "merge", branch, date=stamp)
-        return self.git("rev-parse", "HEAD")
+        return self.head()
+
+    def head(self) -> str:
+        """The commit HEAD names, read from the files where Git keeps it."""
+        git = self.path / ".git"
+        head = (git / "HEAD").read_text(encoding="utf-8").strip()
+        if not head.startswith("ref: "):
+            return head
+        branch = git / head.removeprefix("ref: ")
+        if branch.is_file():
+            return branch.read_text(encoding="utf-8").strip()
+        return self.git("rev-parse", "HEAD")  # a packed ref
