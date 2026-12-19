@@ -60,7 +60,7 @@ else
     export PATH="$work/venv/bin:$PATH"
     python="$work/venv/bin/python3"
 fi
-"$python" -m pip install --quiet --disable-pip-version-check -e ".[dev]" ||
+"$python" -m pip install --quiet --disable-pip-version-check -e ".[test]" ||
     fail "pip install"
 
 echo "== tests"

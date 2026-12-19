@@ -551,4 +551,4 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - `len()` together with a key or attribute of the same reference: `len(d) > 0 and d["a"]` is `UNSUPPORTED` (3.2)
 - `b if a else c`: treated as a fixed yes/no (an opaque part)
 - `x in {"a": 1}`, `x in {}`, `x in set()`, `x in ""`, `x == []`, `x in [[]]`: treated as fixed yes/no answers
-- `x > float("nan")`: the call `float("nan")` is unknown
+- `x > float("nan")`: the whole comparison is treated as a fixed yes/no (an opaque part)
