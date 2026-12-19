@@ -974,6 +974,8 @@ def repo(tmp_path: Path) -> Repo:
 
 
 def test_case_37_unrelated_conditions(repo: Repo) -> None:
+    # Exactly one unpaired condition on each side: section 7 rule 6 gives "possibly
+    # rewritten, not compared" in place of the row's "ambiguous condition match".
     repo.commit({"a.py": module(f="user.is_admin")})
     repo.commit({"a.py": module(f="len(queue) > 40")})
     result = repo.diff("HEAD")
@@ -982,7 +984,8 @@ def test_case_37_unrelated_conditions(repo: Repo) -> None:
     assert "user.is_admin" in result.out
     assert "added" in result.out
     assert "len(queue) > 40" in result.out
-    assert "UNKNOWN: ambiguous condition match" in result.out
+    assert "UNKNOWN: possibly rewritten, not compared" in result.out
+    assert "ambiguous condition match" not in result.out
     assert reported_pairs(result.out) == []
 
 
