@@ -4,8 +4,8 @@ from types import SimpleNamespace as N
 import pytest
 
 from flipline.parse import Reference, parse, parse_pair
-from flipline.types import Value
 from flipline.values import count_values, values_for
+from flipline.verdicts import Value
 
 
 def candidates(root: str, *sources: str) -> list[Value]:

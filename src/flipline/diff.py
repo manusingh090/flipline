@@ -8,7 +8,7 @@ from flipline.errors import EXIT_INTERNAL, InputError
 from flipline.history import Change, Commit, Repository
 from flipline.match import DoesNotParse, Found, Source, by_function, pair, read
 from flipline.report import verdict_json, verdict_lines, verified_json
-from flipline.types import Verdict
+from flipline.verdicts import Verdict
 from flipline.verify import Verification, verify
 
 MAX_FILE_SIZE: Final = 5 * 1024 * 1024

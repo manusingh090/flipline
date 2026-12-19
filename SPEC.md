@@ -34,7 +34,7 @@ A condition is one Python expression. Allowed nodes:
 
 - `and`, `or`, `not`, brackets
 - Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=`, including chains of these operators only (`0 < x < 1`). Ordering operators (`<`, `<=`, `>`, `>=`) need an `int` or `float` literal on the other side, not `True`, `False`, `None` or text. One side must be a reference (below), the other a literal. Exception: `x == x` / `x != x` (the same reference on both sides).
-- `in` / `not in` with a reference on the left and a list, tuple or set of literals on the right (max 1,000 elements)
+- `in` / `not in` with a reference on the left and a list, tuple or set of literals on the right (max 1,000 elements). `x in {}` and `x in set()` follow the rule for set literals, with no elements.
 - `is` / `is not` with `None`, `True` or `False` on the right
 - Literals: `int`, `float`, `str`, `True`, `False`, `None`, and unary minus on a number
 - References: a name (`age`), followed by any mix of attribute steps and literal-key subscript steps (`self.user.age`, `data["event"]`, `items[0]`, `self.user["x"]`, `data["a"].b`), or `len(<reference>)`
@@ -335,7 +335,7 @@ scripts/acceptance.sh       fresh-clone end-to-end run, prints total time
 scripts/build_playground.py packs src/ for the playground
 scripts/fetch_fixtures.sh   one-time copy of the real Celery/Django files
 src/flipline/
-  types.py      frozen interfaces, written first
+  verdicts.py   frozen interfaces, written first
   errors.py     error classes and exit-code mapping
   parse.py      allowed syntax, depth/length limits, references, literals, uses
   values/       __init__.py (values_for), numbers.py, text.py, objects.py, probes.py
@@ -354,7 +354,7 @@ tests/
   ...
 ```
 
-Core types (`types.py`), as frozen dataclasses:
+Core types (`verdicts.py`), as frozen dataclasses:
 
 ```python
 @dataclass(frozen=True)
@@ -558,7 +558,7 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - Unknown calls compared with numbers are given every numeric candidate, including fractions, so they usually give `MAYBE`
 - `len()` together with a key or attribute of the same reference: `len(d) > 0 and d["a"]` is `UNSUPPORTED` (3.2)
 - `b if a else c`: treated as a fixed yes/no (an opaque part)
-- `x in {"a": 1}`, `x in {}`, `x in set()`, `x in ""`, `x == []`, `x in [[]]`: treated as fixed yes/no answers
+- `x in {"a": 1}`, `x in ""`, `x == []`, `x in [[]]`: treated as fixed yes/no answers
 - `x > float("nan")`: the whole comparison is treated as a fixed yes/no (an opaque part)
 - Complex numbers, `Decimal` and `Fraction`: they are not in the value model, so `SAME` can be wrong for them. `x == 1 or x > 1` against `x >= 1` differs for `1+0j`, and `x == x and x >= 1` against `x >= 1` for `Decimal("NaN")`
 - Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them

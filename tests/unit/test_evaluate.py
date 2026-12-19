@@ -10,7 +10,7 @@ from flipline.evaluate import (
     evaluate_model,
 )
 from flipline.parse import parse
-from flipline.types import Err, Ok, Outcome
+from flipline.verdicts import Err, Ok, Outcome
 
 
 def python_outcome(source: str, names: dict[str, object]) -> Outcome:

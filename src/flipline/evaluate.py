@@ -8,7 +8,7 @@ from typing import Any, Final
 
 from flipline.errors import Undecided
 from flipline.parse import Condition, is_unknown_call, normalised_text
-from flipline.types import Err, Ok, Outcome
+from flipline.verdicts import Err, Ok, Outcome
 
 _COMPARE: Final[dict[type[ast.cmpop], Callable[[Any, Any], object]]] = {
     ast.Lt: operator.lt,

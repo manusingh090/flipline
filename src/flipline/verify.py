@@ -5,7 +5,7 @@ import sys
 from dataclasses import dataclass
 from typing import Final
 
-from flipline.types import Verdict, Witness
+from flipline.verdicts import Verdict, Witness
 from flipline.witness import outcome_text, replay_program
 
 # Only a Python that never finishes should reach this, not a slow, busy computer.

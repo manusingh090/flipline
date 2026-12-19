@@ -3,11 +3,11 @@
 from collections.abc import Sequence
 
 from flipline.parse import Use
-from flipline.types import Value
 from flipline.values.numbers import number_values
 from flipline.values.probes import plain_values, wrong_type_values
 from flipline.values.ranking import FalseObject, ranked
 from flipline.values.text import needed_lengths, text_of_length, text_values
+from flipline.verdicts import Value
 
 
 def values_for_uses(uses: Sequence[Use], has_steps: bool = False) -> list[Value]:
