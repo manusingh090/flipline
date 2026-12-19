@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 import pytest
+from git_support import Repo, module, timeline
 from support import NUMBER_NOTE, Checked, check, outcome, python_outcome, run_cli
 
 
@@ -171,3 +172,39 @@ def test_left_operand_is_evaluated_first(tmp_path: Path) -> None:
         seen.add((item["witness"]["x"] == "None", has_a))
     # None, an object without `a` and an object with `a` are all candidates (4.6).
     assert seen == {(True, False), (False, False), (False, True)}
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Repo:
+    made = Repo.create(tmp_path / "repo")
+    made.commit({"a.py": module(f="bool(x) or y")})
+    return made
+
+
+def test_blame_needs_the_operand_of_bool(repo: Repo) -> None:
+    # Section 8: a name the condition at --rev needs, missing from the case, is an
+    # input error naming it. `bool(x)` is evaluated as `x`, so no call is asked for.
+    result = repo.blame("a.py:2", "y=1")
+    assert result.code == 64
+    assert result.out == ""
+    assert result.err.startswith("error: ")
+    assert re.search(r"(?<![\w(])x\b", result.err), result.err
+    assert "bool(x)" not in result.err
+
+
+@pytest.mark.parametrize(
+    ("case", "names", "answer"),
+    [
+        ("x=0, y=1", {"x": "0", "y": "1"}, "True"),
+        ("x=[], y=0", {"x": "[]", "y": "0"}, "False"),
+        ("x=[0], y=0", {"x": "[0]", "y": "0"}, "True"),
+    ],
+)
+def test_blame_evaluates_bool_of_the_operand(
+    repo: Repo, case: str, names: dict[str, str], answer: str
+) -> None:
+    assert python_outcome("bool(x) or y", names) == answer
+    result = repo.blame("a.py:2", case)
+    assert result.code == 0
+    (row,) = timeline(result.out)
+    assert (row.outcome, row.flipped, row.introduced) == (answer, False, True)
