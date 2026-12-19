@@ -423,6 +423,28 @@ def test_blame_outcome_can_be_an_error(repo: Repo) -> None:
 
 
 @pytest.mark.parametrize(
+    "older",
+    [[], ["x > 1"]],
+    ids=["no_condition_before", "other_condition_kept"],
+)
+def test_blame_introduced_when_nothing_older_is_unpaired(
+    repo: Repo, older: list[str]
+) -> None:
+    # Section 8, walk step 6: the older `f` exists, but none of its conditions is left
+    # unpaired (section 7 rule 1 pairs the kept `x > 1`), so `diff` removes nothing
+    # and the reason stays `introduced`, not `possibly rewritten`.
+    repo.commit({"a.py": function(*older)})
+    second = repo.commit({"a.py": function(*older, "not minor")})
+    diff = repo.diff("HEAD")
+    assert diff.code == 0, diff.text
+    assert "removed" not in diff.out
+    result = repo.blame(f"a.py:{2 + 2 * len(older)}", "minor=False")
+    assert result.code == 0, result.text
+    assert_timeline(repo, result, [(second, "True")])
+    assert "possibly rewritten" not in result.out
+
+
+@pytest.mark.parametrize(
     "case",
     ["", "x", "x=1 y=2", "x=y", "x=1, zz=2", "x=lambda: 1", "x=[1", "x=f(1)"],
 )
