@@ -122,14 +122,26 @@ def run_twice(*args: str, cwd: Path) -> Result:
 # --- values and outcomes ----------------------------------------------------------
 
 
+class F(SimpleNamespace):
+    """An object with attributes that counts as false, as `F(...)` in a replay."""
+
+    def __bool__(self) -> bool:
+        return False
+
+
+# SPEC 6.3 spells the definition out; a replay has it only when a witness needs it.
+FALSE_OBJECT = 'F = type("F", (N,), {"__bool__": lambda s: False})'
+
+
 def value_of(replay_text: str) -> object:
-    return eval(replay_text, {"N": SimpleNamespace, "float": float})
+    return eval(replay_text, {"N": SimpleNamespace, "F": F, "float": float})
 
 
 def canonical(value: object) -> object:
     """Comparable form that keeps 1, 1.0 and True apart and makes NaN equal itself."""
     if isinstance(value, SimpleNamespace):
-        return ("N", sorted((k, canonical(v)) for k, v in vars(value).items()))
+        kind = "F" if isinstance(value, F) else "N"
+        return (kind, sorted((k, canonical(v)) for k, v in vars(value).items()))
     if isinstance(value, dict):
         return ("dict", sorted((repr(k), canonical(v)) for k, v in value.items()))
     return (type(value).__name__, repr(value))
@@ -145,6 +157,16 @@ def contains(value: object, wanted: Callable[[object], bool]) -> bool:
     if isinstance(value, dict):
         return any(contains(v, wanted) for v in value.values())
     return wanted(value)
+
+
+def has_false_object(value: object) -> bool:
+    if isinstance(value, F):
+        return True
+    if isinstance(value, SimpleNamespace):
+        return any(has_false_object(v) for v in vars(value).values())
+    if isinstance(value, dict):
+        return any(has_false_object(v) for v in value.values())
+    return False
 
 
 def is_nan(value: object) -> bool:
@@ -284,6 +306,10 @@ def check_witnesses(
         reported = outcome(item["old"]), outcome(item["new"])
         assert reported[0] != reported[1]
         assert json_program(item["replay"]) == program
+        values = [value_of(text) for text in item["witness"].values()]
+        needs_f = any(has_false_object(value) for value in values)
+        assert ("F = type(" in program) == needs_f, program
+        assert (FALSE_OBJECT in program) == needs_f, program
         assert run_replay(program, cwd) == reported
         assert python_outcome(old, item["witness"]) == reported[0]
         assert python_outcome(new, item["witness"]) == reported[1]

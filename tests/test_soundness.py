@@ -25,6 +25,7 @@ under test: what each use does is always decided by `eval`.
 import itertools
 import random
 from collections.abc import Iterator
+from types import SimpleNamespace
 
 import oracle
 import pytest
@@ -35,6 +36,39 @@ from test_fuzz_grammar import conditions, supported_conditions, vocabularies
 
 BUDGET = 20_000
 VALUES_PER_ROOT = 12
+FALSE_COPIES = 8
+
+
+class FalseObject(SimpleNamespace):
+    """An object with attributes that counts as false, which section 12 (e) asks for."""
+
+    def __bool__(self) -> bool:
+        return False
+
+
+def turned_false(value: object) -> list[object]:
+    """The value with each choice of its objects, at any depth, counting as false."""
+    if isinstance(value, dict):
+        keys = list(value)
+        children = itertools.product(*(turned_false(value[key]) for key in keys))
+        return [dict(zip(keys, chosen, strict=True)) for chosen in children]
+    if not isinstance(value, SimpleNamespace):
+        return [value]
+    names = list(vars(value))
+    found: list[object] = []
+    for chosen in itertools.product(*(turned_false(vars(value)[n]) for n in names)):
+        items = dict(zip(names, chosen, strict=True))
+        found += [SimpleNamespace(**items), FalseObject(**items)]
+    return found
+
+
+def drawn(variable: oracle.Variable, rng: random.Random) -> list[object]:
+    """The oracle's made-up values, and some copies with objects that count as false."""
+    values = oracle.distinct_values(variable, rng)
+    for value in list(values):
+        copies = turned_false(value)[1:]
+        values += rng.sample(copies, min(FALSE_COPIES, len(copies)))
+    return values
 
 
 def candidates(text: str) -> dict[str, list[object]]:
@@ -75,7 +109,7 @@ def behaviours(text: str) -> Iterator[tuple[str, object, list, list]]:
     rng = random.Random(text)
     for root, uses in pair.uses.items():
         seen: dict[tuple[oracle.Outcome, ...], object] = {}
-        for value in oracle.distinct_values(pair.variables[root], rng):
+        for value in drawn(pair.variables[root], rng):
             outcomes = [oracle.run(code, {root: value}) for code in uses.values()]
             seen.setdefault(tuple(outcomes), value)
         chosen = rng.sample(list(seen.items()), min(VALUES_PER_ROOT, len(seen)))
@@ -128,7 +162,7 @@ def assert_no_value_is_missed(text: str) -> None:
             return tuple(oracle.run(use, {root: value}) for use in uses.values())
 
         covered = {outcomes(value) for value in found[root]}
-        made_up = oracle.distinct_values(pair.variables[root], rng)
+        made_up = drawn(pair.variables[root], rng)
         for behaviour, value in {outcomes(value): value for value in made_up}.items():
             alike = [other for other in covered if acts_like(behaviour, other)]
             errors = [i for i, outcome in enumerate(behaviour) if outcome.error]
@@ -181,6 +215,10 @@ def test_candidates_cover_every_behaviour(data: st.DataObject) -> None:
         *(f"len(x) == 3 and x == {char * 3!r}" for char in "abx 0"),
         "x == 1 and x is not True",
         "x['a'] and x",
+        "x.a and x",
+        "x is not None and not x and x.a and (x.b or True)",
+        "not user.profile and user.profile.age > 18",
+        "data['a'].b and data['a'] and data",
         "-1e999 < x < " + "1" + "0" * 400,
     ],
 )
@@ -212,6 +250,8 @@ EMPTY = "len(x) == 0 and x not in {''}"
         ),
         ("len(x) == 3 and x == 'aaa'", "len(x) == 3", "bbb"),
         ("len(x)", "len(x) < -1", "a"),
+        ("x.a and x", "x.a", FalseObject(a=True)),
+        ("not x.a and x.a.b", "False", SimpleNamespace(a=FalseObject(b=True))),
     ],
 )
 def test_pairs_that_the_values_once_missed(old: str, new: str, value: object) -> None:
