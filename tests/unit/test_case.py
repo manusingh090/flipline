@@ -98,3 +98,12 @@ def test_names_must_match_the_condition() -> None:
         names("x and y or z", "x=1")
     with pytest.raises(InputError, match="value for x; the condition does not use zz"):
         names("x > 18", "zz=1")
+
+
+def test_bool_of_a_name_needs_the_name_itself() -> None:
+    with pytest.raises(InputError, match="needs a value for x"):
+        check_needed(parse_case("y=1"), "bool(x) or y")
+    with pytest.raises(InputError, match="needs a value for x"):
+        check_needed(parse_case("bool(x)=True, y=1"), "bool(x) or y")
+    check_needed(parse_case("x=0, y=1"), "bool(x) or y")
+    check_needed(parse_case("y=1, bool(x)=True"), "bool(x) == y")

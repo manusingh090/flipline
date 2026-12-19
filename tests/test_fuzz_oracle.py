@@ -4,6 +4,7 @@ Nothing here needs Flipline. A judge that misses these could not be trusted to
 judge the program.
 """
 
+import ast
 import math
 import random
 import sys
@@ -51,6 +52,16 @@ ALWAYS_AGREE = [
     ("x in [float('nan')]", "False"),  # a new NaN, never one from outside
     ("x in (float('nan'), 1)", "x == 1"),
     ("float('nan') == float('nan')", "False"),
+    ("bool(x)", "not not x"),  # `bool(...)` as a yes/no stands for its operand
+    ("not bool(x.a)", "not x.a"),
+    ("bool(bool(x)) and bool(x or y)", "x and (x or y)"),
+    ("bool(1 < 'a')", "1 < 'a'"),
+    ("bool(x > 1)", "x > 1"),
+    ("x == 1 / 0", "x != 1 % 0"),  # a literal that raises gives its error
+    ("x.a > 1 / 0", "x.a in [1 // 0]"),  # after `x.a` is evaluated
+    ("1 / 0 < x", "1 / 0 > y"),  # before anything else
+    ("x == 1 == 1 / 0", "x == 1 and 1 / 0 == 0"),
+    ("x == (1, 1 / 0)", "x == (1, 1 // 0)"),  # ZeroDivisionError either way
 ]
 
 CAN_DISAGREE = [
@@ -104,6 +115,15 @@ CAN_DISAGREE = [
     ("x < 1 < 0", "False"),  # `x < 1` is still evaluated, and may raise
     ("x < float('nan')", "False"),
     ("x in {float('nan')}", "False"),
+    ("bool(x) == True", "x"),  # compared, so an unknown call
+    ("bool and bool(x)", "bool and x"),  # `bool` is a variable, so is `bool(x)`
+    ("bool()", "False"),
+    ("x == 1 / 0", "False"),
+    ("x in {[]}", "False"),
+    ("x.a == 1 / 0", "1 / 0 == x.a"),  # `x.a` may raise first
+    ("len(x) == 1 / 0", "x == 1 / 0"),
+    ("0 < x < 1 % 0", "0 < x"),
+    ("x == 1 << -1", "x == 10.0 ** 400"),  # ValueError and OverflowError
 ]
 # Only an object that counts as false shows the difference (SPEC.md row 114).
 NEEDS_FALSE_OBJECT = [
@@ -173,6 +193,13 @@ def test_the_judge_repeats_itself() -> None:
         ("-'a'", {}, oracle.Outcome(None, "TypeError")),
         ("not {0: 0}", {}, oracle.Outcome(False)),
         ("-0.0", {}, oracle.Outcome(False)),
+        ("bool(x)", {"x": ""}, oracle.Outcome(False)),
+        ("bool(x.a)", {"x": None}, oracle.Outcome(None, "AttributeError")),
+        ("bool and x", {"bool": 1, "x": 2}, oracle.Outcome(True)),
+        ("x.a == 1 / 0", {"x": None}, oracle.Outcome(None, "AttributeError")),
+        ("0 < x < 1 / 0", {"x": -1}, oracle.Outcome(False)),
+        ("1 / 0 == x", {}, oracle.Outcome(None, "ZeroDivisionError")),
+        ("x == 1 << -1", {"x": 1}, oracle.Outcome(None, "ValueError")),
     ],
 )
 def test_outcomes_are_pythons_own(
@@ -226,7 +253,28 @@ def test_replay_texts_become_values() -> None:
         ("1 + 1 == 2", set()),  # arithmetic on number literals stands for its value
         ("x > 2 ** 64 or float('-inf') < y or z == float('nan')", set()),
         ("x < 1 < 2 and 2 < 1 < y", set()),
-        ("x > 1 / 0", {"1 / 0 < x"}),  # raises, so it stays opaque (section 13)
+        ("x > 1 / 0", set()),  # a literal that raises is evaluated (section 3)
+        ("x.a == 1 % 0 or 1 / 0 < y or f(x) in [1 / 0] or len(s) is {[]}", {"f(x)"}),
+        ("0 < x < 1 / 0 and x == 1 == {[]} and [1, 2] == -(1 // 0)", set()),
+        ("x == [1 / 0, 9 ** 9 ** 9]", set()),  # raises before it gets too large
+        ("x == ('a' * 999999, 1 / 0)", set()),
+        ("x or 1 / 0", {"1 / 0"}),  # no comparison
+        ("x + 1 == 1 / 0", {"1 / 0 == x + 1"}),  # no values for `x + 1`
+        ("a < b < 1 / 0", {"a < b < 1 / 0"}),  # nor for `a < b`
+        ("x == [1, 2] == 1 / 0", {"x == [1, 2] == 1 / 0"}),
+        ("1 / 0 == x + 1", {"1 / 0 == x + 1"}),  # after it too
+        ("x < 1 / 0 < y + 1", {"x < 1 / 0 < y + 1"}),
+        ("1 / 0 == x in (1, 2)", {"1 / 0 == x in (1, 2)"}),  # `in` in a chain
+        ("1 / 0 < x is None", {"1 / 0 < x is None"}),
+        ("1 / 0 < a < b and x == 1 / 0 == 'a' * 3", set()),  # never evaluated
+        ("1 / 0 == f(x) or 1 / 0 < set()", {"f(x)", "set()"}),
+        ("x in (1, 2) == 1 / 0", {"x in (1, 2) == 1 / 0"}),
+        ("'a' * 3 == 1 / 0", {"'a' * 3 == 1 / 0"}),  # text arithmetic is no literal
+        ("x == [9 ** 9 ** 9, 1 / 0]", {"[9 ** 9 ** 9, 1 / 0] == x"}),
+        (
+            "x == ('a' * 999999, 'b' * 2, 1 / 0)",  # over 1,000,000 characters made
+            {"('a' * 999999, 'b' * 2, 1 / 0) == x"},
+        ),
         ("x < 9 ** 9 ** 9", {"9 ** 9 ** 9 > x"}),  # too large to compute
         ("x == (-8) ** 0.5", {"(-8) ** 0.5 == x"}),  # complex
         ("x <= True + 1", {"True + 1 >= x"}),
@@ -238,6 +286,12 @@ def test_replay_texts_become_values() -> None:
         ("x in set(()) or x in frozenset()", {"x in set(())", "x in frozenset()"}),
         ("set or x in set()", {"x in set()"}),  # `set()` calls the name `set`
         ("set.a and x in {}", set()),
+        ("bool(x) and not bool(y.a) or bool(bool(z) or w)", set()),
+        ("bool(f(x)) or bool(a < b)", {"f(x)", "a < b"}),
+        ("bool(x) == True or bool(x) > 0", {"bool(x)"}),
+        ("bool() or bool(x, y) or bool(x=1)", {"bool()", "bool(x, y)", "bool(x=1)"}),
+        ("bool and bool(x)", {"bool(x)"}),  # `bool` is a variable in the pair
+        ("a if bool(x) else b", {"a if bool(x) else b"}),  # the test is no yes/no
     ],
 )
 def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
@@ -315,6 +369,13 @@ def test_mirrored_parts_follow_section_3_1(
         ("x.a == x.a", "x in {}", {"set and attr"}),
         ("x[0] is None", "x not in set()", {"set and key"}),
         ("len(x.a) in set() and x.a in {}", "x.b", set()),
+        ("len(x) == 1 / 0", "x.a", {"len and attr"}),
+        ("x == 1 / 0 or x in {[]} or x in [1 / 0]", "x.a", set()),  # no literal
+        ("0 < x < 1 / 0", "x.a", {"number and attr"}),
+        ("1 / 0 < x", "x.a or x['a']", {"attr and key"}),
+        ("1 / 0 < x < 1", "x.a", set()),  # `x` is never compared there
+        ("1 / 0 == x.a", "x > 0", {"number and attr"}),  # but it is a reference
+        ("1 / 0 < len(x)", "x.a", {"len and attr"}),
     ],
 )
 def test_conflicting_uses_follow_section_3_2(
@@ -333,6 +394,7 @@ def test_conflicting_uses_follow_section_3_2(
         ("False and 0 < x", "False", True),  # never run, but a use all the same
         ("x < 1 < 0", "False", True),  # `x < 1` runs before the false step
         ("1 < 2 < x", "x", True),
+        ("bool(x > 1)", "True", True),
         ("len(x) > 1", "x == 1 or x in (1, 2)", False),
         ("x > True", "x != 1.5", False),  # no number for ordering (section 3)
         ("x + 1 > 3", "-x < 0 or 1 < 2", False),
@@ -343,9 +405,11 @@ def test_conflicting_uses_follow_section_3_2(
         ("len(f()) > 3", "True", None),
         ("x < 1 < 'a'", "True", None),
         ("0 < x in (1, 2)", "True", None),
-        ("x > 1 / 0", "True", None),
+        ("x > 1 / 0", "True", False),  # `x` is never compared with it
+        ("0 < x < 1 / 0", "True", True),
         ("x <= True + 1", "True", None),
         ("f(x > 1)", "True", None),
+        ("bool(x > 1) or bool", "True", None),  # `bool(...)` is an unknown call
     ],
 )
 def test_the_note_on_numbers_follows_section_5_4(
@@ -353,6 +417,49 @@ def test_the_note_on_numbers_follows_section_5_4(
 ) -> None:
     assert oracle.orders_a_name(old, new) is due
     assert oracle.orders_a_name(new, old) is due
+
+
+@pytest.mark.parametrize(
+    ("text", "error"),
+    [
+        ("1 / 0", "ZeroDivisionError"),
+        ("-(1 // 0)", "ZeroDivisionError"),
+        ("(1, 1 % 0)", "ZeroDivisionError"),
+        ("{1: 2, (): 1 / 0}", "ZeroDivisionError"),
+        ("{[]: 1 / 0}", "ZeroDivisionError"),  # the value comes before hashing
+        ("{[]: 1}", "TypeError"),
+        ("{1, []}", "TypeError"),
+        ("'a' - 1", "TypeError"),
+        ("1 @ 2", "TypeError"),
+        ("not (1 < 'a')", "TypeError"),
+        ("1 << -1", "ValueError"),
+        ("10.0 ** 400", "OverflowError"),
+        ("[float('nan'), 1 / 0]", "ZeroDivisionError"),
+        ("[1 / 0, 9 ** 9 ** 9]", "ZeroDivisionError"),
+        ("('a' * 999999, 1 / 0)", "ZeroDivisionError"),
+        ("('a' * 999999, 'b' * 1, 1 / 0)", "ZeroDivisionError"),  # 1,000,000 made
+        ("('a' * 499999 + 'b', 1 / 0)", "ZeroDivisionError"),  # 999,999 made
+        ("('a' * 999998 + 'b', 1 / 0)", None),  # 999,998 and 999,999 made
+        ("[1, 2]", None),
+        ("'a' * 3", None),
+        ("(-8) ** 0.5", None),
+        ("9 ** 9 ** 9", None),  # too large to compute
+        ("[9 ** 9 ** 9, 1 / 0]", None),
+        ("('a' * 999999, 'b' * 2, 1 / 0)", None),
+        ("[0] * 10 ** 12", None),
+        ("x / 0", None),
+        ("[][0]", None),
+        ("1 if 1 else 1 / 0", None),
+        ("1 and 1 / 0", None),
+    ],
+)
+def test_errors_of_literal_operands_are_pythons_own(
+    text: str, error: str | None
+) -> None:
+    """Section 3: a literal operand that always raises; one too large never counts."""
+    assert oracle.literal_error(ast.parse(text, mode="eval").body) == error
+    if error:
+        assert oracle.real_outcome(text, {}).error == error
 
 
 @pytest.mark.parametrize("sign", [1, -1])

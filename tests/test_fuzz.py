@@ -52,6 +52,8 @@ CONCRETE = (
     "a in {}",
     *("x < 2 ** 64", "a < float('inf')", "x < 1 < 0", "2 < 1 < b"),
     *("b == float('nan')", "a in [float('nan')]", "x <= float('inf') - 1"),
+    *("bool(a)", "not bool(x and b)", "a == 1 / 0", "x in [1 / 0]", "1 % 0 < a"),
+    *("0 < a < 1 // 0", "x.a == {[]}", "a == (1, 1 << -1)", "len(x) != 10.0 ** 400"),
 )
 # SPEC.md section 3 reads `{}` and `set()` as set literals with no elements.
 EMPTY_SETS = [
@@ -324,6 +326,65 @@ def test_numbers_written_out_and_literal_steps_are_judged_by_python(
     judge(old, new, max_witnesses=3)
 
 
+# SPEC.md 3: `bool(<operand>)` as a yes/no stands for the operand, unless `bool` is
+# a variable in the pair, and a comparison with a literal operand that always raises
+# is evaluated: Python evaluates the operands before it, then raises.
+BOOL_AND_RAISING = [
+    ("bool(x)", "not not x"),
+    ("x in {[]}", "False"),  # building the set raises TypeError
+    ("x == 1 / 0", "False"),
+    ("not bool(x.a)", "not x.a"),
+    ("bool(bool(x)) and bool(x or y)", "x and (x or y)"),
+    ("bool(x) == True", "x"),  # compared, `bool(x)` is an unknown call
+    ("bool or bool(x)", "bool or x"),  # `bool` is a variable
+    ("bool or x", "x"),
+    ("x.a == 1 / 0", "1 / 0 == x.a"),  # `x.a` is evaluated first, and may raise
+    ("0 < x < 1 / 0", "0 < x and x < 1 % 0"),
+    ("len(x) == 1 / 0", "x == 1 / 0"),
+    ("x == 1 / 0", "x == 1 << -1"),  # ZeroDivisionError against ValueError
+    ("[1, 2] == 1 / 0", "False"),
+    ("x == [1 / 0, 9 ** 9 ** 9]", "x == 1 % 0"),  # raises before it gets too large
+    ("x == ('a' * 999999, 1 / 0)", "x != 1 / 0"),
+    ("x == [9 ** 9 ** 9, 1 / 0]", "False"),  # too large, so opaque
+    ("x == ('a' * 999999, 'b' * 2, 1 / 0)", "False"),  # over 1,000,000 made
+    ("x + 1 == 1 / 0", "False"),  # no values for `x + 1`
+    ("x < 1 / 0 < y + 1", "x < 1 / 0"),  # nor after it
+    ("1 / 0 == x", "False"),  # `x` is never evaluated, but has candidates
+    ("1 / 0 < a < b", "1 / 0 < a"),
+    ("1 / 0 == f(x)", "False"),  # an unknown call all the same
+    ("x or 1 / 0", "x or False"),  # no comparison
+]
+
+
+@pytest.mark.parametrize(("old", "new"), BOOL_AND_RAISING)
+def test_bool_calls_and_raising_literals_are_judged_by_python(
+    old: str, new: str
+) -> None:
+    judge(old, new, max_witnesses=3)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "kind", "label"),
+    [
+        ("bool(x)", "not not x", "SAME", None),
+        ("x in {[]}", "False", "DIFFERENT", "crash"),
+        ("x == 1 / 0", "False", "DIFFERENT", "crash"),
+        ("bool(x) == True", "x", "MAYBE", None),
+        ("x == [9 ** 9 ** 9, 1 / 0]", "False", "MAYBE", None),
+        ("1 / 0 == x", "False", "DIFFERENT", "crash"),
+        ("1 / 0 == f(x)", "False", "MAYBE", None),
+        ("1 / 0 == x + 1", "False", "MAYBE", None),
+    ],
+)
+def test_bool_calls_and_raising_literals_give_these_verdicts(
+    old: str, new: str, kind: str, label: str | None
+) -> None:
+    verdict = judge(old, new)
+    assert verdict.kind == kind, verdict
+    if label:
+        assert verdict.witness.label == label, verdict
+
+
 # Pairs equal for every input. SPEC.md 5.4: only those that order a name against
 # a number say that `SAME` was not checked for complex, Decimal or Fraction.
 NUMBER_NOTES = [
@@ -411,6 +472,9 @@ REPLAYED = [
     ("x < 5", "not x >= 5"),
     ("x > 18", "x >= 18"),
     *SET_WITNESSES,
+    ("bool or x", "x"),  # `bool` is bound by lambda parameters, as `set` is
+    ("x.a == 1 / 0", "1 / 0 == x.a"),
+    ("x == 1 << -1", "x == 10.0 ** 400"),
 ]
 # Only the last name True with every other one False tells these apart. The text
 # line shortens a witness of more than 12 names (SPEC.md 6.2); `--json` and the

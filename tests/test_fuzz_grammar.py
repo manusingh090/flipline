@@ -32,6 +32,9 @@ FAMILIES = (
     ("self", "self.user", "self.user['x']", "len(self.user['y'])"),
     ("items", "items[0]", "items[-1]"),
     ("is_valid(x)", "is_valid(y)", "obj.count()", "x"),
+    # `bool` as a variable: `bool(x)` is then an unknown call.
+    ("bool", "x"),
+    ("bool", "y", "len(y)"),
 )
 # Uses that section 3.2 rejects when one pair mixes them.
 CONFLICTING = (
@@ -57,7 +60,16 @@ OPAQUE = (
     "f'{x}' == 'a'",
     "(x if y else s) == 1",
     "x + 1",
-    "x > 1 / 0",  # literal arithmetic that raises stays opaque (section 13)
+    "x > 9 ** 9 ** 9",  # literal arithmetic too large to compute (section 13)
+    "x == [9 ** 9 ** 9, 1 / 0]",  # too large before it raises
+    "1 / 0",  # raises, but is no comparison
+    "x + 1 == 1 / 0",  # no values for `x + 1`
+    "1 / 0 == x + 1",  # after it as well
+    "1 / 0 == x in (1, 2)",  # `in` in a chain
+    "a < b < 1 / 0",
+    "x == [1, 2]",  # a literal operand with a value, but no section 3 literal
+    "x == [1, 2] == 1 / 0",
+    "a if bool(x) else b",  # the test of an `if`-expression is no yes/no
     "x <= True + 1",
     "x < 1 < 'a'",  # so does a chain with a literal step that raises
 )
@@ -129,6 +141,9 @@ LITERAL_FORMS = (
     ("data['n'] >= float('inf') - float('inf')", "False"),
 )
 CONSTRUCTS = (
+    "bool()",
+    "bool as a name",
+    "raising literal",
     "chained comparison",
     "dict",
     "attribute chain",
@@ -150,6 +165,12 @@ CONSTANTS = ("0", "1", "-1", "0.0", "''", "'a'", "None", "True", "False")
 NEGATED_CONSTANTS = ("-0.0", "-True", "-2", "-1.5", "-'a'")
 WRITTEN_NUMBERS = ("2 ** 64", "7 // 2 + 0.5", "-float('inf')", "float('nan')")
 NOT_CONTAINERS = {*CONSTANTS, *NEGATED_CONSTANTS, *WRITTEN_NUMBERS} - {"''", "'a'"}
+# A comparison with one of these is evaluated and gives its error (SPEC.md 3), once
+# the operands before it are evaluated.
+RAISING_OPERANDS = (
+    *("1 / 0", "1 % 0", "-(1 // 0)", "1 << -1", "10.0 ** 400", "'a' - 1"),
+    *("{[]}", "[1 / 0]", "{[]: 1}", "(1, 1 / 0)", "(1 < 'a')"),
+)
 # Each raises TypeError while Python builds or compares it.
 RAISING = (
     "1 < 'a'",
@@ -158,6 +179,8 @@ RAISING = (
     "{1: 0} < {1: 0}",
     "[] in {1}",
     "{0} in {}",
+    "[1, 2] == 1 / 0",
+    "(1,) < 1 % 0",
     "'a' in 1",
     "1 in 'a'",
     "{[]}",
@@ -203,8 +226,8 @@ NUMBERS = st.one_of(
     st.floats(allow_nan=False),
 ).map(_number_text)
 # Number literals written as arithmetic or as `float(...)` stand for their value
-# (SPEC.md section 3), and those that raise stay opaque (section 13). Operands are
-# small, so nothing comes near "too large to compute", for which no limit is set.
+# (SPEC.md section 3), and a comparison with one that raises gives its error.
+# Operands are small, so nothing comes near "too large to compute".
 SMALL = st.one_of(st.integers(-3, 20).map(str), st.sampled_from(("0.5", "1.5", "2.0")))
 ARITHMETIC = st.one_of(
     st.sampled_from(
@@ -234,10 +257,21 @@ def number_literals(draw: st.DrawFn) -> str:
         return draw(FLOAT_CALLS)
     if shape == 2:
         return "float('nan')"
+    if shape == 3:
+        return draw(st.sampled_from(RAISING_OPERANDS))
     return draw(NUMBERS)
 
 
 LENGTHS = st.one_of(st.integers(-1, 6), st.sampled_from((2.5, 3.0, 40, True))).map(repr)
+
+
+@st.composite
+def length_literals(draw: st.DrawFn) -> str:
+    if draw(st.integers(0, 23)) == 0:
+        return draw(st.sampled_from(RAISING_OPERANDS))
+    return draw(LENGTHS)
+
+
 TEXTS = st.one_of(
     st.sampled_from(("", "a", "push", "é", "'")),
     # A text chosen only for its length must not turn out to be one of these.
@@ -324,7 +358,9 @@ def literal_conditions(draw: st.DrawFn) -> str:
 @st.composite
 def atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
     term = draw(st.sampled_from(terms))
-    numbers = LENGTHS if term.startswith("len(") else number_literals()
+    numbers = length_literals() if term.startswith("len(") else number_literals()
+    if draw(st.integers(0, 79)) == 0:
+        term = f"bool({term})"  # compared, it is an unknown call; alone, the term
     anything = st.one_of(numbers, numbers, TEXTS, SINGLETONS)
     shape = draw(st.integers(0, 16))
     if shape == 16:
@@ -345,7 +381,7 @@ def atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
         return f"{one} {left} {term} {right} {two}"
     if shape <= 10:
         op = draw(st.sampled_from(("in", "not in")))
-        if draw(st.integers(0, 5)) == 0:
+        if draw(st.integers(0, 3)) == 0:
             return f"{term} {op} {draw(st.sampled_from(EMPTY_SETS))}"
         plain = draw(st.integers(0, 3)) == 0
         items = draw(
@@ -374,13 +410,24 @@ def vocabularies(draw: st.DrawFn) -> tuple[str, ...]:
 
 @st.composite
 def conditions(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
-    text = draw(atoms(terms))
+    text = draw(yes_no_atoms(terms))
     for _ in range(draw(st.integers(0, 3))):
         joined = f"({text}) {draw(st.sampled_from(('and', 'or')))} "
-        text = joined + f"({draw(atoms(terms))})"
+        text = joined + f"({draw(yes_no_atoms(terms))})"
         if draw(st.integers(0, 3)) == 0:
             text = f"not ({text})"
+        elif draw(st.integers(0, 63)) == 0:
+            text = f"bool({text})"
     return ast.unparse(ast.parse(text, mode="eval"))
+
+
+@st.composite
+def yes_no_atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
+    """An atom, now and then as `bool(...)`, which stands for it (SPEC.md 3)."""
+    text = draw(atoms(terms))
+    while draw(st.integers(0, 63)) == 0:
+        text = f"bool({text})"
+    return text
 
 
 def supported_conditions(terms: tuple[str, ...]) -> st.SearchStrategy[str]:
@@ -438,6 +485,8 @@ def _rewrites(node: ast.expr) -> Iterator[ast.expr]:
     """Other ways to write a condition; most of them mean the same."""
     yield _not(_not(node))
     yield ast.BoolOp(ast.And(), [node, node])
+    if oracle.is_bool_call(node):
+        yield node.args[0]  # type: ignore[attr-defined]
     if isinstance(node, ast.BoolOp):
         swapped = ast.Or() if isinstance(node.op, ast.And) else ast.And()
         yield _not(ast.BoolOp(swapped, [_not(value) for value in node.values]))
@@ -589,7 +638,11 @@ def constructs(*texts: str) -> set[str]:
                 bare = isinstance(operand, ast.Constant)
                 if not (bare and isinstance(operand.value, bool)):
                     found.add("literal operand")  # `True` and `False` were before
+        if oracle.is_variable(tree.body, "bool"):
+            found.add("bool as a name")
         for node in ast.walk(tree):
+            if oracle.is_bool_call(node):
+                found.add("bool()")
             if id(node) in inside_literals:
                 continue  # counted as a literal operand, not as what it holds
             if isinstance(node, (ast.BinOp, ast.Call)) and oracle.literal(node)[0]:
@@ -597,6 +650,8 @@ def constructs(*texts: str) -> set[str]:
                 found.add("NaN literal" if nan else "arithmetic literal")
             if isinstance(node, ast.Compare):
                 terms = [node.left, *node.comparators]
+                if any(map(oracle.literal_error, terms)):
+                    found.add("raising literal")
                 if len(node.ops) > 1:
                     found.add("chained comparison")
                     if any(

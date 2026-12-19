@@ -35,6 +35,7 @@ Realistic conditions with several variables, such as an access guard that loses 
 |---|---|---|
 | NaN and negation | `x < 5` against `not x >= 5` differ only for `NaN`; `x == x` is false for `NaN` | `test_case_2_only_nan`, `test_case_5_negated_comparison`, `test_case_6_self_equality`, `test_case_71_every_witness_is_nan`, `test_case_104_nan_note_with_one_witness`, `test_only_nan_separates_a_negated_comparison` |
 | Literals | `0` against `False` and `x and 0` against `False` are `SAME` with no assumption; `1 < "a"` and `[] in {1}` raise `TypeError` | `test_case_116_constant`, `test_case_117_constant_operand`, `test_case_118_comparison_of_constants`, `test_case_119_constant_comparison_raises`, `test_literal_operands_are_pythons_own` |
+| `bool()` and literals that raise | `bool(x)` against `not not x` is `SAME`; `x in {[]}` and `x == 1/0` against `False` are `DIFFERENT (crash)`, with `TypeError` and `ZeroDivisionError`; in `x.a == 1/0` the left side fails first. `bool(x) == True`, `x == 9**9**9` and `x + 1 == 1/0` stay unknown parts | `test_bool_stands_for_its_operand`, `test_bool_compared_with_a_literal_stays_an_unknown_call`, `test_comparison_with_a_raising_literal_gives_its_error`, `test_verify_confirms_each_raising_comparison`, `test_left_operand_is_evaluated_first`, `test_parts_that_stay_unknown`, `test_blame_needs_the_operand_of_bool` |
 | Neighbouring floats | no `int` or `float` lies between `1.0` and `1.0000000000000002`, so `x > 1.0` and `x >= 1.0000000000000002` are `SAME` | `test_case_44_neighbouring_floats`, `test_nothing_lies_between_neighbouring_floats`, `test_case_34_huge_float`, `test_case_35_infinity` |
 | Ints past 2^53 | `x > 9007199254740993` against `x >= 9007199254740994` is `SAME`; an int above every float is still exact | `test_case_45_ints_past_2_to_53`, `test_big_ints_are_exact`, `test_case_113_int_past_every_float` |
 | Short-circuit crashes: `AttributeError` | a `None` guard moved after `x.flag`, or a `None` inside a path | `test_case_11_guard_after_use`, `test_case_96_none_inside_path` |
@@ -103,7 +104,7 @@ MAYBE (boundary)
   assumes x == [] gives a fixed yes/no without error
 ```
 
-`x in {}`, `x in set()`, `float("nan")`, `float("inf")`, arithmetic on number literals and a step between two literals in a chain are no longer on this list: they stand for their value. That doesn't make them simply `False`. A list can't be hashed, text can't be compared with a number, and in a chain `x` is compared first:
+`x in {}`, `x in set()`, `float("nan")`, `float("inf")`, arithmetic on number literals and a step between two literals in a chain are no longer on this list: they stand for their value. Nor is a comparison with a literal that always raises (`x == 1/0`, `x in {[]}`), which gives that error. That doesn't make them simply `False`. A list can't be hashed, text can't be compared with a number, and in a chain `x` is compared first:
 
 ```
 $ flipline check 'x in set()' 'False'
