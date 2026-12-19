@@ -83,3 +83,5 @@ Decisions not already in `SPEC.md`, one line each.
 - Review: JSON is printed in plain ASCII with `\u` escapes, so it is valid in every console encoding. When the reader closes the pipe early, the command ends quietly with the exit code of its result.
 - Review: `python -m flipline` and the `flipline` script start in `__main__.py`, so Ctrl-C while the modules load also exits 130 without a traceback.
 - Review: a condition that starts with `-` and has no spaces needs `--` first (`flipline check -- "-1<x" "x>-1"`), as `argparse` reads it as an option. `"-1 < x"` works as it is.
+- Evidence: `scripts/celery_history.py` builds the Celery repository for `acceptance.sh` from the fixtures, so the script needs no network beyond `pip`.
+- Evidence: `scripts/real_world.py` skips merges, so each edit counts once. A changed condition is "with opaque parts" if anything but an unknown call is treated as a fixed yes/no; a condition with only unknown calls counts as fully modelled.
