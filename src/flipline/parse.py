@@ -328,7 +328,7 @@ def _comparison_uses(
     uses: list[Use] = []
     operands = [node.left, *node.comparators]
     if _raises(node.left):
-        return uses  # nothing after it is evaluated
+        return _unreached(operands[1:])
     for index, (left, op, right) in enumerate(zip(operands, node.ops, operands[1:])):
         if _raises(right):
             # Python evaluates the left side first, so `x.a == 1 / 0` for `x=None` is
@@ -337,7 +337,8 @@ def _comparison_uses(
                 if not _is_subject(left):
                     return None
                 uses.append(_use("truth", left))
-            break
+            rest = _unreached(operands[index + 2 :])
+            return None if rest is None else uses + rest
         match _literal(left), _literal(right):
             case (known,), (other,):
                 try:
@@ -351,6 +352,21 @@ def _comparison_uses(
         if use is None:
             return None
         uses.append(use)
+    return uses
+
+
+def _unreached(operands: list[ast.expr]) -> list[Use] | None:
+    """Return the uses of the operands after one that always raises.
+
+    Python never evaluates them, but each reference still gets its candidates
+    (SPEC.md 4), so a witness names it and its replay assigns it.
+    """
+    uses = []
+    for operand in operands:
+        if _is_subject(operand):
+            uses.append(_use("truth", operand))
+        elif not _made_of_literals(operand):
+            return None
     return uses
 
 
