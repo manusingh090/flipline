@@ -21,31 +21,48 @@ def verdict_lines(
     if verdict.reason is not None:
         head = f"{verdict.kind}: {verdict.reason}"
         return [head] if checks is None else [head, no_replay]
-    head = verdict.kind
-    if verdict.witness is not None:
-        head += f" ({verdict.witness.label})"
-    for note in verdict.notes:
-        if note.startswith("only "):
-            head += f", {note}"
-    lines = [head]
+    lines = [_head(verdict)]
     if verdict.kind == "SAME":
         lines.append(f"  checked {verdict.cases_checked} cases")
     for number, witness in enumerate(verdict.witnesses, start=1):
-        if number > 1:
-            lines.append(f"  witness {number} ({witness.label})")
-        lines += [
-            f"  {assignments(witness.values) or '(no variables)'}",
-            f"  old: {outcome_text(witness.old)}",
-            f"  new: {outcome_text(witness.new)}",
-        ]
-        if verdict.kind == "DIFFERENT":
-            lines.append(f"  replay: {replay_command(old, new, witness.values)}")
-        if checks:
-            lines.append(_verified_line(checks[number - 1]))
+        check = checks[number - 1] if checks else None
+        lines += _witness_lines(verdict, number, witness, old, new, check)
     lines += [f"  note: {n}" for n in verdict.notes if not n.startswith("only ")]
     lines += [f"  {assumption}" for assumption in verdict.assumptions]
     if checks is not None and not checks:
         lines.append(no_replay)
+    return lines
+
+
+def _head(verdict: Verdict) -> str:
+    head: str = verdict.kind
+    if verdict.witness is not None:
+        head += f" ({verdict.witness.label})"
+    # An `only if` note speaks about every disagreeing case, so it belongs to the
+    # verdict, not to one witness (SPEC.md 5.5).
+    only = [note for note in verdict.notes if note.startswith("only ")]
+    return ", ".join([head, *only])
+
+
+def _witness_lines(
+    verdict: Verdict,
+    number: int,
+    witness: Witness,
+    old: str,
+    new: str,
+    check: Verification | None,
+) -> list[str]:
+    lines = [] if number == 1 else [f"  witness {number} ({witness.label})"]
+    lines += [
+        f"  {assignments(witness.values) or '(no variables)'}",
+        f"  old: {outcome_text(witness.old)}",
+        f"  new: {outcome_text(witness.new)}",
+    ]
+    # A MAYBE depends on answers of calls that a replay can't run (SPEC.md 5.4).
+    if verdict.kind == "DIFFERENT":
+        lines.append(f"  replay: {replay_command(old, new, witness.values)}")
+    if check is not None:
+        lines.append(_verified_line(check))
     return lines
 
 
