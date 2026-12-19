@@ -15,8 +15,9 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 # Terms in one family share a root, so guards such as `user is not None and
-# user.age > 18` come up often. Of the mixes that section 3.2 rejects, only one can
-# come from a family: a name looked up in a set and also followed by steps.
+# user.age > 18` come up often. Of the mixes that section 3.2 rejects, two can come
+# from a family: a name followed by steps that is also looked up in a set, or also
+# compared with a number or a text.
 FAMILIES = (
     ("x",),
     ("x", "y"),

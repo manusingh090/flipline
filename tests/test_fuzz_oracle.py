@@ -61,6 +61,22 @@ CAN_DISAGREE = [
     ("is_valid(x)", "is_valid(y)"),
     ("obj.count() > 3", "obj.count() >= 4"),
     ("x is 5", "x == 5"),
+    ("x.a and x", "x.a"),
+    ("x.user.a and x.user", "x.user.a"),
+    (
+        "x is not None and not x and x.a and (x.b or True)",
+        "x is not None and not x and x.a",
+    ),
+]
+# Only an object that counts as false shows the difference (SPEC.md row 114).
+NEEDS_FALSE_OBJECT = [
+    ("x.a and x", "x.a", "F(a=True)"),
+    ("x.user.a and x.user", "x.user.a", "N(user=F(a=True))"),
+    (
+        "x is not None and not x and x.a and (x.b or True)",
+        "x is not None and not x and x.a",
+        "F(a=True)",
+    ),
 ]
 
 
@@ -111,10 +127,29 @@ def test_outcomes_are_pythons_own(
     assert oracle.real_outcome(text, values) == expected
 
 
+@pytest.mark.parametrize(("old", "new", "only"), NEEDS_FALSE_OBJECT)
+def test_objects_that_count_as_false_are_drawn(old: str, new: str, only: str) -> None:
+    search = oracle.Search(old, new)
+    assert search.complete
+    found = [repr(disagreement.values["x"]) for disagreement in search]
+    assert found == [repr(oracle.rebuild(only))]
+    values = {"x": oracle.rebuild(only)}
+    assert oracle.real_outcome(old, values) != oracle.real_outcome(new, values)
+    plain = {"x": oracle.rebuild(only.replace("F(", "N("))}
+    assert oracle.real_outcome(old, plain) == oracle.real_outcome(new, plain)
+
+
 def test_replay_texts_become_values() -> None:
     assert oracle.rebuild("N(user={'x': 1.5})") == SimpleNamespace(user={"x": 1.5})
     assert oracle.rebuild('float("-inf")') == -math.inf
     assert type(oracle.rebuild("object()")) is object
+    false = oracle.rebuild("F(a=True)")
+    assert isinstance(false, SimpleNamespace)
+    assert not false
+    assert false.a is True
+    assert repr(false) == "F(a=True)"
+    nested = oracle.rebuild("N(user=F(), d={'k': F(b=0)})")
+    assert nested and not nested.user and not nested.d["k"]
 
 
 @pytest.mark.parametrize(
@@ -145,16 +180,26 @@ def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
         ("len(u.name) > 0 and u.age > 1", "u['x'].a or u", {"attr and key"}),
         ("len(u.name) > 0 and u.age > 1", "u.d['x'].a or u", set()),
         ("len(x) > 0", "f(x.a) and x.a < y['b'] and g(x[0])", set()),
-        ("x[0] == '#' and x in {'b'}", "x[0] == '#'", {"set and key"}),
-        ("x[0] == '#'", "x not in {'b'}", {"set and key"}),
+        ("x[0] == '#' and x in {'b'}", "x[0] == '#'", {"set and key", "text and key"}),
+        ("x[0] == '#'", "x not in {'b'}", {"set and key", "text and key"}),
         ("x.a == x.a", "x in {None}", {"set and attr"}),
-        ("x.a.b and x.a in {1}", "True", {"set and attr"}),
-        ("x.a['b'] and x.a in {1}", "x", {"set and key"}),
+        ("x.a.b and x.a in {1}", "True", {"set and attr", "number and attr"}),
+        ("x.a['b'] and x.a in {1}", "x", {"set and key", "number and key"}),
         ("x.a.b and x.a.b in {1}", "x and x.a", set()),
-        ("x.a in {1} and x.b in {1}", "x in (1, 2) or x in [1]", set()),
+        ("x.a in {1} and x.b in {1}", "x in (True, None) or x in [False]", set()),
+        ("x.a in {1} and x.b in {1}", "x in (1, 2) or x in [1]", {"number and attr"}),
         ("len(x.a) in {1} and x.a in {'b'}", "x.b", set()),
         ("f(x.a) and x in {1}", "x.a < y", set()),
         ("x.a and x in {y}", "x in {1} < 2", set()),
+        ("x > 0 and x.real == 5", "x > 0 and False", {"number and attr"}),
+        ("x == 'ab' and x[0] == 'a'", "x == 'ab' and False", {"text and key"}),
+        ("u.n['k'] and 0 <= u.n < 1.5", "True", {"number and key"}),
+        ("u.t in ('a', None)", "u.t.a", {"text and attr"}),
+        ("x == -1", "x[0]", {"number and key"}),
+        ("x is not None and x.a", "x == None or x != True", set()),
+        ("x is True or x.a", "x in (None, False) or x[0] in {1}", {"attr and key"}),
+        ("len(x) == 2", "x == x and x.a", {"len and attr"}),
+        ("x < y and x.a", "x is 5 or x in 'abc' or f(x) > 1", set()),
     ],
 )
 def test_conflicting_uses_follow_section_3_2(
