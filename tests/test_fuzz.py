@@ -26,6 +26,7 @@ from test_fuzz_grammar import (
     CONSTRUCTS,
     conditions,
     constructs,
+    literal_conditions,
     pairs,
     supported_conditions,
     vocabularies,
@@ -35,6 +36,7 @@ from test_fuzz_reports import LABELS, ONLY_FRACTIONS, check_report
 # Small enough that a pair with no mismatch is searched in milliseconds.
 BUDGET = 3_000
 NORMAL_EXAMPLES = 500
+LITERAL_EXAMPLES = 200
 SLOW_SHARDS = 16
 SLOW_EXAMPLES_PER_SHARD = 7_500
 VALUES_PER_CONDITION = 20
@@ -45,6 +47,7 @@ CONCRETE = (
     *("x ** 2 > a", "-a < b", "a in b", "a not in (b, x)", "'a' in x", "x in [a, 1]"),
     *("a is b", "a is not None", "(a if x else b) == 1", "0 < a in (1, 2)"),
     *("x[0] == a", "x['a']", "x.a > b", "len(x) > 1", "0 < x < 1", "x in {1, 2}"),
+    *("1 < 'a'", "[] in {1}", "not (0, None)", "{'a': [1]} == {'a': [1]}", "{[]}"),
 )
 ANSWERED = ("SAME", "DIFFERENT", "MAYBE")
 SAID = (*(f"label {label}" for label in LABELS), "only if NaN", ONLY_FRACTIONS)
@@ -76,6 +79,11 @@ def judge(old: str, new: str, max_witnesses: int = 1):
     verdict = check(old, new, budget=BUDGET, max_witnesses=max_witnesses)
     unknown = oracle.unknown_parts(old, new)
     conflicting = oracle.conflicts(old, new)
+    if not oracle.Pair(old, new).variables:
+        # Only literal operands (3.1): one combination, evaluated exactly.
+        assert verdict.kind in ("SAME", "DIFFERENT"), f"{verdict.kind} without names"
+        assert verdict.cases_checked == 1, verdict.cases_checked  # empty product
+        assert not verdict.assumptions, verdict.assumptions
     if verdict.kind == "UNSUPPORTED" or conflicting:
         assert conflicting, f"UNSUPPORTED without cause: {verdict.reason}"
         assert verdict.kind == "UNSUPPORTED", f"{verdict.kind} despite {conflicting}"
@@ -151,6 +159,8 @@ def judge_many(counts: Counter[str], examples: int, shard: int | None = None) ->
             counts["UNSUPPORTED"] += 1
             return
         names = {"pairs", *constructs(*pair)}
+        if not oracle.Pair(*pair).variables:
+            names.add("literals only")
         if has_nan(verdict):
             names.add("NaN")
         said = {f"label {witness.label}" for witness in verdict.witnesses}
@@ -166,7 +176,7 @@ def judge_many(counts: Counter[str], examples: int, shard: int | None = None) ->
 def table(counts: Counter[str]) -> str:
     kinds = (*ANSWERED, "UNKNOWN")
     lines = [f"{'construct':<20}{'pairs':>9}" + "".join(f"{k:>11}" for k in kinds)]
-    for name in (*CONSTRUCTS, "NaN", "pairs"):
+    for name in (*CONSTRUCTS, "literals only", "NaN", "pairs"):
         cells = "".join(f"{counts[f'{name} {kind}']:>11}" for kind in kinds)
         lines.append(f"{name:<20}{counts[name]:>9}{cells}")
     lines += [f"{name:<30}{counts[name]:>9}" for name in SAID]
@@ -180,7 +190,7 @@ def assert_covered(counts: Counter[str], each: int) -> None:
     assert answered >= 0.8 * counts["pairs"], table(counts)
     assert counts["NaN"] >= max(1, each // 5), table(counts)
     assert counts["UNSUPPORTED"] >= max(1, each // 5), table(counts)
-    for name in SAID:
+    for name in (*SAID, "literals only SAME", "literals only DIFFERENT"):
         assert counts[name] >= max(1, each // 5), f"{name}\n{table(counts)}"
     for name in (*CONSTRUCTS, *(f"pairs {kind}" for kind in ANSWERED)):
         assert counts[name] >= each, f"{name}\n{table(counts)}"
@@ -267,6 +277,19 @@ def test_concrete_mode_agrees_with_eval(left: str, right: str, both: bool) -> No
         real = oracle.real_outcome(text, values)
         reported = evaluated(text, values, {}, concrete=True)
         assert same_outcome(real, reported), (real, reported, values)
+
+
+@searching(LITERAL_EXAMPLES)
+@given(literal_conditions(), st.sampled_from(("True", "False", "x", "not x")))
+def test_literal_operands_are_pythons_own(text: str, other: str) -> None:
+    """SPEC.md 3.1: an operand made only of literals has the value Python gives,
+    errors included, in both modes; and a pair of them is never `MAYBE`."""
+    real = oracle.real_outcome(text, {})
+    for concrete in (False, True):
+        reported = evaluated(text, {}, {}, concrete)
+        assert same_outcome(real, reported), (real, reported, concrete)
+    judge(text, other, max_witnesses=3)
+    judge(f"x and ({text})", f"({text}) and x")
 
 
 # --- replays (6.3) -----------------------------------------------------------
