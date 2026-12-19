@@ -6,6 +6,8 @@ Items that a matrix row already shows are not repeated here.
 """
 
 import ast
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -178,3 +180,25 @@ def test_not_handled_parts_treated_as_a_fixed_answer(tmp_path: Path, part: str) 
     if part == "x in {}":
         # Why it is not simply False.
         assert real(part, x=[]) == "TypeError"
+
+
+# Exact values strictly between 1.0 and the next float, where no float lies (4.1).
+BETWEEN_FLOATS = ("x > 1.0", "x >= 1.0000000000000002")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "value"),
+    [
+        ("x == 1 or x > 1", "x >= 1", 1 + 0j),
+        ("x == x and x >= 1", "x >= 1", Decimal("NaN")),
+        (*BETWEEN_FLOATS, Fraction(1) + Fraction(1, 2**60)),
+        (*BETWEEN_FLOATS, Decimal("1.0000000000000001")),
+    ],
+    ids=["complex", "decimal_nan", "fraction", "decimal"],
+)
+def test_not_handled_other_number_types(
+    tmp_path: Path, old: str, new: str, value: object
+) -> None:
+    result = check(old, new, cwd=tmp_path, verdict="SAME")
+    assert result.data["assumptions"] == []
+    assert real(old, x=value) != real(new, x=value)
