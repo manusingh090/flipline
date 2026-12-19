@@ -747,10 +747,13 @@ def test_bool_stays_a_call_where_bool_is_a_name() -> None:
         ("len(x) < 1 % 0", {"x": ["len truth []"]}),
         ("x > 1 / 0", {"x": ["truth []"]}),
         ("-(1 // 0) < 0", {}),
-        ("1/0 == x", {}),
+        ("1/0 == x", {"x": ["truth []"]}),
+        ("1/0 == x.b < y.a", {"x.b": ["truth []"], "y.a": ["truth []"]}),
+        ("x < 5 < 1/0 < y", {"x": ["order [5]"], "y": ["truth []"]}),
+        ("1/0 == 2/0", {}),
         ("[1] == 1/0", {}),
         ("0 < x < 1/0", {"x": ["order [0]"]}),
-        ("1 < 2 < 1/0 < x", {}),
+        ("1 < 2 < 1/0 < x", {"x": ["truth []"]}),
         ("x is {1: 2, []: 3}", {"x": ["truth []"]}),
     ],
 )
@@ -764,7 +767,10 @@ def test_a_comparison_with_a_literal_that_always_raises_is_evaluated(
 
 @pytest.mark.parametrize(
     "source",
-    ["x == 9**9**9", "x == [1, 2]", "x + 1 == 1/0", "x == [9**9**9, 1/0]", "x < 'a'"],
+    [
+        *("x == 9**9**9", "x == [1, 2]", "x + 1 == 1/0", "x == [9**9**9, 1/0]"),
+        *("x < 'a'", "1/0 == x + 1", "x < 1/0 < y + 1"),
+    ],
 )
 def test_literals_that_have_a_value_or_cant_be_computed_stay_opaque(
     source: str,
