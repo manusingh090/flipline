@@ -69,3 +69,17 @@ Decisions not already in `SPEC.md`, one line each.
 - Step 7: a file over 5 MiB (5 * 1024 * 1024 bytes) on either side is skipped. A file that does not parse is skipped, the new version checked first. A commit without condition changes prints `no conditions changed`.
 - Step 7: `diff` of a first commit lists all its conditions as added. A first parent that is missing because the clone is shallow exits 66 and says to run `git fetch --unshallow` (row 85).
 - Steps 7 and 8: Git runs with `core.quotepath=off`, `log.showSignature=false` and `diff.relative=false`, so the user's settings cannot change what Flipline reads, and `--repo` may be any folder inside the repository.
+- Review: `git` is started by its full path, found in the absolute folders of PATH. Started by its bare name, Windows first looks in the current folder, so a `git.exe` in an analysed project would run.
+- Review: on a timeout Git is ended without waiting for programs it started, such as ssh; on Windows `taskkill` ends those too.
+- Review: `GIT_DIR`, `GIT_WORK_TREE` and `GIT_COMMON_DIR` are not passed on, so `--repo` always decides. Paths are passed with `--literal-pathspecs`, so `a[1].py` is one file and not a pattern.
+- Review: `diff` lists changed files with `git diff --raw -M` instead of `--name-status -M`: the same files, plus their blob ids. Reading by blob id works for file names Windows cannot pass on, and shows which entries are submodules; those are left out.
+- Review: the text output of `diff` shows unprintable characters in a file name as escapes, so a name cannot fake a report line. JSON has the exact name.
+- Review: a file whose coding cookie names a codec that is not for text (`rot13`) is `skipped: does not parse at line 1`, as Python itself refuses it.
+- Review: pairing by similarity compares only texts whose letters in common allow a result that matters. A test checks it against the rule written out in full.
+- Review: the `only if` note names the part that is NaN as the condition writes it: `only if user.age is NaN`.
+- Review: if a pair uses `len` as a variable, `len(x)` is an unknown call, so the verdict is never `DIFFERENT`. `__debug__` is an opaque part, because Python lets nothing be assigned to it.
+- Review: the rank of an object or dict is its kind, then its place among the objects and dicts of the list: fewer missing children first, then the smaller sum of the children's ranks. Before, a missing child put an object after every fraction and NaN, against section 6.1.
+- Review: concrete mode hashes the elements of a set or dict in Python's order: after evaluating all of them in a small one, one by one in a large one.
+- Review: JSON is printed in plain ASCII with `\u` escapes, so it is valid in every console encoding. When the reader closes the pipe early, the command ends quietly with the exit code of its result.
+- Review: `python -m flipline` and the `flipline` script start in `__main__.py`, so Ctrl-C while the modules load also exits 130 without a traceback.
+- Review: a condition that starts with `-` and has no spaces needs `--` first (`flipline check -- "-1<x" "x>-1"`), as `argparse` reads it as an option. `"-1 < x"` works as it is.
