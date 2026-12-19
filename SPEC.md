@@ -168,7 +168,7 @@ The number of combinations is computed **before** enumerating: the product, over
 
 | Verdict / class | Meaning | Exit |
 |---|---|---|
-| `SAME` | All combinations agree. Always prints `checked <n> cases` and any assumptions (unknown calls, nodes with more than 4 children). | 0 |
+| `SAME` | All combinations agree. Always prints `checked <n> cases` (`checked 1 case` for one) and any assumptions (unknown calls, nodes with more than 4 children). | 0 |
 | `DIFFERENT` | A combination disagrees. Shows witness, both outcomes, kind label, replay command. | 1 |
 | `MAYBE` | A disagreement exists, but the conditions contain unknown calls (4.8). Shows the combination and the assumed call answers. | 2 |
 | `UNKNOWN` | Over budget, length too large, history lost, ambiguous match. Gives the reason. | 3 |
