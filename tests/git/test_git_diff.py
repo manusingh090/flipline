@@ -1,5 +1,7 @@
+import hashlib
 import json
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -359,3 +361,41 @@ def test_hex_and_zero_numbers_of_any_length_stay_readable(
     code, out = run(capsys, repo, "HEAD", "--json")
     assert [item["verdict"] for item in json.loads(out)] == ["DIFFERENT", "DIFFERENT"]
     assert code == 1
+
+
+def test_thousands_of_edited_conditions_on_one_name_are_listed_at_once(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = "".join(f"    if x > {i}:\n        return {i}\n" for i in range(2000))
+    repo.commit({"a.py": "def f(x):\n" + body})
+    repo.commit({"a.py": "def f(x):\n" + body.replace("if x > ", "if x >= ")})
+    start = time.perf_counter()
+    code, out = run(capsys, repo, "HEAD", "--json")
+    seconds = time.perf_counter() - start
+    reasons = [item["reason"].split(":")[0] for item in json.loads(out)]
+    assert code == 3
+    assert reasons == ["removed"] * 2000 + ["added"] * 2000 + [
+        "ambiguous condition match"
+    ]
+    # Comparing them all by similarity took minutes for 10,000 (SPEC.md 7).
+    assert seconds < 30
+
+
+@pytest.mark.parametrize(("count", "paired"), [(500, True), (501, False)])
+def test_similarity_pairs_up_to_250000_comparisons(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str], count: int, paired: bool
+) -> None:
+    # Unrelated names, and another attribute in each: only rule 4 can pair them.
+    names = [
+        f"n{hashlib.sha256(str(i).encode()).hexdigest()[:10]}" for i in range(count)
+    ]
+    old = "".join(f"    if {name}.u > 1:\n        pass\n" for name in names)
+    new = "".join(f"    if {name}.v > 1:\n        pass\n" for name in names)
+    repo.commit({"a.py": "def f():\n" + old})
+    repo.commit({"a.py": "def f():\n" + new})
+    code, out = run(capsys, repo, "HEAD", "--json")
+    verdicts = Counter(str(item["verdict"]) for item in json.loads(out))
+    if paired:
+        assert (code, verdicts) == (1, {"DIFFERENT": count})
+    else:
+        assert (code, verdicts) == (3, {"None": 2 * count, "UNKNOWN": 1})
