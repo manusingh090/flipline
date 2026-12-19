@@ -2,6 +2,8 @@
 
 **Discipline: Precision** (Code Olympics Winter Championship 2026)
 
+[![CI](https://github.com/manusingh090/flipline/actions/workflows/ci.yml/badge.svg)](https://github.com/manusingh090/flipline/actions/workflows/ci.yml) Test coverage: 98% of lines and branches.
+
 `git blame` shows who changed a line. Flipline shows which commit changed the answer.
 
 Flipline reads the `if`, `elif` and `while` conditions of Python code. It checks whether two versions of a condition agree for every value in its model of Python values, and if not, gives an input where they differ that you can run in plain Python.
@@ -9,21 +11,6 @@ Flipline reads the `if`, `elif` and `while` conditions of Python code. It checks
 - **Try it in your browser, nothing to install:** <https://manusingh090.github.io/flipline/>
 <!-- The link works once GitHub Pages is on: Settings > Pages > Deploy from a branch > main, /docs. -->
 - **Demo video:** _link to be added_
-
-**What the answers promise.** `DIFFERENT` always comes with a real input, and the replay shows the difference in plain Python. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It is not a proof for every Python object. Custom `==`, unknown calls that raise, and the other cases under [Not handled](#not-handled) can make it wrong, and an answer that relies on an assumption prints it.
-
-## Install and test
-
-Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime. From a clone of this repository:
-
-```
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -e ".[dev]"
-python3 -m pytest
-```
-
-On Windows, use `python` instead of `python3` and `.venv\Scripts\activate` for the second line.
 
 ## The Celery story
 
@@ -57,6 +44,44 @@ $ flipline blame celery/app/amqp.py:587 --repo celery --rev 0e500e09c --case 'ex
 The repair, `767e6b994`, reached the main line through the merge `3af6a635c`, so that is where the answer flipped back.
 
 </details>
+
+## A second real bug: Django
+
+In June 2022, Django's `bulk_update()` checked its `batch_size` with `batch_size is not None and batch_size < 0`, under the message "Batch size must be a positive integer". So `0` got through. Commit `4996eaa7b5` changed `<` to `<=`:
+
+```
+$ flipline check 'batch_size is not None and batch_size < 0' 'batch_size is not None and batch_size <= 0'
+DIFFERENT (boundary)
+  batch_size=False
+  old: False
+  new: True
+  replay: python3 -c 'import types; N = types.SimpleNamespace
+def r(f):
+  try: return bool(f())
+  except Exception as e: return f"ERROR({type(e).__name__})"
+batch_size = False
+print(r(lambda: (batch_size is not None and batch_size < 0)))
+print(r(lambda: (batch_size is not None and batch_size <= 0)))'
+```
+
+To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both versions of the file are in `tests/fixtures/django`.
+
+## What the answers promise
+
+`DIFFERENT` always comes with a real input, and the replay shows the difference in plain Python. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It is not a proof for every Python object. Custom `==`, unknown calls that raise, and the other cases under [Not handled](#not-handled) can make it wrong, and an answer that relies on an assumption prints it.
+
+## Install and test
+
+Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime. From a clone of this repository:
+
+```
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e ".[test]"
+python3 -m pytest
+```
+
+On Windows, use `python` instead of `python3` and `.venv\Scripts\activate` for the second line. `.[test]` installs only `pytest` and `hypothesis`; `.[dev]` adds the linters and `coverage` that CI uses.
 
 ## The three commands
 
@@ -168,7 +193,7 @@ See [the Celery story](#the-celery-story) above. `--case` gives the input, and `
 | `UNKNOWN` | Flipline cannot decide, and says why | 3 |
 | `UNSUPPORTED` | the condition uses syntax Flipline does not handle, and it says which | 4 |
 
-`diff` exits with the first of 1, 2, 3 and 4 that applies to any condition. `blame` exits with 1 if the answer ever flipped. Errors use 64 (bad input), 66 (Git) and 70 (a bug in Flipline).
+`diff` exits with the first of 1, 2, 3 and 4 that applies to any condition. It also exits with 3 for a skipped file (one that does not parse or is over 5 MB) and for conditions it cannot pair with certainty (`UNKNOWN: ambiguous condition match` or `duplicate conditions`). `blame` exits with 1 if the answer ever flipped. Errors use 64 (bad input), 66 (Git) and 70 (a bug in Flipline).
 
 ## How it works
 
@@ -181,6 +206,31 @@ See [the Celery story](#the-celery-story) above. `--case` gives the input, and `
 **`UNKNOWN` instead of a guess.** If two old conditions could both be the one you asked about, Flipline stops and says so.
 
 Every further decision is in [docs/NOTES.md](docs/NOTES.md), and the full rules are in [SPEC.md](SPEC.md).
+
+## How it is built
+
+`check` goes through `parse → values → enumerate → evaluate → witness → compare → report`:
+
+- `parse.py` reads a condition with `ast`, refuses what it does not support, and collects each reference, how it is used, and the parts it cannot model.
+- `values/` gives each reference its candidate values: numbers around every literal, text, `None`, objects and dicts with and without each child, values of the wrong type.
+- `enumerate.py` walks every combination of candidates, simplest first.
+- `evaluate.py` runs a condition on one combination with Python's own operators, and turns an exception into `ERROR(<type>)`.
+- `witness.py` chooses the inputs to show, labels them and writes the replay.
+- `compare.py` puts these together into a verdict with its assumptions and notes, and `report.py` prints it as text or JSON.
+
+`diff` and `blame` add `history → match → diff / blame`: `history.py` reads commits and files through `git` alone, with a time limit; `match.py` finds the conditions in each version of a file and pairs them, first by text and then by similarity; `diff.py` runs `check` on each changed pair, and `blame.py` walks back along the first-parent line and evaluates the condition for the `--case` given.
+
+## Compared with other tools
+
+Flipline evaluates with Python's own operators, gives an input as a `python3 -c` command or a pytest file, and needs only Python 3.11+ and `git`. Other ways to catch a changed condition:
+
+| | Python's own `NaN`, `None` and short-circuit behaviour | An input you can replay | What must be installed |
+|---|---|---|---|
+| An SMT solver such as z3 | only as far as you encode it. With `age` as a real number, z3 5.5.0 finds no difference in the `NaN` example above; with a 64-bit float encoding written by hand it finds `age = NaN`. As two booleans, the guard moved after `x.flag` looks the same, because the crash is not in the encoding | a model in the solver's terms, to translate back into Python | the `z3-solver` package, and an encoding of each condition |
+| Mutation testing | yes, it runs your real code, but only on the inputs your tests already use | no new input: it reports changes that no test noticed | the tool, and tests that reach the condition |
+| Code review | as far as the reviewer remembers them | no | nothing |
+
+A solver can do what Flipline cannot: it can prove that two conditions agree for every value of the types it models, and it handles arithmetic and comparisons between two variables, which Flipline treats as fixed yes/no answers.
 
 ## Guarantees and the tests behind them
 
@@ -258,6 +308,49 @@ Realistic conditions with several variables, such as an access guard that loses 
 - List and tuple indexing (`IndexError`). Integer subscripts are modelled as dict keys.
 - Unknown calls in `blame` need their answer in `--case`. Without it the walk stops with `UNKNOWN`.
 - Unknown calls compared with numbers are tried with fractions too, so they usually give `MAYBE`.
+- `len()` together with a key or attribute of the same reference is `UNSUPPORTED`.
+- `b if a else c`, `x > float("nan")`, and membership in a dict, an empty collection, a text or a list of lists (`x in {"a": 1}`, `x in {}`, `x in set()`, `x in ""`, `x in [[]]`), and `x == []`: each is treated as one fixed yes/no answer, so the result is `SAME` with that assumption printed, or `MAYBE`.
+
+The real output of each, cut with `...`:
+
+```
+$ flipline check 'len(d) > 0 and d["a"]' 'd["a"]'
+UNSUPPORTED: d used both with len() and with a key: d["a"] at line 1, column 16
+$ flipline check 'a if c else b' 'a'
+MAYBE (boundary)
+...
+  assumes a if c else b gives a fixed yes/no without error
+$ flipline check 'x > float("nan")' 'False'
+MAYBE (boundary)
+...
+  assumes x > float('nan') gives a fixed yes/no without error
+$ flipline check 'x in {"a": 1}' 'x == "a"'
+MAYBE (membership)
+...
+  assumes x in {'a': 1} gives a fixed yes/no without error
+$ flipline check 'x in {}' 'False'
+MAYBE (membership)
+...
+  assumes x in {} gives a fixed yes/no without error
+$ flipline check 'x in set()' 'False'
+MAYBE (membership)
+...
+  assumes x in set() gives a fixed yes/no without error
+$ flipline check 'x in ""' 'False'
+MAYBE (membership)
+...
+  assumes x in '' gives a fixed yes/no without error
+$ flipline check 'x in [[]]' 'False'
+MAYBE (membership)
+...
+  assumes x in [[]] gives a fixed yes/no without error
+$ flipline check 'x == []' 'False'
+MAYBE (boundary)
+...
+  assumes x == [] gives a fixed yes/no without error
+```
+
+`x in {}` is not simply `False`: `[] in {}` raises `TypeError`, because a list can't be hashed. Treating it as a fixed answer keeps Flipline from giving a wrong `SAME`.
 
 ## Testing it yourself
 
@@ -265,7 +358,7 @@ Realistic conditions with several variables, such as an access guard that loses 
 |---|---|---|
 | `python3 -m pytest` | all 1,575 tests except the slow fuzz run | 67 to 124 s in CI, on Python 3.11, 3.12, 3.13 and 3.14 |
 | `python3 -m pytest tests/test_hostile.py -v` | 63 tests with hostile input and broken repositories | 4.4 s in CI, together with the 43 `--verify` and realistic tests |
-| `coverage run -m pytest && coverage report` | the same tests, counting the lines and branches of `src/` they reach | 148 s in CI, where it fails under 95% |
+| `coverage run -m pytest && coverage report` | after `pip install -e ".[dev]"`: the same tests, counting the lines and branches of `src/` they reach | 148 s in CI, where it fails under 95% |
 | `python3 -m pytest -m slow` | compares 120,000 random condition pairs with Python's `eval`, including the label, order and notes of the inputs shown | 6 minutes on the laptop with its 20 parts split over 14 processes |
 | `python3 scripts/planted_bugs.py` | plants 18 bugs in a copy of the source, one at a time, and checks that the tests notice | 36 s in CI, in a job of its own |
 | `python3 scripts/check_readme.py` | runs every `$ flipline` example in this README and compares the output with the one shown | 9 s on the laptop |
