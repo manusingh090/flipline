@@ -142,8 +142,8 @@ def pair(old: list[Found], new: list[Found]) -> Pairing:
 
 
 def pair_the_rest(result: Pairing, left: list[Found], right: list[Found]) -> None:
-    """Rules 2 to 5 of SPEC.md section 7, for conditions whose texts all differ."""
-    for rule in (_same_parts_pairs, _similar_pairs, _last_pair):
+    """Rules 2 to 6 of SPEC.md section 7, for conditions whose texts all differ."""
+    for rule in (_same_parts_pairs, _same_shape_pairs, _similar_pairs, _last_pair):
         found_pairs = rule(left, right)
         result.pairs.extend(found_pairs)
         taken = {found for pair in found_pairs for found in pair}
@@ -166,6 +166,31 @@ def _same_parts_pairs(old: list[Found], new: list[Found]) -> list[tuple[Found, F
     new_forms = _unique_by(new, _parts_form)
     common = old_forms.keys() & new_forms.keys()
     return [(old_forms[form], new_forms[form]) for form in sorted(common)]
+
+
+def _same_shape_pairs(old: list[Found], new: list[Found]) -> list[tuple[Found, Found]]:
+    # A run of conditions such as `x1 < 1` to `x89 < 1`, all changed to `<=`, has
+    # no pair a clear 0.1 ahead by similarity, but each shape occurs only once.
+    old_shapes = _unique_by(old, _shape)
+    new_shapes = _unique_by(new, _shape)
+    common = old_shapes.keys() & new_shapes.keys()
+    return [(old_shapes[shape], new_shapes[shape]) for shape in sorted(common)]
+
+
+def _shape(text: str) -> str | None:
+    """The condition's tree with every comparison operator and literal masked."""
+    tree = _tree(text)
+    if tree is None:
+        return None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Compare):
+            node.ops = [ast.Eq() for _ in node.ops]
+        elif isinstance(node, ast.Constant):
+            node.value = ...
+    try:
+        return ast.dump(tree)
+    except RecursionError:
+        return None
 
 
 def _unique_by(
@@ -311,13 +336,20 @@ def ratio(a: str, b: str) -> Fraction:
     return Fraction(2 * matches, len(a) + len(b))
 
 
-Followed = Found | Literal["introduced", "ambiguous"]
+@dataclass(frozen=True)
+class Rewritten:
+    """The older version has conditions left unpaired, so this one may come from them."""
+
+    unpaired: tuple[str, ...]
+
+
+Followed = Found | Rewritten | Literal["introduced", "ambiguous"]
 
 
 def follow(tracked: Found, newer: list[Found], older: list[Found]) -> Followed:
     """Find a condition in the older version of its function (SPEC.md 8, step 3).
 
-    It was introduced if nothing in the older version is even similar to it.
+    It was introduced if the older version has no unpaired condition at all.
     """
     pairing = pair(older, newer)
     for old, new in pairing.pairs:
@@ -327,4 +359,6 @@ def follow(tracked: Found, newer: list[Found], older: list[Found]) -> Followed:
         return "ambiguous"
     if any(ratio(old.text, tracked.text) >= MIN_RATIO for old in pairing.removed):
         return "ambiguous"
+    if pairing.removed:
+        return Rewritten(tuple(old.text for old in pairing.removed))
     return "introduced"

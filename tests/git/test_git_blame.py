@@ -367,3 +367,38 @@ def test_a_path_from_a_subfolder_gets_a_hint(
     assert main(["blame", "nowhere.py:2", "--repo", folder, "--case", "x=1"]) == 66
     assert capsys.readouterr().err == "error: nowhere.py is not in HEAD\n"
     assert main(["blame", "sub/m.py:2", "--repo", folder, "--case", "x=1"]) == 0
+
+
+def test_a_rewritten_condition_names_what_it_may_come_from(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit({"a.py": module(f="not explanation")})
+    second = repo.commit({"a.py": module(f="left == right")})
+    code, rows, _ = blame(capsys, repo, "a.py:2", "left=1, right=1")
+    assert code == 0
+    assert rows == [(short(second), "True", "possibly rewritten from: not explanation")]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "case"),
+    [
+        (
+            "not (age < 18 or banned)",
+            "age >= 18 and not banned",
+            'age=float("nan"), banned=False',
+        ),
+        ("not (x < 18 or y)", "x >= 18 and not y", 'x=float("nan"), y=False'),
+    ],
+)
+def test_de_morgan_with_nan_flips_in_blame(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str], old: str, new: str, case: str
+) -> None:
+    source = "def f(age, banned, x, y):\n    if {}:\n        return 1\n"
+    first = repo.commit({"a.py": source.format(old)})
+    second = repo.commit({"a.py": source.format(new)})
+    code, rows, _ = blame(capsys, repo, "a.py:2", case)
+    assert code == 1
+    assert rows == [
+        (short(second), "False", "<- answer flipped"),
+        (short(first), "True", "introduced"),
+    ]
