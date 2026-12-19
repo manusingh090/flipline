@@ -1,6 +1,7 @@
 import ast
 import math
 import time
+import tracemalloc
 import warnings
 
 import pytest
@@ -769,3 +770,30 @@ def test_literals_that_have_a_value_or_cant_be_computed_stay_opaque(
     source: str,
 ) -> None:
     assert parse(source).unknowns
+
+
+def test_many_large_literals_are_not_built_to_find_an_error() -> None:
+    # Each one is within the limit of one result; 700 of them would take 700 MB.
+    items = ", ".join(f'"{chr(97 + i % 26)}" * 999999' for i in range(700))
+    tracemalloc.start()
+    try:
+        condition = parse(f"x in ({items}, 1/0)")
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert condition.unknowns
+    assert peak < 50_000_000
+
+
+@pytest.mark.parametrize(
+    ("source", "evaluated"),
+    [
+        ('x == ("a" * 999999, 1/0)', True),
+        ('x == ("a" * 999999, "b" * 2, 1/0)', False),
+        ('x == ["a" * 600000 + "b" * 600000, 1/0]', False),
+    ],
+)
+def test_literals_build_at_most_a_million_items_in_all(
+    source: str, evaluated: bool
+) -> None:
+    assert (not parse(source).unknowns) is evaluated

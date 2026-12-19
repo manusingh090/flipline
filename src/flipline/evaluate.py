@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator, Mapping
 from typing import Any, Final
 
 from flipline.errors import Undecided
-from flipline.literals import is_huge
+from flipline.literals import MAX_RESULT_SIZE, is_huge
 from flipline.parse import Condition, is_unknown_call, normalised_text, raised_by
 from flipline.verdicts import Err, Ok, Outcome
 
@@ -96,7 +96,7 @@ def literal_error(node: ast.expr) -> Exception | None:
     None also when its value is too large to compute.
     """
     try:
-        _Values({}, {}, {}).of(node)
+        _Literals().of(node)
     except (MissingValue, Undecided):
         return None
     except Exception as error:  # noqa: BLE001 - whatever Python raises is the answer
@@ -253,6 +253,26 @@ class _Values:
     ) -> None:
         pairs = ((self.of(key), self.of(value)) for key, value in items)
         result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
+
+
+class _Literals(_Values):
+    """Values of literals alone, with a limit on all the text and items they build.
+
+    Each operation has a limit already, but many of them in one part don't, and
+    without this one `check` would build them where it used to answer yes or no.
+    """
+
+    def __init__(self) -> None:
+        super().__init__({}, {}, {})
+        self.size = 0
+
+    def of(self, node: ast.expr) -> Any:
+        value = super().of(node)
+        if isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple)):
+            self.size += len(value)
+            if self.size > MAX_RESULT_SIZE:
+                raise Undecided("a result is too large to compute")
+        return value
 
 
 def _given(values: Mapping[str, object], name: str) -> object:
