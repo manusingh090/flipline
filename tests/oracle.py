@@ -12,10 +12,12 @@ reported was seen by running both whole conditions, never inferred from groups.
 import ast
 import itertools
 import math
+import operator
 import random
 import string
 import struct
-from collections.abc import Iterable, Iterator
+import sys
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from types import CodeType, SimpleNamespace
 
@@ -28,6 +30,37 @@ MAX_OBJECTS = 400
 MAX_LENGTH = 10_000
 MAX_FREELY_MISSING = 4
 MAX_ELEMENTS = 1_000
+# Arithmetic on number literals larger than this stays opaque (SPEC.md section 13,
+# `9**9**9`). The spec names no limit, so the grammar stays far below it.
+MAX_BITS = 1_000_000
+FLOAT_TEXTS = {"inf": math.inf, "-inf": -math.inf, "nan": math.nan}
+UNARY: dict[type[ast.unaryop], Callable[[object], object]] = {
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+    ast.Invert: operator.invert,
+}
+COMPARE: dict[type[ast.cmpop], Callable[[object, object], object]] = {
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+}
+BINARY: dict[type[ast.operator], Callable[[object, object], object]] = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.LShift: operator.lshift,
+    ast.RShift: operator.rshift,
+    ast.BitOr: operator.or_,
+    ast.BitXor: operator.xor,
+    ast.BitAnd: operator.and_,
+}
 
 ORDERING = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 EQUALITY = (ast.Eq, ast.NotEq)
@@ -85,7 +118,7 @@ class Variable:
 
 def run(code: CodeType, values: dict[str, object]) -> Outcome:
     try:
-        names = {"__builtins__": {}, "len": len, "set": set}
+        names = {"__builtins__": {}, "len": len, "set": set, "float": float}
         return Outcome(bool(eval(code, names, values)))
     except (TypeError, AttributeError, LookupError, ArithmeticError) as error:
         return Outcome(None, type(error).__name__)
@@ -106,16 +139,64 @@ def rebuild(replay: str) -> object:
 # --- reading conditions ------------------------------------------------------
 
 
+class NotANumber(Exception):
+    """A part that is not made of number literals alone, or is too large."""
+
+
 def literal(node: ast.expr) -> tuple[bool, object]:
-    """Whether the node is a section 3 literal, and its value."""
+    """Whether the node is a section 3 literal, and its value.
+
+    `float("inf")`, `float("-inf")`, `float("nan")` and arithmetic on number
+    literals stand for their value, unless they raise, are too large or complex
+    (section 13). Python makes a new NaN for each `float("nan")` it runs, so the
+    value is used for borders and chain steps, never for identity.
+    """
     if isinstance(node, ast.Constant):
         known = isinstance(node.value, (bool, int, float, str, type(None)))
         return known, node.value
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-        known, value = literal(node.operand)
-        if known and is_number(value) and isinstance(node.operand, ast.Constant):
-            return True, -value  # type: ignore[operator]
-    return False, None
+    try:
+        value = number(node)
+    except (NotANumber, ArithmeticError, TypeError, ValueError):
+        return False, None
+    return is_number(value), value
+
+
+def number(node: ast.expr) -> object:
+    """The value of a part made only of number literals, or `NotANumber`."""
+    if isinstance(node, ast.Constant) and is_number(node.value):
+        return node.value
+    if is_float_call(node):
+        return FLOAT_TEXTS[node.args[0].value]  # type: ignore[attr-defined]
+    if isinstance(node, ast.UnaryOp) and type(node.op) in UNARY:
+        return UNARY[type(node.op)](number(node.operand))
+    if isinstance(node, ast.BinOp) and type(node.op) in BINARY:
+        left, right = number(node.left), number(node.right)
+        if _too_large(node.op, left, right):
+            raise NotANumber
+        return BINARY[type(node.op)](left, right)
+    raise NotANumber
+
+
+def is_float_call(node: ast.expr) -> bool:
+    """`float("inf")`, `float("-inf")` or `float("nan")`."""
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "float"
+        and len(node.args) == 1
+        and not node.keywords
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value in FLOAT_TEXTS
+    )
+
+
+def _too_large(op: ast.operator, left: object, right: object) -> bool:
+    if isinstance(left, int) and isinstance(right, int):
+        if isinstance(op, ast.Pow) and right > 0:
+            return right * max(abs(left).bit_length() - 1, 0) > MAX_BITS
+        if isinstance(op, ast.LShift):
+            return right > MAX_BITS
+    return False
 
 
 def is_literal_operand(node: ast.expr) -> bool:
@@ -123,8 +204,11 @@ def is_literal_operand(node: ast.expr) -> bool:
 
     SPEC.md 3.1: constants, unary minus, `not`, tuples, lists, sets, dicts and
     comparisons of these are evaluated exactly, errors included. "Constants" is
-    read as the literals of section 3.
+    read as the literals of section 3, which take in arithmetic on numbers and
+    `float("inf")` or `float("nan")` when they have a value.
     """
+    if literal(node)[0]:
+        return True
     if isinstance(node, ast.Constant):
         return isinstance(node.value, (bool, int, float, str, type(None)))
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.Not)):
@@ -264,9 +348,15 @@ class Pair:
     def _comparison(self, node: ast.Compare) -> ast.expr:
         terms = [node.left, *node.comparators]
         looked_in = [isinstance(op, (ast.In, ast.NotIn)) for op in node.ops]
+        reached = len(terms)
         links = zip(terms, node.ops, terms[1:], looked_in, strict=False)
-        for left, op, right, membership in links:
-            if _is_term(left) and _is_term(right) and not membership:
+        for place, (left, op, right, membership) in enumerate(links):
+            step = _literal_step(left, op, right)
+            if step is not None:
+                if not step:  # Python evaluates nothing after a false step
+                    reached = place + 2
+                    break
+            elif _is_term(left) and _is_term(right) and not membership:
                 self._test(left, lambda term, op=op: _compare(term, op, term))
             elif _is_term(left):
                 self._test(
@@ -283,9 +373,11 @@ class Pair:
         # `set()` looked in is the empty set of section 3, not an unknown call.
         replaced = [
             self._unknown(term, yes_no_only=False)
-            if _is_unknown_call(term) and not container
+            if _is_unknown_call(term) and not container and place < reached
             else term
-            for term, container in zip(terms, [False, *looked_in], strict=True)
+            for place, (term, container) in enumerate(
+                zip(terms, [False, *looked_in], strict=True)
+            )
         ]
         return ast.Compare(left=replaced[0], ops=node.ops, comparators=replaced[1:])
 
@@ -341,17 +433,40 @@ class Pair:
 
 
 def _is_unknown_call(node: ast.expr) -> bool:
-    return isinstance(node, ast.Call) and measured(node) is None
+    return isinstance(node, ast.Call) and not measured(node) and not literal(node)[0]
 
 
 def _is_term(node: ast.expr) -> bool:
-    return path(node) is not None or isinstance(node, ast.Call)
+    return path(node) is not None or (
+        isinstance(node, ast.Call) and not literal(node)[0]
+    )
+
+
+def _literal_step(left: ast.expr, op: ast.cmpop, right: ast.expr) -> bool | None:
+    """A chain's step between two literals, decided at once (section 3).
+
+    None if it is no such step; raises if Python raises on it.
+    """
+    if not isinstance(op, (*ORDERING, *EQUALITY)):
+        return None
+    (left_known, one), (right_known, other) = literal(left), literal(right)
+    if not (left_known and right_known):
+        return None
+    return bool(COMPARE[type(op)](one, other))
 
 
 def _is_modelled(node: ast.Compare, empty_set_calls: bool) -> bool:
     terms = [node.left, *node.comparators]
     links = list(zip(terms, node.ops, terms[1:], strict=False))
-    if len(links) == 1:
+    for place, link in enumerate(links):
+        try:
+            step = _literal_step(*link)
+        except TypeError:
+            return False  # section 13: the chain stays opaque
+        if step is False:
+            links = links[:place]  # never evaluated after a false step
+            break
+    if len(links) == 1 and len(node.ops) == 1:
         left, op, right = links[0]
         if isinstance(op, (ast.In, ast.NotIn)):
             inside = elements(right, empty_set_calls)
@@ -364,7 +479,9 @@ def _is_modelled(node: ast.Compare, empty_set_calls: bool) -> bool:
         if isinstance(op, (ast.Is, ast.IsNot)):
             known, value = literal(right)
             return _is_term(left) and known and isinstance(value, (bool, type(None)))
-    return all(_is_modelled_link(*link) for link in links)
+    return all(
+        _literal_step(*link) is not None or _is_modelled_link(*link) for link in links
+    )
 
 
 def _is_modelled_link(left: ast.expr, op: ast.cmpop, right: ast.expr) -> bool:
@@ -434,13 +551,18 @@ def _numbers(literals: list[int | float], rng: random.Random) -> list[object]:
         values += [number, number - 1, number + 1]
         if isinstance(number, float) and math.isfinite(number):
             values += [math.floor(number), math.ceil(number)]
+        if isinstance(number, float) and math.isinf(number):
+            # Ints past the largest float lie between it and infinity.
+            largest = int(sys.float_info.max) * (1 if number > 0 else -1)
+            values += [largest, largest + 1, largest - 1, largest * 10**10]
         try:
             near = float(number)
         except OverflowError:
             continue
         values += [near, near - 0.5, near + 0.5]
         values += [math.nextafter(near, -math.inf), math.nextafter(near, math.inf)]
-    for low, high in itertools.pairwise(sorted(set(literals))):
+    borders = sorted({number for number in literals if not is_nan(number)})
+    for low, high in itertools.pairwise(borders):
         if isinstance(low, int) and isinstance(high, int):
             values.append((low + high) // 2)
         try:

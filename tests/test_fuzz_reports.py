@@ -221,7 +221,9 @@ def use(text: str) -> tuple[type[ast.cmpop] | None, bool, ast.expr | None]:
     terms = [
         term
         for term in (left, right)
-        if isinstance(term, (ast.Name, ast.Call)) and not oracle.is_empty_set(term)
+        if isinstance(term, (ast.Name, ast.Call))
+        and not oracle.is_empty_set(term)
+        and not oracle.literal(term)[0]
     ]
     others = [term for term in (left, right) if term not in terms]
     measured = isinstance(terms[0], ast.Call)
@@ -489,6 +491,7 @@ def _subject(leaf: ast.expr) -> str | None:
         for term in terms
         if isinstance(term, (ast.Name, ast.Attribute, ast.Subscript, ast.Call))
         and not oracle.is_empty_set(term)
+        and not oracle.literal(term)[0]
     }
     return min(subjects, default=None)  # None: made only of literals (3.1)
 
