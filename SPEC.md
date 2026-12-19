@@ -272,6 +272,8 @@ Each pair with different text is run through `check` and reported with file, new
 
 **Exit code:** 1 if any pair is `DIFFERENT`; else 2 if any `MAYBE`; else 3 if any `UNKNOWN`, ambiguous match or skipped file; else 4 if any `UNSUPPORTED`; else 0 (including a commit with no condition changes). Errors use 64/66/70 as in 5.4.
 
+When nothing changed, `diff` prints `no if, elif or while condition changed`.
+
 ```
 $ flipline diff 767e6b994 --repo ./celery
 celery/app/amqp.py:524  AMQP._create_task_sender.send_task_message
