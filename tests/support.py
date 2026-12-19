@@ -279,7 +279,9 @@ def check(
     assert list(data) == JSON_KEYS
     assert data["verdict"] == verdict
     if verdict == "SAME":
-        assert f"checked {data['cases_checked']} cases" in text.out
+        count = data["cases_checked"]
+        noun = "case" if count == 1 else "cases"
+        assert re.search(rf"\bchecked {count} {noun}\b", text.out), text.out
     if verdict == "DIFFERENT":
         assert text.first_line.startswith(f"DIFFERENT ({data['label']})")
         check_witnesses(old, new, text, data, cwd)
