@@ -97,6 +97,11 @@ def test_membership_needs_the_membership_to_differ() -> None:
         ("x in (None,) and x != x", "x in (None,) or x != x", None, "boundary"),
         ("not (0 < x or x in (1,)) and x", "0 < x or x in (1,)", False, "truthiness"),
         ("x in (1, 2) and x > 1", "x in (1, 2) and x >= 1", 1, "boundary"),
+        # Python reaches the `in` in one condition only, but it is in both.
+        ("x >= 1 and x in (1, 2)", "x > 1 and x in (1, 2)", 1, "boundary"),
+        ("x > 1 and x in (1, 2)", "x >= 1 and x in (1, 2)", 1, "boundary"),
+        ("x > 1 or x not in (3,)", "x >= 1 or x not in (3,)", 1, "boundary"),
+        ("x >= 1 and x in (1, 2)", "x > 1 and x in (1, 3)", 1, "membership"),
         ("x > 1 or x in (1, 2)", "x > 1 or x in (2, 3)", 1, "membership"),
         ("x in (1, 2) or x > 5", "x in (3,) and x > 0", 2, "membership"),
     ],

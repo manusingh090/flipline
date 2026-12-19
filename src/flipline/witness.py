@@ -69,29 +69,50 @@ def _used_alone(pair: Pair, name: str) -> bool:
 
 
 def _membership_differs(pair: Pair, values: Mapping[str, object]) -> bool:
-    # A comparison that both conditions reach gives the same answer in both, so only
-    # the others can be the ones that differ. They are compared per subject.
-    old = _answers_by_subject(pair.old, values)
-    new = _answers_by_subject(pair.new, values)
+    # A comparison written in both conditions gives the same answer in both, even if
+    # Python reaches it in only one, so only the others can be the ones that differ.
+    # They are compared per subject.
+    both = _texts(pair.old) & _texts(pair.new)
+    old = _answers_by_subject(pair.old, values, both)
+    new = _answers_by_subject(pair.new, values, both)
     for subject in old.keys() | new.keys():
         one, other = old.get(subject, set()), new.get(subject, set())
         answers = [
-            Counter((is_in, outcome) for _, is_in, outcome in only)
-            for only in (one - other, other - one)
+            Counter((is_in, outcome) for _, is_in, outcome in seen)
+            for seen in (one, other)
         ]
-        if answers[0] != answers[1] and any(is_in for _, is_in, _ in one ^ other):
+        if answers[0] != answers[1] and any(is_in for _, is_in, _ in one | other):
             return True
     return False
 
 
+def _texts(condition: Condition) -> set[str]:
+    return {
+        normalised_text(condition.source, node) for node in _operands(condition.tree)
+    }
+
+
+def _operands(node: ast.expr) -> Iterator[ast.expr]:
+    """Yield each comparison and operand, whether or not Python evaluates it."""
+    match node:
+        case ast.BoolOp(values=operands):
+            for operand in operands:
+                yield from _operands(operand)
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            yield from _operands(operand)
+        case _:
+            yield node
+
+
 def _answers_by_subject(
-    condition: Condition, values: Mapping[str, object]
+    condition: Condition, values: Mapping[str, object], skipped: set[str]
 ) -> dict[str, set[tuple[str, bool, Outcome]]]:
     found: dict[str, set[tuple[str, bool, Outcome]]] = {}
     for node, outcome in _reached(condition, condition.tree, values):
-        subject, is_in = _subject(condition, node)
         text = normalised_text(condition.source, node)
-        found.setdefault(subject, set()).add((text, is_in, outcome))
+        if text not in skipped:
+            subject, is_in = _subject(condition, node)
+            found.setdefault(subject, set()).add((text, is_in, outcome))
     return found
 
 
