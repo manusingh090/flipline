@@ -6,11 +6,44 @@
 
 Flipline reads the `if`, `elif` and `while` conditions of Python code. It checks whether two versions of a condition agree for every value in its model of Python values, and if not, gives an input where they differ that you can run in plain Python.
 
+- **Try it in your browser, nothing to install:** <https://manusingh090.github.io/flipline/>
+<!-- The link works once GitHub Pages is on: Settings > Pages > Deploy from a branch > main, /docs. -->
+- **Demo video:** _link to be added_
+
 **What the answers promise.** `DIFFERENT` always comes with a real input, and the replay shows the difference in plain Python. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It is not a proof for every Python object. Custom `==`, unknown calls that raise, and the other cases under [Not handled](#not-handled) can make it wrong, and an answer that relies on an assumption prints it.
+
+## Install and test
+
+Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime. From a clone of this repository:
+
+```
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e ".[dev]"
+python3 -m pytest
+```
+
+On Windows, use `python` instead of `python3` and `.venv\Scripts\activate` for the second line.
 
 ## The Celery story
 
-In September 2016, a Celery commit rewrote one `if` in `celery/app/amqp.py`. Because `and` binds tighter than `or`, messages sent with `exchange=""` to a fanout exchange now took the wrong branch. Ten months later another commit added the missing brackets, to "restore behavior so Broadcast queues work". Today `git blame` on that line names only the commit that repaired it. Flipline finds both:
+In September 2016, a Celery commit rewrote one `if` in `celery/app/amqp.py`. Because `and` binds tighter than `or`, messages sent with `exchange=""` to a fanout exchange now took the wrong branch. Ten months later another commit added the missing brackets, to "restore behavior so Broadcast queues work". Today `git blame` on that line names only the commit that repaired it. Flipline finds both.
+
+You can try this in a few seconds, without a network or a clone of Celery. This repository contains the four real versions of the file, and a script turns them into a small Git repository with the original dates:
+
+```
+$ python3 scripts/celery_history.py ../celery-demo
+$ flipline blame celery/app/amqp.py:524 --repo ../celery-demo --case 'exchange="", routing_key="xyz", exchange_type="fanout"'
+2017-07-18  40b83dd0d  False   <- answer flipped
+2016-09-07  1412c5796  True    <- answer flipped
+2015-12-14  54183c59e  False
+2015-11-27  35be6a4d4  False   introduced
+```
+
+The commit names differ from Celery's own because the small repository holds only this file.
+
+<details>
+<summary>The same in a full clone of Celery (optional)</summary>
 
 ```
 $ git clone https://github.com/celery/celery
@@ -23,38 +56,11 @@ $ flipline blame celery/app/amqp.py:587 --repo celery --rev 0e500e09c --case 'ex
 
 The repair, `767e6b994`, reached the main line through the merge `3af6a635c`, so that is where the answer flipped back.
 
-## Install and test
-
-Flipline needs Python 3.11 or newer and `git`. It has no other runtime dependencies. From a clone of this repository, preferably in a virtual environment:
-
-```
-pip install -e ".[dev]"
-```
-
-Run all tests:
-
-```
-python -m pytest
-```
-
-## Try it without cloning anything else
-
-You don't need Celery or Django to try Flipline. This repository contains the four real versions of the Celery file from the story above. One script turns them into a small Git repository with the original dates, without using the network:
-
-```
-$ python scripts/celery_history.py ../celery-demo
-$ flipline blame celery/app/amqp.py:524 --repo ../celery-demo --case 'exchange="", routing_key="xyz", exchange_type="fanout"'
-2017-07-18  40b83dd0d  False   <- answer flipped
-2016-09-07  1412c5796  True    <- answer flipped
-2015-12-14  54183c59e  False
-2015-11-27  35be6a4d4  False   introduced
-```
-
-`flipline diff HEAD --repo ../celery-demo` shows what the last of these commits changed. The commit names differ from Celery's own because this small repository holds only the one file.
+</details>
 
 ## The three commands
 
-The examples use a POSIX shell. Every command also takes `--json`. The `diff` example uses a full clone of Django, and the Celery story a full clone of Celery. Both are optional.
+The examples use a POSIX shell. Every command also takes `--json`.
 
 ### `check`: do two conditions always agree?
 
@@ -95,12 +101,13 @@ print(r(lambda: (x is not None and x.flag)))
 print(r(lambda: (x.flag and x is not None)))'
 ```
 
-The `replay` command runs both conditions in plain Python, without Flipline. `--emit-test PATH` writes the same input as a pytest file, which needs only `pytest`:
+**You don't have to trust Flipline for this.** The `replay` command runs both conditions in plain Python, without Flipline. `--verify` does that for you, in a separate Python process that can't load Flipline or your project, and exits with 70 if the answers are not the ones shown. `--emit-test PATH` writes the same input as a pytest file, which needs only `pytest`:
 
 ```
-$ flipline check "x is not None and x.flag" "x.flag and x is not None" --emit-test test_guard.py
+$ flipline check "x is not None and x.flag" "x.flag and x is not None" --verify --emit-test test_guard.py
 DIFFERENT (crash)
   ...
+  verified: OK, Python gives False and ERROR(AttributeError)
 wrote 1 test to test_guard.py
 $ cat test_guard.py
 """Regression tests written by `flipline check`, one per witness it showed."""
@@ -119,6 +126,8 @@ def test_witness_1() -> None:
         bool((x.flag and x is not None))
 ```
 
+Two spellings of the same condition:
+
 ```
 $ flipline check "not (a or b)" "not a and not b"
 SAME
@@ -127,22 +136,27 @@ SAME
 
 ### `diff`: what did a commit change?
 
+The last commit of the small Celery repository from above. It also adds and removes other conditions, which `diff` lists too; this is the one from the story:
+
 ```
-$ flipline diff 4996eaa7b5 --repo django
-django/db/models/query.py:848  QuerySet.bulk_update
-  old: batch_size is not None and batch_size < 0
-  new: batch_size is not None and batch_size <= 0
+$ flipline diff HEAD --repo ../celery-demo --verify
+...
+celery/app/amqp.py:524  AMQP._create_task_sender.send_task_message
+  old: not exchange or (not routing_key and exchange_type == 'direct')
+  new: (not exchange or not routing_key) and exchange_type == 'direct'
   DIFFERENT (boundary)
-    batch_size=False
-    old: False
-    new: True
+    exchange=False, routing_key=False, exchange_type=False
+    old: True
+    new: False
+    verified: OK, Python gives True and False
+...
 ```
 
-(`False` counts as `0` in Python, and Flipline shows the simplest input it finds.) `flipline diff main..my-branch` compares two revisions.
+Flipline shows the simplest input it finds, and to Python `False` is simpler than a text. `flipline diff main..my-branch` compares two revisions.
 
 ### `blame`: when did the answer change for this input?
 
-See the Celery example above. `--case` gives the input, and `--rev` the revision that the line number refers to.
+See [the Celery story](#the-celery-story) above. `--case` gives the input, and `--rev` the revision that the line number refers to.
 
 ### Answers and exit codes
 
@@ -173,13 +187,16 @@ Every further decision is in [docs/NOTES.md](docs/NOTES.md), and the full rules 
 | Guarantee | Test |
 |---|---|
 | `DIFFERENT` comes with an input that gives different answers in real Python | `test_verdicts_hold_in_real_python`, `test_case_55_replay` |
+| `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_loads_nothing_from_the_current_folder`, `test_verify_never_runs_a_call_of_the_condition` |
+| The test written by `--emit-test` passes without Flipline | `test_emitted_test_passes_without_flipline` |
+| The playground runs the same source as the command line | `test_the_bundle_holds_every_source_file_as_it_is_now` |
 | Labels, the order of the inputs shown and the `only if` notes follow `SPEC.md` | `test_verdicts_hold_in_real_python`, `test_reported_outcomes_are_pythons_own` |
 | The evaluator gives the same answers and errors as Python's `eval` | `test_model_mode_agrees_with_eval`, `test_concrete_mode_agrees_with_eval` |
 | The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_no_source_file_can_run_text_as_code` |
 | A `git` program inside the analysed project is never run | `test_a_git_program_in_the_analysed_folder_never_runs` |
 | Nothing but the standard library is needed at runtime | `test_runtime_has_no_dependencies` |
 | The same question always gives the same output | `test_check_is_repeatable`, `test_diff_and_blame_are_repeatable` |
-| Bad input gives an error message, not a traceback | `test_hostile_condition_never_crashes`, `test_random_text_never_crashes` |
+| Bad input gives an error message, not a traceback | every test in `tests/test_hostile.py`, `test_random_text_never_crashes` |
 | Exit codes are as listed above | `test_case_68_exit_codes`, `test_check_exit_code`, `test_diff_exit_code` |
 
 **Tested, not proven:** `SAME` means that every case in the value model agreed. That the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`, `test_candidates_cover_every_behaviour`). The known exceptions are listed under "Not handled".
@@ -188,7 +205,7 @@ Every further decision is in [docs/NOTES.md](docs/NOTES.md), and the full rules 
 
 ## Edge cases covered
 
-Each row names the tests that check it. Rows called `test_case_<n>` are row `n` of the edge-case matrix in [SPEC.md](SPEC.md), section 10.
+Realistic conditions with several variables, such as an access guard that loses its brackets or a retry limit that is off by one, are in `tests/test_real_bugs.py`. Each row below names the tests that check it. Rows called `test_case_<n>` are row `n` of the edge-case matrix in [SPEC.md](SPEC.md), section 10.
 
 | Group | Example | Tests |
 |---|---|---|
@@ -209,6 +226,21 @@ Each row names the tests that check it. Rows called `test_case_<n>` are row `n` 
 | Odd file names and encodings | names with escape codes, newlines, `*` or `[1]`; Latin-1 with a coding cookie; invalid UTF-8 | `test_file_names_that_are_not_plain_text`, `test_a_path_is_never_a_pattern`, `test_case_86_source_encodings`, `test_encodings` |
 | A `git` program planted in the project | a `git` program in the analysed folder is never started; a slow `git` is stopped after the timeout | `test_a_git_program_in_the_analysed_folder_never_runs`, `test_case_67_git_timeout`, `test_the_analysed_project_is_never_run` |
 
+### When Flipline refuses to guess
+
+| Input | Answer | Test |
+|---|---|---|
+| Not a condition: empty, `a and`, `if x:`, `a = 1`, null bytes | error with line and column, exit code 64 | `test_not_a_condition` |
+| `:=`, `await`, `yield`, `lambda`, comprehensions | `UNSUPPORTED`, names the part and its place | `test_unsupported_syntax_is_named` |
+| 500 nested brackets, 20,000 `or`s, a number of 100,000 digits | `UNSUPPORTED`, at once | `test_too_big_is_refused` |
+| 35 independent variables (34 billion cases) | `UNKNOWN: over budget`, in under a second | `test_too_many_cases_is_unknown_at_once` |
+| `len(x) > 10000000000` | `UNKNOWN`, such a value can't be built | `test_a_length_no_computer_can_build` |
+| `f(x)` against `g(x)`, or `eval(x)` against `x` | `MAYBE`, the call is never run | `test_an_unknown_part_gives_maybe` |
+| `is_valid(x) and y` against `y and is_valid(x)` | `SAME`, and prints that it assumes a fixed answer of `is_valid(x)` | `test_same_with_a_call_always_prints_its_assumption` |
+| Two old conditions that could both be the changed one | `UNKNOWN: ambiguous condition match` | `test_diff_ambiguous_match_exit_code` |
+| A file that is not Python, next to one that is | the first is listed as skipped, the second is compared | `test_files_that_are_not_python_text` |
+| A missing folder, no repository, no commits, an unknown revision | one error line, exit code 66 | `test_places_that_are_no_repository`, `test_a_repository_without_commits`, `test_bad_revisions_and_places` |
+
 ## Not handled
 
 - Whether code ever reaches a condition (earlier `elif`s, reassigned variables).
@@ -221,14 +253,34 @@ Each row names the tests that check it. Rows called `test_case_<n>` are row `n` 
 - Unknown calls in `blame` need their answer in `--case`. Without it the walk stops with `UNKNOWN`.
 - Unknown calls compared with numbers are tried with fractions too, so they usually give `MAYBE`.
 
+## Testing it yourself
+
+| Command | What it does | Time |
+|---|---|---|
+| `python3 -m pytest` | all 1,395 tests except the slow fuzz run | about 100 s in CI, on Python 3.11 and 3.14 |
+| `python3 -m pytest tests/test_hostile.py -v` | 60 tests with hostile input and broken repositories | 3.4 s in CI, together with the 43 `--verify` and realistic tests |
+| `python3 -m pytest -m slow` | compares 120,000 random condition pairs with Python's `eval`, including the label, order and notes of the inputs shown | 7 minutes on the laptop with its 20 parts split over 7 processes |
+| `python3 scripts/planted_bugs.py` | plants 16 bugs in a copy of the source, one at a time, and checks that the tests notice | 79 s on the laptop |
+| `bash scripts/acceptance.sh --quick` | fresh clone and environment, the hostile-input, `--verify` and realistic tests, then each command for real | 20 s in CI |
+| `bash scripts/acceptance.sh` | the same with all tests | |
+
 ## Numbers
 
 Measured on 19 December 2026 with Python 3.11 on one Windows laptop.
 
-- **Tests:** 1,284 tests pass, on Python 3.11 and 3.14 in CI. `python -m pytest` on its own takes 76 s on Python 3.11 and 78 s on Python 3.14 in CI (from the log of the run on `build`), and 442 s on this laptop.
-- **Slow fuzz run:** `python -m pytest -m slow` compares 120,000 random condition pairs with real Python, including the label, order and notes of the inputs shown. It found no wrong answer.
-- **Acceptance:** `bash scripts/acceptance.sh` makes a fresh clone and environment, runs all tests and then each command for real: `ACCEPTANCE PASSED in 512 s` on this laptop, with the 1,088 tests there were at the time.
-- **Real commits:** `python scripts/real_world.py --commits 500 --jobs 8 django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. It needs a clone of each project in the current folder, made with `git clone --no-checkout`.
+- **Random pairs:** the slow fuzz run found no wrong answer.
+- **Planted bugs:** 16 of 16 caught. They include `>=` evaluated as `>`, `NaN` never tried, every object counted as true, and a missing assumption.
+- **Real commits:** `python3 scripts/real_world.py --commits 500 --jobs 8 django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. It needs a clone of each project in the current folder, made with `git clone --no-checkout`.
+
+Three real changes, as Flipline reports them:
+
+| Commit | Before | After | Input where they differ |
+|---|---|---|---|
+| Django `4996eaa7b5` | `batch_size is not None and batch_size < 0` | `batch_size is not None and batch_size <= 0` | `batch_size=False`, which counts as `0` |
+| Celery `b32915afe` | `self.host and self.port` | `self.host and self.port and (self.port != 8091)` | `self=N(host=True, port=8091)` |
+| pytest `32f60ccfe` | `len(data) != 24` | `len(data) != 16` | `data="aaaaaaaaaaaaaaaa"` (16 letters) |
+
+A difference is not always a bug: these three were intended. Flipline shows what changed, and you decide.
 
 | Changed conditions | `SAME` | `DIFFERENT` | `MAYBE` | `UNKNOWN` | `UNSUPPORTED` |
 |---|---|---|---|---|---|
@@ -271,12 +323,12 @@ jobs:
 
 ## How AI tools were used
 
-Flipline was built with Claude Code. Separate sessions had separate roles: builders wrote the code, a test writer wrote the matrix and command tests, an oracle session wrote the fuzz tests, and a reviewer read the result.
+Flipline was built with Claude Code. The rules the sessions followed are in [docs/WORKING_RULES.md](docs/WORKING_RULES.md), and the plan in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md). Separate sessions had separate roles: builders wrote the code, a test writer wrote the matrix and command tests, an oracle session wrote the fuzz tests, and a reviewer read the result.
 
 - The test writer and oracle sessions worked from `SPEC.md` in folders without `src/`. One exception: a two-line fix in `tests/oracle.py` was made by a session that had read the code.
+- `--verify`, the playground and their tests, and the hostile-input and realistic tests, were written by one session that had read the code.
 - Claude also coordinated the sessions, reviewed their changes and merged them, following the human's instructions. The human approved the changes made to `SPEC.md` during the build.
 
-## Demo and team
+## Team
 
-- Demo video: _link to be added_
-- Team: [manusingh090](https://github.com/manusingh090)
+[manusingh090](https://github.com/manusingh090)
