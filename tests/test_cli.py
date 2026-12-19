@@ -50,8 +50,11 @@ def repo(tmp_path: Path) -> Repo:
 
 @pytest.mark.parametrize("verdict", PAIRS)
 def test_check_exit_code(tmp_path: Path, verdict: str) -> None:
+    # The exit code as the shell sees it, so in a process of its own.
     for options in ([], ["--json"]):
-        result = run_cli("check", *PAIRS[verdict], *options, cwd=tmp_path)
+        result = run_cli(
+            "check", *PAIRS[verdict], *options, cwd=tmp_path, new_process=True
+        )
         assert result.code == EXIT_CODES[verdict]
     assert result.json["verdict"] == verdict
 
@@ -221,11 +224,20 @@ HOSTILE = [
 ]
 
 
+# Deep nesting, a long number and text outside ASCII also run in a process of their
+# own, where the stack and the console encoding are those of a real run, so no
+# traceback reaches a real process's standard error.
+IN_A_PROCESS = {HOSTILE[0], HOSTILE[3], "\ufeffx", "\U0001f600"}
+
+
 @pytest.mark.parametrize("condition", HOSTILE, ids=range(len(HOSTILE)))
 def test_hostile_condition_never_crashes(tmp_path: Path, condition: str) -> None:
     # run_cli also fails on any "Traceback" when --debug is absent.
+    new_process = condition in IN_A_PROCESS
     for pair in ((condition, "x"), ("x", condition)):
-        result = run_cli("check", *pair, cwd=tmp_path, via_stdin=True)
+        result = run_cli(
+            "check", *pair, cwd=tmp_path, via_stdin=True, new_process=new_process
+        )
         assert result.code in (0, 1, 2, 3, 4, 64), result.text
 
 

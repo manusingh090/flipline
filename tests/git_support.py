@@ -22,8 +22,9 @@ class Repo:
         path.mkdir()
         repo = cls(path)
         repo.git("init", "--quiet", "--initial-branch=main")
-        repo.git("config", "user.name", "Test")
-        repo.git("config", "user.email", "test@example.com")
+        # What two `git config` calls would add, without starting Git twice more.
+        with (path / ".git" / "config").open("a", encoding="utf-8") as config:
+            config.write("[user]\n\tname = Test\n\temail = test@example.com\n")
         return repo
 
     def git(self, *args: str, day: str = "2024-01-01") -> str:
@@ -44,9 +45,20 @@ class Repo:
     def _record(self, *command: str) -> str:
         day = str(date(2024, 1, 1) + timedelta(days=len(self.dates)))
         self.git(*command, day=day)
-        commit = self.git("rev-parse", "HEAD")
+        commit = self.head()
         self.dates[commit] = day
         return commit
+
+    def head(self) -> str:
+        """The commit HEAD names, read from `.git` without starting Git when it can be."""
+        folder = self.path / ".git"
+        head = (folder / "HEAD").read_text(encoding="utf-8").strip()
+        if not head.startswith("ref: "):
+            return head
+        ref = folder / head.removeprefix("ref: ")
+        if ref.is_file():
+            return ref.read_text(encoding="utf-8").strip()
+        return self.git("rev-parse", "HEAD")
 
     def commit(self, files: Mapping[str, str | bytes]) -> str:
         """Commit the given file contents, one day after the previous commit."""
@@ -65,16 +77,21 @@ class Repo:
         self.git("clone", "--quiet", "--depth=1", self.path.as_uri(), str(path))
         return Repo(path, self.dates)
 
-    def diff(self, revisions: str, *options: str) -> Result:
+    def diff(self, revisions: str, *options: str, new_process: bool = False) -> Result:
         return run_cli(
-            "diff", revisions, "--repo", str(self.path), *options, cwd=self.path.parent
+            *("diff", revisions, "--repo", str(self.path), *options),
+            cwd=self.path.parent,
+            new_process=new_process,
         )
 
-    def blame(self, place: str, case: str, *options: str) -> Result:
+    def blame(
+        self, place: str, case: str, *options: str, new_process: bool = False
+    ) -> Result:
         return run_cli(
             *("blame", place, "--case", case, "--repo", str(self.path)),
             *options,
             cwd=self.path.parent,
+            new_process=new_process,
         )
 
 
