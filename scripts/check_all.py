@@ -22,7 +22,7 @@ QUICK = [
     ("ruff check", [PYTHON, "-m", "ruff", "check", "."], "ruff"),
     ("ruff format", [PYTHON, "-m", "ruff", "format", "--check", "."], "ruff"),
     ("mypy", [PYTHON, "-m", "mypy", "--strict", "src"], "mypy"),
-    ("README examples", [PYTHON, "scripts/check_readme.py"], None),
+    ("README examples", [PYTHON, "scripts/check_readme.py"], "flipline"),
     ("playground bundle", [PYTHON, "scripts/build_playground.py", "--check"], None),
 ]
 ALONE = [

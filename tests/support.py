@@ -1,5 +1,10 @@
-"""Helpers shared by the matrix and CLI tests. Nothing here imports flipline."""
+"""Helpers shared by the matrix and CLI tests.
 
+Only `run_cli` imports flipline, and only when it runs a command in this process.
+"""
+
+import contextlib
+import io
 import json
 import math
 import os
@@ -12,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+
+import pytest
 
 EXIT_CODES = {
     "SAME": 0,
@@ -94,12 +101,32 @@ def run_cli(
     cwd: Path,
     env: Mapping[str, str] | None = None,
     via_stdin: bool = False,
+    new_process: bool = False,
+) -> Result:
+    """Run the command line, in this process unless the process itself is tested.
+
+    A new Python process costs about 350 ms on Windows, against a few ms for `check`
+    itself. Settings that change Python itself (`PYTHONHASHSEED` and the like) only
+    work in a new process, so they always get one.
+    """
+    changes_python = any(key.upper().startswith("PYTHON") for key in env or {})
+    if new_process or changes_python:
+        result = run_process(args, cwd, env, via_stdin)
+    else:
+        result = run_here(args, cwd, env)
+    if "--debug" not in args:
+        assert "Traceback" not in result.text
+    return result
+
+
+def run_process(
+    args: Sequence[str], cwd: Path, env: Mapping[str, str] | None, via_stdin: bool
 ) -> Result:
     command = [sys.executable, "-m", "flipline", *args]
     stdin = b""
     if via_stdin:
         command = [sys.executable, "-c", STDIN_DRIVER]
-        stdin = json.dumps(args).encode()
+        stdin = json.dumps(list(args)).encode()
     done = subprocess.run(
         command,
         check=False,
@@ -109,10 +136,56 @@ def run_cli(
         env={**base_env(cwd), **(env or {})},
         timeout=60,
     )
-    result = Result(done.returncode, done.stdout, done.stderr)
-    if "--debug" not in args:
-        assert "Traceback" not in result.text
-    return result
+    return Result(done.returncode, done.stdout, done.stderr)
+
+
+def run_here(args: Sequence[str], cwd: Path, env: Mapping[str, str] | None) -> Result:
+    """`cli.main` with the folder, environment, arguments and streams of a new process.
+
+    Flipline reads its environment, including PATH for Git, at each call, so the
+    environment is swapped for the call and put back afterwards, even on an error.
+    An argument may be of any length here, so `via_stdin` needs nothing more.
+    """
+    import flipline
+    from flipline.cli import main
+
+    wanted = {**base_env(cwd), **(env or {})}
+    out, err = io.StringIO(), io.StringIO()
+    with pytest.MonkeyPatch.context() as patch:
+        for key in list(os.environ):
+            if key not in wanted:
+                patch.delenv(key)
+        for key, value in wanted.items():
+            patch.setenv(key, value)
+        # What `python -m flipline` gives argparse for the program's name.
+        entry = str(Path(flipline.__file__).with_name("__main__.py"))
+        patch.setattr(sys, "argv", [entry, *args])
+        patch.setattr(sys, "stdin", io.StringIO())
+        with (
+            contextlib.chdir(cwd),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            try:
+                code = main(list(args))
+            except SystemExit as stop:
+                code = exit_code(stop, err)
+    # A real process writes with errors="backslashreplace" (cli.main sets it).
+    return Result(
+        code,
+        out.getvalue().encode("utf-8", "backslashreplace"),
+        err.getvalue().encode("utf-8", "backslashreplace"),
+    )
+
+
+def exit_code(stop: SystemExit, err: io.StringIO) -> int:
+    """The exit code Python gives a process that ends with this SystemExit."""
+    if stop.code is None:
+        return 0
+    if isinstance(stop.code, int):
+        return stop.code
+    print(stop.code, file=err)
+    return 1
 
 
 def run_emitted_test(path: Path) -> subprocess.CompletedProcess[str]:
@@ -134,9 +207,12 @@ def run_emitted_test(path: Path) -> subprocess.CompletedProcess[str]:
 
 
 def run_twice(*args: str, cwd: Path) -> Result:
-    """Run a command under two hash seeds, so an unsorted set or dict shows up."""
-    first = run_cli(*args, cwd=cwd, env={"PYTHONHASHSEED": "1"})
-    second = run_cli(*args, cwd=cwd, env={"PYTHONHASHSEED": "2"})
+    """Run a command under two hash seeds, so an unsorted set or dict shows up.
+
+    A hash seed only takes effect in a new process.
+    """
+    first = run_cli(*args, cwd=cwd, env={"PYTHONHASHSEED": "1"}, new_process=True)
+    second = run_cli(*args, cwd=cwd, env={"PYTHONHASHSEED": "2"}, new_process=True)
     assert first == second
     assert first.out.strip()
     return first
