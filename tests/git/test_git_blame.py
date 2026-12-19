@@ -402,3 +402,25 @@ def test_de_morgan_with_nan_flips_in_blame(
         (short(second), "False", "<- answer flipped"),
         (short(first), "True", "introduced"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("ending", "place", "message"),
+    [
+        ("\n", "a.py:99", "line 99 is past the end of a.py (4 lines)"),
+        ("\n", "a.py:5", "line 5 is past the end of a.py (4 lines)"),
+        ("", "a.py:5", "line 5 is past the end of a.py (4 lines)"),
+        ("\n", "a.py:4", "no if, elif or while keyword at line 4 of a.py"),
+    ],
+)
+def test_a_line_past_the_end_of_the_file_says_so(
+    repo: GitRepo,
+    capfd: pytest.CaptureFixture[str],
+    ending: str,
+    place: str,
+    message: str,
+) -> None:
+    repo.commit({"a.py": module(f="x > 18").rstrip("\n") + ending})
+    code = main(["blame", place, "--repo", str(repo.path), "--case", "x=1"])
+    assert code == 64
+    assert capfd.readouterr().err == f"error: {message}\n"
