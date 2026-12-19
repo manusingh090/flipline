@@ -2,6 +2,7 @@
 
 import math
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from typing import Final
@@ -14,9 +15,15 @@ UNSHALLOW: Final = "run git fetch --unshallow"
 # SPEC.md section 8 shows commits with 9 characters; Git makes them longer if needed.
 ABBREV: Final = "--abbrev=9"
 _NO_BLOB: Final = frozenset("0")
+_HASH: Final = re.compile(r"[0-9a-f]{40,64}")
 
-# The user's own settings must not change what Git prints for us.
+# Set inside a Git hook, for example; they would silently win over --repo.
+_OTHER_REPOSITORY: Final = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
+
+# The user's own settings must not change what Git prints for us, and a path is
+# always the name of one file, even if it looks like a pattern.
 _SETTINGS: Final = (
+    "--literal-pathspecs",
     *("-c", "core.quotepath=off"),
     *("-c", "log.showSignature=false"),
     *("-c", "diff.relative=false"),
@@ -61,11 +68,28 @@ def timeout_seconds() -> float:
     return seconds
 
 
+def git_program() -> str:
+    """Return the full path of `git`.
+
+    Started by its bare name, Windows would first look in the current folder, and
+    so could run a `git.exe` that belongs to the analysed project.
+    """
+    name = "git.exe" if os.name == "nt" else "git"
+    for folder in os.get_exec_path():
+        folder = folder.strip('"')
+        program = os.path.join(folder, name)
+        usable = os.path.isfile(program) and os.access(program, os.X_OK)
+        if os.path.isabs(folder) and usable:
+            return program
+    raise GitError("git not found")
+
+
 class Repository:
     """One Git repository, read only through `git` commands."""
 
     def __init__(self, path: str) -> None:
         self.timeout = timeout_seconds()
+        self.program = git_program()
         self.path = path
         top = self._try("rev-parse", "--show-toplevel")
         if top is None and self._try("rev-parse", "--git-dir") is None:
@@ -89,24 +113,26 @@ class Repository:
     def _call(
         self, args: tuple[str, ...], stdin: bytes
     ) -> "subprocess.CompletedProcess[bytes]":
-        command = ["git", "-C", self.path, *_SETTINGS, *args]
-        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
+        command = [self.program, "-C", self.path, *_SETTINGS, *args]
+        env = {k: v for k, v in os.environ.items() if k not in _OTHER_REPOSITORY}
+        env |= {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
+        pipe = subprocess.PIPE
         try:
-            return subprocess.run(
-                command,
-                input=stdin,
-                capture_output=True,
-                timeout=self.timeout,
-                env=env,
-                check=False,
+            process = subprocess.Popen(
+                command, stdin=pipe, stdout=pipe, stderr=pipe, env=env
             )
-        except FileNotFoundError:
-            raise GitError("git not found") from None
-        except subprocess.TimeoutExpired:
-            seconds = f"{self.timeout:g}"
-            raise GitError(f"git timed out after {seconds} s") from None
         except (OSError, ValueError) as error:
             raise GitError(f"cannot run git: {error}") from None
+        try:
+            out, err = process.communicate(stdin, self.timeout)
+        except subprocess.TimeoutExpired:
+            _stop(process)
+            seconds = f"{self.timeout:g}"
+            raise GitError(f"git timed out after {seconds} s") from None
+        except BaseException:
+            _stop(process)
+            raise
+        return subprocess.CompletedProcess(command, process.returncode, out, err)
 
     def is_shallow(self) -> bool:
         return self.run("rev-parse", "--is-shallow-repository").strip() == b"true"
@@ -117,9 +143,10 @@ class Repository:
         found = self._try(
             "rev-parse", "--verify", "--quiet", "--end-of-options", target
         )
-        if not found:
+        full = (found or b"").decode().strip()
+        # `^HEAD` is valid for rev-parse too, but stands for "not HEAD".
+        if not _HASH.fullmatch(full):
             raise GitError(f"unknown revision {revision}")
-        full = found.decode().strip()
         info = self.run("log", "-1", ABBREV, "--format=%H %h %cs", full, "--")
         return _commit(info.decode().strip())
 
@@ -213,6 +240,30 @@ class Repository:
         if newer:
             path = newer[-1].path
         return Version(commit, path, self.blob(commit.full, path))
+
+
+def _stop(process: "subprocess.Popen[bytes]") -> None:
+    """End Git without waiting for programs it started, such as ssh.
+
+    They keep the output pipes open, so reading to the end could take far longer
+    than the time limit.
+    """
+    if os.name == "nt":
+        # Windows does not stop them along with Git.
+        system = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+        subprocess.run(
+            [
+                os.path.join(system, "taskkill.exe"),
+                "/F",
+                "/T",
+                "/PID",
+                str(process.pid),
+            ],
+            capture_output=True,
+            check=False,
+        )
+    process.kill()
+    process.wait()
 
 
 def _commit(line: str) -> Commit:

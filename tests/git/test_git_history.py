@@ -1,4 +1,6 @@
-import subprocess
+import os
+import shutil
+import time
 from pathlib import Path
 
 import pytest
@@ -25,16 +27,71 @@ def test_git_not_on_the_path(
         Repository(str(repo.path))
 
 
-def test_a_timeout_is_a_git_error(
+def test_a_git_program_in_the_analysed_folder_never_runs(
     repo: GitRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def slow(command: list[str], **options: object) -> None:
-        raise subprocess.TimeoutExpired(command, 2.5)
+    if os.name == "nt":
+        whoami = Path(os.environ["SystemRoot"]) / "System32" / "whoami.exe"
+        shutil.copy(whoami, repo.path / "git.exe")
+    else:
+        (repo.path / "git").write_text("#!/bin/sh\nexit 7\n")
+        (repo.path / "git").chmod(0o755)
+    monkeypatch.chdir(repo.path)
+    monkeypatch.setenv("PATH", os.pathsep.join([".", "", os.environ["PATH"]]))
+    # Set by some tools, it would hide that Windows looks in the current folder.
+    monkeypatch.delenv("NoDefaultCurrentDirectoryInExePath", raising=False)
+    assert Path(Repository(".").path).resolve() == repo.path.resolve()
 
-    monkeypatch.setenv("FLIPLINE_GIT_TIMEOUT", "2.5")
-    monkeypatch.setattr(subprocess, "run", slow)
-    with pytest.raises(GitError, match=r"^git timed out after 2\.5 s$"):
-        Repository(str(repo.path))
+
+def test_a_timeout_is_kept_while_git_waits_for_another_program(
+    repo: GitRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A partial clone that lacks every object asks ssh for it, and ssh hangs.
+    for name, value in (
+        ("core.repositoryformatversion", "1"),
+        ("extensions.partialclone", "origin"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.url", "ssh://nowhere.invalid/x"),
+        ("core.sshCommand", "sleep 12; false"),
+    ):
+        repo.git("config", name, value)
+    monkeypatch.setenv("FLIPLINE_GIT_TIMEOUT", "1.5")
+    found = Repository(str(repo.path))
+    started = time.monotonic()
+    with pytest.raises(GitError, match=r"^git timed out after 1\.5 s$"):
+        found.run("cat-file", "blob", "1" * 40)
+    assert time.monotonic() - started < 6
+
+
+def test_git_dir_does_not_replace_the_given_repository(
+    repo: GitRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wanted = repo.commit({"a.py": "x = 1\n"})
+    other = GitRepo(tmp_path / "other")
+    other.commit({"b.py": "x = 2\n"})
+    monkeypatch.setenv("GIT_DIR", str(other.path / ".git"))
+    assert Repository(str(repo.path)).commit("HEAD").full == wanted
+
+
+def test_a_path_is_never_a_pattern(repo: GitRepo) -> None:
+    # Windows can't hold a file called `*.py`, but a commit made elsewhere can.
+    blob = repo.git("hash-object", "-w", "--stdin")
+    for name in ("a1.py", "a[1].py", "*.py", ":x.py"):
+        entry = f"100644,{blob},{name}"
+        repo.git(
+            "-c",
+            "core.protectNTFS=false",
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            entry,
+        )
+    repo.git("commit", "--quiet", "-m", "files")
+    found = Repository(str(repo.path))
+    head = found.commit("HEAD").full
+    for name in ("a[1].py", "*.py", ":x.py"):
+        (version,) = found.file_history(head, name, 10)
+        assert (version.path, version.blob) == (name, blob)
 
 
 @pytest.mark.parametrize("text", ["", "abc", "0", "-1", "nan", "inf"])
@@ -60,7 +117,7 @@ def test_revisions(repo: GitRepo) -> None:
         commit = found.commit(name)
         assert (commit.full, commit.date) == (first, "2017-07-18")
         assert len(commit.short) >= 9 and first.startswith(commit.short)
-    for name in ("nosuchrev", "HEAD~5", "--all", first[:10] + ":a.py"):
+    for name in ("nosuchrev", "HEAD~5", "--all", "^HEAD", first[:10] + ":a.py"):
         with pytest.raises(GitError, match="unknown revision"):
             found.commit(name)
 
