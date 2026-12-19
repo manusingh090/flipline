@@ -37,7 +37,7 @@ Decisions not already in `SPEC.md`, one line each.
 - Step 4: a rank is the kind of value in the order of section 6.1, then its place by size among the candidates. Objects with fewer missing children come first, then the sum of the children's ranks decides, so that row 36 gives `N(age=18, active=True)`.
 - Step 4: replay text uses double quotes, as in section 6.3, and is shortened for long text (`"a" * 5000`).
 - Step 4: in concrete mode, a missing name or call answer raises `MissingValue` instead of counting as an outcome. A power, shift or repetition with a huge result raises `Undecided`, because Python would hang on it.
-- Step 5: JSON `replay` holds the whole `python -c '...'` command. The printed replay is POSIX-quoted on every platform.
+- Step 5: JSON `replay` holds the whole `python3 -c '...'` command (`python -c` before the replay was changed to `python3`). The printed replay is POSIX-quoted on every platform.
 - Step 5: an outcome is written `True`, `False` or `ERROR(TypeError)`, in text and in JSON alike, as the replay prints it.
 - Step 5: witness variables are shown in order of first appearance; ties in the ranking still use sorted names (6.1). In a `MAYBE` witness the answers of unknown calls and opaque parts come after the names, each named by its text as first written.
 - Step 5: `cli` looks up `check` on the `flipline.compare` module at each call, so tests can replace it (row 56).

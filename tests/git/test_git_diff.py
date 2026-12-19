@@ -215,5 +215,5 @@ def test_json_items(repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
     assert [i["file"] for i in items] == ["a.py", "a.py", "a.py", "b.py"]
     assert {(i["commit"], i["date"]) for i in items} == {(commit, "2024-01-02")}
     assert items[0]["witness"] == {"x": "18"}
-    assert items[0]["replay"].startswith("python -c ")
+    assert items[0]["replay"].startswith("python3 -c ")
     assert all(list(i)[-4:] == ["file", "line", "commit", "date"] for i in items)

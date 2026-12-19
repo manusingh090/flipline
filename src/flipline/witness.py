@@ -244,8 +244,8 @@ def assignments(values: Mapping[str, Value]) -> str:
 
 
 def replay_command(old: str, new: str, values: Mapping[str, Value]) -> str:
-    """Return the `python -c` command that shows the difference, quoted for POSIX."""
-    return "python -c " + shlex.quote(replay_program(old, new, values))
+    """Return the `python3 -c` command that shows the difference, quoted for POSIX."""
+    return "python3 -c " + shlex.quote(replay_program(old, new, values))
 
 
 def replay_program(old: str, new: str, values: Mapping[str, Value]) -> str:

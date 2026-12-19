@@ -5,11 +5,20 @@
 # Usage: bash scripts/acceptance.sh [REPOSITORY]
 # REPOSITORY is what to clone, a folder or a URL; by default the one with this script.
 # It tests what is committed there, not files that have only been edited.
-# Set PYTHON to choose the interpreter, for example PYTHON=python3.14.
+# Set PYTHON to choose the interpreter, for example PYTHON=python3.14. Otherwise it
+# is `python3` if that runs Python, else `python`.
 set -euo pipefail
 
 source=${1:-$(cd "$(dirname "$0")/.." && pwd)}
-python=${PYTHON:-python}
+if [ -n "${PYTHON:-}" ]; then
+    python=$PYTHON
+# On Windows `python3` can be a Store stub that starts nothing, so it must print.
+elif [ "$(python3 -c 'print("ok")' 2>/dev/null | tr -d '\r')" = ok ]; then
+    python=python3
+else
+    python=python
+fi
+echo "== using $python"
 started=$SECONDS
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
