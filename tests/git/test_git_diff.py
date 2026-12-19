@@ -92,7 +92,7 @@ def test_delete_and_add(repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> No
         "a.py:2  f\n"
         "  added: len(queue) > 40\n"
         "a.py  f\n"
-        "  UNKNOWN: ambiguous condition match\n"
+        "  UNKNOWN: possibly rewritten, not compared\n"
     )
 
 
@@ -281,4 +281,35 @@ def test_the_only_conditions_left_without_a_shared_part_stay_apart(
     code, out = run(capsys, repo, "HEAD")
     assert code == 3
     assert "removed" in out and "added" in out
-    assert "ambiguous condition match" in out
+    assert "UNKNOWN: possibly rewritten, not compared" in out
+    assert "ambiguous" not in out
+
+
+def test_more_than_one_left_on_a_side_is_ambiguous(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    two = "def f(x, y):\n    if x:\n        return 1\n    if y:\n        return 2\n"
+    repo.commit({"a.py": two})
+    repo.commit({"a.py": "def f(p):\n    if p == 3:\n        return 1\n"})
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 3
+    assert "UNKNOWN: ambiguous condition match" in out
+    assert "possibly rewritten" not in out
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "name"),
+    [
+        ("not (age < 18 or banned)", "age >= 18 and not banned", "age"),
+        ("not (x < 18 or y)", "x >= 18 and not y", "x"),
+    ],
+)
+def test_de_morgan_with_nan_in_a_real_commit(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str], old: str, new: str, name: str
+) -> None:
+    source = "def f(age, banned, x, y):\n    if {}:\n        return 1\n"
+    repo.commit({"a.py": source.format(old)})
+    repo.commit({"a.py": source.format(new)})
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 1
+    assert f"  DIFFERENT (NaN), only if {name} is NaN\n" in out

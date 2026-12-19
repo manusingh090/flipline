@@ -1,5 +1,6 @@
 """`check`: do two conditions always agree? (SPEC.md sections 4 and 5)."""
 
+import ast
 from collections.abc import Mapping
 from dataclasses import replace
 from itertools import islice
@@ -16,6 +17,8 @@ from flipline.witness import Findings, assignments
 
 # How many of the simplest cases are tried when a pair is over budget (SPEC.md 5.3).
 SHORT_SEARCH: Final = 20_000
+# Building a list of 24,337 values takes about half a second.
+LONGEST_LIST: Final = 50_000
 
 
 def check(old: str, new: str, budget: int = 200_000, max_witnesses: int = 1) -> Verdict:
@@ -45,8 +48,12 @@ def _check_pair(pair: Pair, budget: int, max_witnesses: int) -> Verdict:
     over_budget = Verdict("UNKNOWN", None, (), f"over budget ({total} cases)")
     limit = None
     if total > budget:
+        # Both sides give the same answer for every input, whatever it is. Only here,
+        # so that the real-file tests still run the evaluator on every condition.
+        if ast.dump(pair.old.tree) == ast.dump(pair.new.tree):
+            return Verdict("SAME", None, _assumptions(pair, roots), None)
         limit = min(SHORT_SEARCH, budget)
-        if max(lengths) > limit:
+        if max(lengths) > min(LONGEST_LIST, budget):
             return over_budget
     lists = {root: values_for(Reference(root), pair.references) for root in roots}
     lists.update(unknowns)

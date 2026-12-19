@@ -77,3 +77,8 @@ def test_json_replay_only_for_different() -> None:
 
 def test_one_case_is_singular() -> None:
     assert lines("1 < 2", "True") == ["SAME", "  checked 1 case"]
+
+
+def test_the_same_condition_over_budget_has_no_case_count() -> None:
+    wide = " or ".join(f"v{i}" for i in range(20))
+    assert lines(wide, wide) == ["SAME", "  same condition on both sides"]

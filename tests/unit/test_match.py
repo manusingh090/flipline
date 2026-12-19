@@ -13,7 +13,9 @@ from flipline.match import (
     DoesNotParse,
     Found,
     Pairing,
+    Rewritten,
     _same_parts_pairs,
+    _same_shape_pairs,
     _similar_pairs,
     by_function,
     follow,
@@ -275,7 +277,8 @@ def test_follow() -> None:
     newer = found("exchange_type is None", "not a and not b and t == 'direct'")
     older = found("not a and not b", "other(x)")
     assert follow(newer[1], newer, older) == older[0]
-    assert follow(newer[0], newer, older) == "introduced"
+    assert follow(newer[0], newer, older) == Rewritten(("other(x)",))
+    assert follow(newer[0], newer, []) == "introduced"
     assert follow(newer[0], newer, found("exchange_type is None")) == Found(
         "f", 1, "exchange_type is None", 0
     )
@@ -368,3 +371,40 @@ def test_follow_takes_the_reordered_condition() -> None:
     newer = found("x.flag and x is not None")
     older = found("x is not None and x.flag")
     assert follow(newer[0], newer, older) == older[0]
+
+
+def test_ninety_conditions_of_one_shape_each_pair() -> None:
+    old = found(*(f"x{i} < 1" for i in range(90)))
+    new = found(*(f"x{i} <= 1" for i in range(90)))
+    # By similarity alone, x1 <= 1 is too close to x11 <= 1 for the margin.
+    assert ratio("x1 < 1", "x11 <= 1") > ratio("x1 < 1", "x1 <= 1") - MARGIN
+    result = pair(old, new)
+    assert [(a.text, b.text) for a, b in result.pairs] == [
+        (f"x{i} < 1", f"x{i} <= 1") for i in range(90)
+    ]
+    assert not result.ambiguous
+
+
+def test_the_same_shape_ignores_operators_and_literals_only() -> None:
+    assert _same_shape_pairs(found("x < 1 and y == 'a'"), found("x >= 7 and y != 'b'"))
+    assert _same_shape_pairs(found("x < 1"), found("y < 1")) == []
+    assert _same_shape_pairs(found("x < 1"), found("x < -1")) == []
+    assert _same_shape_pairs(found("x < 1 and y"), found("y and x < 1")) == []
+
+
+def test_two_conditions_of_one_shape_go_to_the_next_rule() -> None:
+    old = found("x > 1", "x > 5")
+    new = found("x >= 1", "x >= 6")
+    assert _same_shape_pairs(old, new) == []
+    # The similarity rule still finds the one with a clear margin.
+    result = pair(old, new)
+    assert [(a.text, b.text) for a, b in result.pairs] == [("x > 1", "x >= 1")]
+    assert [f.text for f in result.removed + result.added] == ["x > 5", "x >= 6"]
+
+
+def test_follow_names_what_a_condition_may_be_rewritten_from() -> None:
+    newer = found("left == right")
+    assert follow(newer[0], newer, found("not explanation")) == Rewritten(
+        ("not explanation",)
+    )
+    assert follow(newer[0], newer, found("p", "q")) == Rewritten(("p", "q"))
