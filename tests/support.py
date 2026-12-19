@@ -110,6 +110,24 @@ def run_cli(
     return result
 
 
+def run_emitted_test(path: Path) -> subprocess.CompletedProcess[str]:
+    """Run a file written by `--emit-test` with pytest, as SPEC 5.7 requires."""
+    # Importing flipline fails here, as it would on a machine without it.
+    blocker = "import sys\n\nsys.modules['flipline'] = None\n"
+    (path.parent / "conftest.py").write_text(blocker, encoding="utf-8")
+    env = base_env(path.parent)
+    env.pop("PYTEST_ADDOPTS", None)
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", str(path)],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=path.parent,
+        env=env,
+        timeout=60,
+    )
+
+
 def run_twice(*args: str, cwd: Path) -> Result:
     """Run a command under two hash seeds, so an unsorted set or dict shows up."""
     first = run_cli(*args, cwd=cwd, env={"PYTHONHASHSEED": "1"})
