@@ -4,7 +4,7 @@ import builtins
 from collections.abc import Sequence
 from typing import Final
 
-from flipline.types import Err, Outcome, Witness
+from flipline.verdicts import Err, Outcome, Witness
 from flipline.witness import FALSE_CLASS, evaluation, holds_false_object
 
 _TAKEN: Final = frozenset({"types", "N", "pytest", "bool", "float", "object"})

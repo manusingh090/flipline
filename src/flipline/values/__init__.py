@@ -3,9 +3,9 @@
 from collections.abc import Mapping, Sequence
 
 from flipline.parse import Reference, Use
-from flipline.types import Value
 from flipline.values.objects import count_node_values, node_values, tree
 from flipline.values.uses import values_for_uses
+from flipline.verdicts import Value
 
 __all__ = ["count_values", "values_for", "values_for_uses"]
 

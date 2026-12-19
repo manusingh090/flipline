@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from flipline.types import Verdict, Witness
+from flipline.verdicts import Verdict, Witness
 from flipline.verify import Verification
 from flipline.witness import assignments, outcome_text, replay_command
 

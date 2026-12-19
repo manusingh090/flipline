@@ -24,7 +24,7 @@ from flipline.match import (
     read,
 )
 from flipline.parse import normalised_text, parse
-from flipline.types import Outcome
+from flipline.verdicts import Outcome
 from flipline.witness import outcome_text
 
 MAX_COMMITS: Final = 2000

@@ -22,7 +22,7 @@ from flipline.errors import (
     exit_code,
 )
 from flipline.report import verdict_json, verdict_lines
-from flipline.types import Verdict
+from flipline.verdicts import Verdict
 from flipline.verify import verify
 
 DEFAULT_BUDGET = 200_000
