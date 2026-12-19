@@ -321,7 +321,6 @@ def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> 
         "[1 / 0]",
         "9 ** 9 ** 9",
         "(-8) ** 0.5",
-        "0 < float('inf') - float('inf')",
         "1 + True",
         "'a' * 3",
         "{**{}}",
@@ -624,7 +623,6 @@ def test_arithmetic_on_number_literals_stands_for_its_value(
         "x > 1 / 0",
         "x > 9 ** 9 ** 9",
         "x > (-8) ** 0.5",
-        "x > float('nan')",
         "x > float('1')",
     ],
 )
@@ -672,3 +670,14 @@ def test_a_step_between_two_literals_is_decided_at_once(
 @pytest.mark.parametrize("source", ["x < 1 < 'a'", "x < None < 1", "x < 1 < 2 in y"])
 def test_a_chain_with_a_literal_step_that_raises_stays_opaque(source: str) -> None:
     assert parse(source).references == {}
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["x > float('nan')", "x == float('NaN')", "x > float('inf') - float('inf')"],
+)
+def test_nan_stands_for_its_value(source: str) -> None:
+    (use,) = parse(source).references[Reference("x")]
+    (literal,) = use.literals
+    assert isinstance(literal, float)
+    assert math.isnan(literal)

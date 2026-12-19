@@ -36,7 +36,7 @@ A condition is one Python expression. Allowed nodes:
 - Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=`, including chains of these operators only (`0 < x < 1`). In a chain, a step between two literals is decided at once. Ordering operators (`<`, `<=`, `>`, `>=`) need an `int` or `float` literal on the other side, not `True`, `False`, `None` or text. One side must be a reference (below), the other a literal. Exception: `x == x` / `x != x` (the same reference on both sides).
 - `in` / `not in` with a reference on the left and a list, tuple or set of literals on the right (max 1,000 elements). `x in {}` and `x in set()` follow the rule for set literals, with no elements.
 - `is` / `is not` with `None`, `True` or `False` on the right
-- Literals: `int`, `float`, `str`, `True`, `False`, `None`, and unary minus on a number. `float("inf")`, `float("-inf")` and arithmetic on number literals stand for their value. The names `float` and `set` must not be used as variables in the pair.
+- Literals: `int`, `float`, `str`, `True`, `False`, `None`, and unary minus on a number. `float("inf")`, `float("-inf")`, `float("nan")` and arithmetic on number literals stand for their value. The names `float` and `set` must not be used as variables in the pair.
 - References: a name (`age`), followed by any mix of attribute steps and literal-key subscript steps (`self.user.age`, `data["event"]`, `items[0]`, `self.user["x"]`, `data["a"].b`), or `len(<reference>)`
 - Any other call (`is_valid(x)`, `obj.check()`) as an **unknown call** (section 4.8)
 - A bare reference or bare unknown call used for truthiness (`if x`, `if is_valid(x)`)
@@ -560,7 +560,6 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - `len()` together with a key or attribute of the same reference: `len(d) > 0 and d["a"]` is `UNSUPPORTED` (3.2)
 - `b if a else c`: treated as a fixed yes/no (an opaque part)
 - `x in {"a": 1}`, `x in ""`, `x == []`, `x in [[]]`: treated as fixed yes/no answers
-- `x > float("nan")`: the whole comparison is treated as a fixed yes/no (an opaque part)
 - Complex numbers, `Decimal` and `Fraction`: they are not in the value model, so `SAME` can be wrong for them. `x == 1 or x > 1` against `x >= 1` differs for `1+0j`, and `x == x and x >= 1` against `x >= 1` for `Decimal("NaN")`
 - Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them
 - Arithmetic on literals that raises (`1 / 0`) or is too large to compute (`9**9**9`), and chains with a comparison of two literals that raises (`x < 1 < "a"`): treated as a fixed yes/no without error
