@@ -33,7 +33,7 @@ Competition: Code Olympics Winter Championship 2026, **Precision** lane.
 A condition is one Python expression. Allowed nodes:
 
 - `and`, `or`, `not`, brackets
-- Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=`, including chains of these operators only (`0 < x < 1`). Ordering operators (`<`, `<=`, `>`, `>=`) need an `int` or `float` literal on the other side, not `True`, `False`, `None` or text. One side must be a reference (below), the other a literal. Exception: `x == x` / `x != x` (the same reference on both sides).
+- Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=`, including chains of these operators only (`0 < x < 1`). In a chain, a step between two literals is decided at once. Ordering operators (`<`, `<=`, `>`, `>=`) need an `int` or `float` literal on the other side, not `True`, `False`, `None` or text. One side must be a reference (below), the other a literal. Exception: `x == x` / `x != x` (the same reference on both sides).
 - `in` / `not in` with a reference on the left and a list, tuple or set of literals on the right (max 1,000 elements). `x in {}` and `x in set()` follow the rule for set literals, with no elements.
 - `is` / `is not` with `None`, `True` or `False` on the right
 - Literals: `int`, `float`, `str`, `True`, `False`, `None`, and unary minus on a number. `float("inf")`, `float("-inf")` and arithmetic on number literals stand for their value. The names `float` and `set` must not be used as variables in the pair.
@@ -563,6 +563,6 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - `x > float("nan")`: the whole comparison is treated as a fixed yes/no (an opaque part)
 - Complex numbers, `Decimal` and `Fraction`: they are not in the value model, so `SAME` can be wrong for them. `x == 1 or x > 1` against `x >= 1` differs for `1+0j`, and `x == x and x >= 1` against `x >= 1` for `Decimal("NaN")`
 - Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them
-- Arithmetic on literals that raises (`1 / 0`) or is too large to compute (`9**9**9`), and chains with a comparison of two literals (`x < 1 < 2`): treated as a fixed yes/no without error
+- Arithmetic on literals that raises (`1 / 0`) or is too large to compute (`9**9**9`), and chains with a comparison of two literals that raises (`x < 1 < "a"`): treated as a fixed yes/no without error
 - Over the budget, nothing is tried if one name alone has more than 50,000 values (an object with about 15 attributes): `UNKNOWN`
 - Conditions rewritten so much that their texts are less than 0.6 alike, unless they have the same parts in another order or are the only ones left and share a part: `diff` lists them as removed and added, and `blame` says `possibly rewritten`
