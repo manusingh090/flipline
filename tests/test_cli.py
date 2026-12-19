@@ -9,6 +9,7 @@ from git_support import (
     assert_skipped,
     assert_timeline,
     function,
+    json_items,
     module,
     reported_pairs,
 )
@@ -293,6 +294,47 @@ def test_diff_unmatched_conditions_exit_code(
     assert line in result.out
     assert result.out.count("UNKNOWN: ") == 1
     assert result.out.count("removed: ") == len(old)
+
+
+# `x > 18` is paired by its text (section 7 rule 1). No other rule pairs the rest:
+# they share no part or shape, and their difflib ratios are all below 0.2. The
+# removed conditions are on lines 2 and 6, the added ones on lines 4 and 6.
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        (
+            function("user.is_admin", "x > 18"),
+            function("x > 18", "len(queue) > 40"),
+            "possibly rewritten, not compared",
+        ),
+        (
+            function("user.is_admin", "x > 18", "retries"),
+            function("x > 18", "len(queue) > 40", "count == 7"),
+            "ambiguous condition match",
+        ),
+    ],
+    ids=["possibly_rewritten", "ambiguous"],
+)
+def test_diff_unmatched_line_is_the_first_added_condition(
+    repo: Repo, old: str, new: str, reason: str
+) -> None:
+    # Section 7 rule 6: the line carries the line number of the first added condition.
+    first_added = 4
+    repo.commit({"a.py": old})
+    repo.commit({"a.py": new})
+
+    result = repo.diff("HEAD")
+    assert result.code == 3, result.text
+    lines = result.out.splitlines()
+    (at,) = [i for i, line in enumerate(lines) if f"UNKNOWN: {reason}" in line]
+    places = [re.match(r"a\.py:(\d+)\b", line) for line in lines[: at + 1]]
+    numbers = [int(place[1]) for place in places if place]
+    assert numbers, result.out
+    assert numbers[-1] == first_added, result.out
+
+    items = json_items(repo.diff("HEAD", "--json").json)
+    (item,) = [item for item in items if reason in (item["reason"] or "")]
+    assert (item["file"], item["line"]) == ("a.py", first_added)
 
 
 def test_diff_removed_or_added_alone_exits_0(repo: Repo) -> None:

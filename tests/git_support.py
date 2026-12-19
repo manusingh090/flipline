@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 from support import Result, base_env, outcome, run_cli
 
@@ -120,6 +121,13 @@ def reported_pairs(out: str) -> list[Pair]:
         Pair(**{**found.groupdict(), "line": int(found["line"])})
         for found in block.finditer(out)
     ]
+
+
+def json_items(data: Any) -> list[dict[str, Any]]:
+    """SPEC 6.4 leaves the outer shape open: a list, or an object around one list."""
+    if isinstance(data, dict):
+        (data,) = [v for v in data.values() if isinstance(v, list)]
+    return data
 
 
 def assert_skipped(result: Result, file: str, reason: str) -> None:
