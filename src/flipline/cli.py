@@ -16,8 +16,8 @@ from flipline.errors import (
     EXIT_INTERNAL,
     EXIT_INTERRUPTED,
     VERDICT_EXIT_CODES,
-    GitError,
     InputError,
+    OutputError,
     error_message,
     exit_code,
 )
@@ -88,7 +88,7 @@ def _emit(path: Path, verdict: Verdict, old: str, new: str) -> None:
     except FileExistsError:
         raise InputError(f"{path} already exists") from None
     except OSError as error:
-        raise GitError(f"cannot write {path}: {error.strerror}") from None
+        raise OutputError(f"cannot write {path}: {error.strerror}") from None
     count = len(verdict.witnesses)
     print(f"wrote {count} test{'s' * (count > 1)} to {path}", file=sys.stderr)
 
@@ -129,7 +129,7 @@ def print_text(text: str) -> None:
             os.dup2(nowhere.fileno(), sys.stdout.fileno())
         # Windows reports a closed pipe as an invalid argument.
         if error.errno not in (errno.EPIPE, errno.EINVAL):
-            raise GitError(f"cannot write the output: {error.strerror}") from None
+            raise OutputError(f"cannot write the output: {error.strerror}") from None
 
 
 def _common_options() -> _Parser:

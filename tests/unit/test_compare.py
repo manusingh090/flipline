@@ -74,6 +74,50 @@ def test_over_budget_nothing_is_tried_if_one_list_is_too_long() -> None:
     assert (over.kind, over.cases_checked) == ("UNKNOWN", None)
 
 
+def test_over_budget_a_list_of_over_twenty_thousand_values_is_searched() -> None:
+    four = " or ".join(f"v.{a} > 1 and v.{a} < 5" for a in "abcd")
+    old, new = f"{four} or (w > 1 and w < 5)", f"{four} or (w >= 1 and w < 5)"
+    verdict = check(old, new)
+    # v alone has 20,737 values: more than 20,000, fewer than 50,000.
+    assert verdict.kind == "DIFFERENT"
+    assert verdict.witness is not None
+    assert assignments(verdict.witness.values).endswith(", w=1")
+    assert verdict.cases_checked is not None
+    assert verdict.cases_checked <= SHORT_SEARCH
+
+
+def test_over_budget_nothing_is_tried_for_a_very_long_list() -> None:
+    # An object with 15 attributes has 278,529 forms: over 50,000.
+    fifteen = " or ".join(f"v.a{i}" for i in range(15))
+    verdict = check(fifteen, "v.a0")
+    assert (verdict.kind, verdict.reason) == ("UNKNOWN", "over budget (278529 cases)")
+    assert verdict.cases_checked is None
+
+
+def test_the_same_condition_over_budget_is_same() -> None:
+    verdict = check(WIDE, WIDE)
+    assert (verdict.kind, verdict.cases_checked, verdict.assumptions) == (
+        "SAME",
+        None,
+        (),
+    )
+    with_call = " or ".join(f"f(v{i})" for i in range(20))
+    verdict = check(with_call, with_call)
+    assert verdict.kind == "SAME"
+    assert verdict.assumptions == tuple(
+        f"assumes f(v{i}) gives a fixed yes/no without error" for i in range(20)
+    )
+
+
+def test_the_same_condition_within_budget_is_still_searched() -> None:
+    within = check("x > 18 and y", "x > 18 and y")
+    assert (within.kind, within.cases_checked) == ("SAME", 16)
+    # Only equal trees count: another spelling is searched as before.
+    assert check(WIDE, f"({WIDE})").kind == "SAME"
+    other = " or ".join(f"v{i}" for i in reversed(range(20)))
+    assert check(WIDE, other).kind == "UNKNOWN"
+
+
 def test_unsupported_and_undecided_are_verdicts() -> None:
     walrus = check("(n := 5) > 3", "True")
     assert walrus.kind == "UNSUPPORTED"

@@ -113,7 +113,7 @@ BUGS = [
     Bug(
         "a pair over the budget is not searched at all",
         "compare.py",
-        "        if max(lengths) > limit:\n            return over_budget",
+        "        if max(lengths) > min(LONGEST_LIST, budget):\n            return over_budget",
         "        return over_budget",
         (f"{MATRIX}120_short_search_over_budget",),
     ),
@@ -157,6 +157,13 @@ BUGS = [
         "match.py",
         "first - second >= MARGIN else None",
         "first >= second else None",
+        ("tests/unit/test_match.py",),
+    ),
+    Bug(
+        "the only conditions left pair without a part in common",
+        "match.py",
+        "and _whole_parts(old[0].text) & _whole_parts(new[0].text)",
+        "and True",
         ("tests/unit/test_match.py",),
     ),
     Bug(

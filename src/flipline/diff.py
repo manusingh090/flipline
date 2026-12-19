@@ -137,9 +137,14 @@ def _function_items(
         for f in pairing.added
     ]
     if pairing.ambiguous:
-        items.append(
-            Item("unknown", path, function, reason="ambiguous condition match")
+        # One on each side is no choice between conditions, only an unclear edit.
+        one_each = len(pairing.removed) == len(pairing.added) == 1
+        reason = (
+            "possibly rewritten, not compared"
+            if one_each
+            else "ambiguous condition match"
         )
+        items.append(Item("unknown", path, function, reason=reason))
     return items
 
 
@@ -155,7 +160,7 @@ def _compared(path: str, function: str, before: Found, after: Found) -> Item:
 def diff_lines(result: Diff) -> list[str]:
     """The report of SPEC.md section 7, one block per item."""
     if not result.items:
-        return ["no conditions changed"]
+        return ["no if, elif or while condition changed"]
     lines = []
     for item in result.items:
         file = _printable(item.file)
