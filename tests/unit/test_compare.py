@@ -150,3 +150,29 @@ def test_a_number_and_an_object_in_one_reference_is_unsupported() -> None:
     assert verdict.kind == "UNSUPPORTED"
     assert verdict.reason is not None
     assert "x compared with a number or text" in verdict.reason
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "mirrored"),
+    [
+        ("a < b", "b > a", ["assumes b > a gives the same answer as a < b"]),
+        ("b > a", "a < b", ["assumes b > a gives the same answer as a < b"]),
+        ("a<b and x", "x and b>a", ["assumes b > a gives the same answer as a < b"]),
+        (
+            "x + y > 10",
+            "10 < x + y",
+            ["assumes x + y > 10 gives the same answer as 10 < x + y"],
+        ),
+        ("b == a", "a == b", ["assumes b == a gives the same answer as a == b"]),
+        ("b > a", "b > a or False", []),
+        ("a < b", "a < b and True", []),
+        ("f(x)", "f(x) or False", []),
+    ],
+)
+def test_a_comparison_written_both_ways_is_an_assumption(
+    old: str, new: str, mirrored: list[str]
+) -> None:
+    verdict = check(old, new)
+    assert verdict.kind == "SAME"
+    found = [text for text in verdict.assumptions if "gives the same answer" in text]
+    assert found == mirrored

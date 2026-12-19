@@ -89,3 +89,4 @@ Decisions not already in `SPEC.md`, one line each.
 - Improvements: a false twin (4.9) is made only for a node followed by attribute steps, and only when that node is used alone, not through `len()`. A dict with keys is always true, so it gets none.
 - Improvements: a witness variable named `F` is passed as a lambda parameter only when the replay or emitted test defines `F`; otherwise it is assigned as before.
 - Improvements: for the 3.2 rule on numbers and text with steps, a literal counts only if its type is exactly `int`, `float` or `str`, so `True` and `False` don't. A step that appears only inside an unknown call or opaque part (`x > 0 and f(x.a)`) doesn't count, as for the other shape rules.
+- Improvements: the 3.1 assumption for a part written both ways comes right after that part's own assumption. It covers every operator that is normalised (`==`, `!=`, `is`, `is not` too), and a part written in three ways lists each other spelling, sorted.
