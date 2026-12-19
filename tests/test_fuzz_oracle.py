@@ -61,6 +61,22 @@ CAN_DISAGREE = [
     ("is_valid(x)", "is_valid(y)"),
     ("obj.count() > 3", "obj.count() >= 4"),
     ("x is 5", "x == 5"),
+    ("x.a and x", "x.a"),
+    ("x.user.a and x.user", "x.user.a"),
+    (
+        "x is not None and not x and x.a and (x.b or True)",
+        "x is not None and not x and x.a",
+    ),
+]
+# Only an object that counts as false shows the difference (SPEC.md row 114).
+NEEDS_FALSE_OBJECT = [
+    ("x.a and x", "x.a", "F(a=True)"),
+    ("x.user.a and x.user", "x.user.a", "N(user=F(a=True))"),
+    (
+        "x is not None and not x and x.a and (x.b or True)",
+        "x is not None and not x and x.a",
+        "F(a=True)",
+    ),
 ]
 
 
@@ -111,10 +127,29 @@ def test_outcomes_are_pythons_own(
     assert oracle.real_outcome(text, values) == expected
 
 
+@pytest.mark.parametrize(("old", "new", "only"), NEEDS_FALSE_OBJECT)
+def test_objects_that_count_as_false_are_drawn(old: str, new: str, only: str) -> None:
+    search = oracle.Search(old, new)
+    assert search.complete
+    found = [repr(disagreement.values["x"]) for disagreement in search]
+    assert found == [repr(oracle.rebuild(only))]
+    values = {"x": oracle.rebuild(only)}
+    assert oracle.real_outcome(old, values) != oracle.real_outcome(new, values)
+    plain = {"x": oracle.rebuild(only.replace("F(", "N("))}
+    assert oracle.real_outcome(old, plain) == oracle.real_outcome(new, plain)
+
+
 def test_replay_texts_become_values() -> None:
     assert oracle.rebuild("N(user={'x': 1.5})") == SimpleNamespace(user={"x": 1.5})
     assert oracle.rebuild('float("-inf")') == -math.inf
     assert type(oracle.rebuild("object()")) is object
+    false = oracle.rebuild("F(a=True)")
+    assert isinstance(false, SimpleNamespace)
+    assert not false
+    assert false.a is True
+    assert repr(false) == "F(a=True)"
+    nested = oracle.rebuild("N(user=F(), d={'k': F(b=0)})")
+    assert nested and not nested.user and not nested.d["k"]
 
 
 @pytest.mark.parametrize(

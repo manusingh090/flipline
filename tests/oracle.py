@@ -43,6 +43,13 @@ MIRROR: dict[type[ast.cmpop], type[ast.cmpop]] = {
 }
 
 
+class F(SimpleNamespace):
+    """An object that counts as false, as in SPEC.md 4.9 and its replay `F(...)`."""
+
+    def __bool__(self) -> bool:
+        return False
+
+
 @dataclass(frozen=True)
 class Outcome:
     """What a condition did: gave a truth value, or raised."""
@@ -90,7 +97,7 @@ def real_outcome(text: str, values: dict[str, object]) -> Outcome:
 
 def rebuild(replay: str) -> object:
     """The value a replay text stands for (SPEC.md section 6.3)."""
-    names = {"N": SimpleNamespace, "float": float, "object": object}
+    names = {"N": SimpleNamespace, "F": F, "float": float, "object": object}
     return eval(replay, {"__builtins__": {}, **names}, {})
 
 
@@ -331,6 +338,7 @@ def plain_values(variable: Variable, rng: random.Random) -> list[object]:
     values += [math.inf, -math.inf, math.nan, object()]
     values += ["", "a", _text(rng, 1), _text(rng, rng.randint(2, 12))]
     values += [SimpleNamespace(), SimpleNamespace(**{_text(rng, 4): 1}), set(), {1}]
+    values += [F(), F(**{_text(rng, 4): 1})]
     values += [{}, {_text(rng, 4): 0}, {rng.randint(2, 99): None}]
     values += _numbers(variable.numbers, rng)
     for text in variable.texts:
@@ -409,8 +417,12 @@ def _is_modelled_parent(variable: Variable, value: object) -> bool:
     indexed = any(isinstance(name, int) for _, name in variable.children)
     if indexed and isinstance(value, (list, tuple, str)):
         return False  # IndexError is not modelled
-    crowded = len(variable.children) > MAX_FREELY_MISSING
-    return not (crowded and value and isinstance(value, (dict, SimpleNamespace)))
+    if len(variable.children) <= MAX_FREELY_MISSING:
+        return True
+    # Of the objects and dicts missing most children, only `{}` is a candidate.
+    return not isinstance(value, SimpleNamespace) and not (
+        isinstance(value, dict) and value
+    )
 
 
 def _objects(variable: Variable, rng: random.Random) -> list[object]:
@@ -420,6 +432,7 @@ def _objects(variable: Variable, rng: random.Random) -> list[object]:
         steps = [step for step in variable.children if step[0] == kind]
         if not steps:
             continue
+        made = len(found)
         choices = [
             [
                 (step[1], value)
@@ -436,7 +449,21 @@ def _objects(variable: Variable, rng: random.Random) -> list[object]:
                 found.append(_build(kind, dict(items)))
                 if not kept:
                     found.append(_build(kind, {"unrelated": 1}))
+        if kind == "attr" and _tells_truth(variable):
+            found += [F(**vars(value)) for value in found[made:]]
     return found
+
+
+def _tells_truth(variable: Variable) -> bool:
+    """Whether some use of the variable itself tells a false object from a true one.
+
+    If none does, an object that counts as false behaves like its plain twin.
+    """
+    tests = variable.tests.values()
+    return any(
+        run(test, {LOCAL: SimpleNamespace()}) != run(test, {LOCAL: F()})
+        for test in tests
+    )
 
 
 def missing_patterns(count: int) -> Iterator[tuple[int, ...]]:
