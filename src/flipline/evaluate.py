@@ -2,11 +2,11 @@
 
 import ast
 import operator
-import sys
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any, Final
 
 from flipline.errors import Undecided
+from flipline.literals import is_huge
 from flipline.parse import Condition, is_unknown_call, normalised_text
 from flipline.verdicts import Err, Ok, Outcome
 
@@ -53,7 +53,6 @@ _CONVERSIONS: Final[dict[int, Callable[[object], object]]] = {
     ord("a"): ascii,
 }
 
-MAX_RESULT_SIZE: Final = 1_000_000
 
 # How many values the Python compiler lets one display keep on the stack.
 _STACK_LIMIT: Final = 30
@@ -242,22 +241,6 @@ def _given(values: Mapping[str, object], name: str) -> object:
 
 
 def _binary(op: ast.operator, left: Any, right: Any) -> object:
-    if _is_huge(op, left, right):
+    if is_huge(op, left, right):
         raise Undecided("a result is too large to compute")
     return _BINARY[type(op)](left, right)
-
-
-def _is_huge(op: ast.operator, left: object, right: object) -> bool:
-    # Python would hang or run out of memory on these instead of raising an error.
-    if isinstance(op, ast.Mult):
-        if isinstance(left, int):
-            left, right = right, left
-        if isinstance(right, int) and isinstance(left, (str, bytes, list, tuple)):
-            # Beyond sys.maxsize Python does raise an error, at once.
-            return right <= sys.maxsize and len(left) * right > MAX_RESULT_SIZE
-    if isinstance(left, int) and isinstance(right, int) and left != 0:
-        if isinstance(op, ast.Pow) and abs(left) > 1:
-            return left.bit_length() * right > MAX_RESULT_SIZE
-        if isinstance(op, ast.LShift):
-            return right > MAX_RESULT_SIZE
-    return False

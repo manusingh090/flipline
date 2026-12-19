@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from typing import Final, Literal
 
 from flipline.errors import InputError, Unsupported
+from flipline.literals import as_written, fold
 
 MAX_LENGTH: Final = 10_000
 MAX_DEPTH: Final = 200
@@ -160,13 +161,19 @@ def parse_pair(old: str, new: str) -> Pair:
     """Parse two conditions to compare; raise as `parse` does, or if they conflict."""
     conditions = parse(old), parse(new)
     # With a variable called len, `len(x)` no longer asks for a length, and with one
-    # called set, `set()` is no longer an empty set.
+    # called set or float, `set()` or `float("inf")` has no known value.
     len_name = any(
         ref.root == "len" for found in conditions for ref in found.references
     )
-    set_name = any(uses_set_as_a_name(found.tree) for found in conditions)
-    if len_name or set_name:
-        conditions = parse(old, len_name, set_name), parse(new, len_name, set_name)
+    set_name, float_name = (
+        any(uses_as_a_name(found.tree, name) for found in conditions)
+        for name in ("set", "float")
+    )
+    if len_name or set_name or float_name:
+        conditions = (
+            parse(old, len_name, set_name, float_name),
+            parse(new, len_name, set_name, float_name),
+        )
     _check_shapes(*conditions)
     references: dict[Reference, tuple[Use, ...]] = {}
     unknowns: dict[str, Unknown] = {}
@@ -214,12 +221,15 @@ def _shapes(reference: Reference, use: Use) -> list[tuple[Reference, str]]:
 
 
 def parse(
-    source: str, len_is_a_name: bool = False, set_is_a_name: bool = False
+    source: str,
+    len_is_a_name: bool = False,
+    set_is_a_name: bool = False,
+    float_is_a_name: bool = False,
 ) -> Condition:
     """Parse one condition; raise InputError or Unsupported if it can't be used.
 
-    With `len_is_a_name`, `len(x)` is an unknown call like any other, and with
-    `set_is_a_name`, so is `set()`.
+    With `len_is_a_name`, `len(x)` is an unknown call like any other, and so are
+    `set()` with `set_is_a_name` and `float("inf")` with `float_is_a_name`.
     """
     if len(source) > MAX_LENGTH:
         raise Unsupported("input too long", source, 1, 1)
@@ -227,7 +237,9 @@ def parse(
     tree = _syntax_tree(source)
     _check_depth(source, tree)
     _check_nodes(source, tree)
-    set_is_a_name = set_is_a_name or uses_set_as_a_name(tree)
+    set_is_a_name = set_is_a_name or uses_as_a_name(tree, "set")
+    float_is_a_name = float_is_a_name or uses_as_a_name(tree, "float")
+    tree = fold(tree, float_is_a_name)
     collector = _Collector(source, len_is_a_name, set_is_a_name)
     collector.visit(tree)
     return Condition(
@@ -463,7 +475,7 @@ def _opaque_key(source: str, node: ast.expr) -> str:
 def normalised_text(source: str, node: ast.expr) -> str:
     """Return the node's normalised text."""
     try:
-        return ast.unparse(node)
+        return ast.unparse(as_written(node))
     except (ValueError, RecursionError):
         # unparse can't write ints of over 4,300 digits, some deep nesting or, before
         # Python 3.12, some f-strings. The source text is less normalised but just as
@@ -480,15 +492,11 @@ def is_empty_set_call(node: ast.AST) -> bool:
     return False
 
 
-def uses_set_as_a_name(tree: ast.AST) -> bool:
-    """Tell whether `set` occurs other than as the callee of `set()`."""
-    callees = {
-        id(node.func)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and is_empty_set_call(node)
-    }
+def uses_as_a_name(tree: ast.AST, name: str) -> bool:
+    """Tell whether the name occurs other than as the callee of a call."""
+    callees = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
     return any(
-        isinstance(node, ast.Name) and node.id == "set" and id(node) not in callees
+        isinstance(node, ast.Name) and node.id == name and id(node) not in callees
         for node in ast.walk(tree)
     )
 
