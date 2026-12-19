@@ -143,6 +143,10 @@ def test_texts_that_python_cannot_write_back() -> None:
     assert check(nested, f"not {nested}").kind == "MAYBE"
 
 
-def test_an_object_is_simpler_than_a_fraction() -> None:
-    old, new = "x == 1.5 or x.a or x.b or True", "x.a or True"
-    assert shown(old, new, 2) == ["x=N(a=False)", "x=1.5"]
+def test_a_number_and_an_object_in_one_reference_is_unsupported() -> None:
+    # This pair once showed an object before a fraction; SPEC.md 3.2 now refuses it.
+    # The ranking itself is checked in test_values_objects.py.
+    verdict = check("x == 1.5 or x.a or x.b or True", "x.a or True")
+    assert verdict.kind == "UNSUPPORTED"
+    assert verdict.reason is not None
+    assert "x compared with a number or text" in verdict.reason

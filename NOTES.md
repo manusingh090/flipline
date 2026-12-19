@@ -88,3 +88,4 @@ Decisions not already in `SPEC.md`, one line each.
 - Review: `blame` can only tell that a `--case` name is never used once the walk has ended, so that error comes after the walk and no timeline is printed. A missing name is still reported before it.
 - Improvements: a false twin (4.9) is made only for a node followed by attribute steps, and only when that node is used alone, not through `len()`. A dict with keys is always true, so it gets none.
 - Improvements: a witness variable named `F` is passed as a lambda parameter only when the replay or emitted test defines `F`; otherwise it is assigned as before.
+- Improvements: for the 3.2 rule on numbers and text with steps, a literal counts only if its type is exactly `int`, `float` or `str`, so `True` and `False` don't. A step that appears only inside an unknown call or opaque part (`x > 0 and f(x.a)`) doesn't count, as for the other shape rules.

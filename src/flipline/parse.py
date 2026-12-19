@@ -55,6 +55,8 @@ _CONFLICTS: Final = {
     ("len", "attribute"): "used both with len() and with an attribute",
     ("set", "key"): "used with both a set and a key",
     ("set", "attribute"): "used with both a set and an attribute",
+    ("value", "attribute"): "compared with a number or text and used with an attribute",
+    ("value", "key"): "compared with a number or text and used with a key",
 }
 
 # Python allows no assignment to this name or attribute, so no witness can set it.
@@ -198,6 +200,10 @@ def _shapes(reference: Reference, use: Use) -> list[tuple[Reference, str]]:
         shapes.append((reference, "len"))
     elif use.in_set:
         shapes.append((reference, "set"))
+    elif any(type(literal) in (int, float, str) for literal in use.literals):
+        # Numbers and text have attributes and keys (`.real`, `[0]`) that no
+        # stand-in object or dict has; `None`, `True` and `False` don't count.
+        shapes.append((reference, "value"))
     return shapes
 
 
