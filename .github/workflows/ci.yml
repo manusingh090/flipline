@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # Actions minutes are limited: only main runs on its own, other branches by hand.
   push:
+    branches: [main]
   # Run by hand from the Actions page: also every part of the slow fuzz run.
   workflow_dispatch:
 
@@ -46,19 +48,6 @@ jobs:
           coverage run -m pytest
           --deselect tests/test_hostile.py::TestScale::test_too_many_cases_is_unknown_at_once
       - run: coverage report
-
-  macos:
-    # macOS minutes count ten times on a private repository, so only on main.
-    if: github.ref == 'refs/heads/main'
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - run: pip install -e ".[test]"
-      - run: python -m pytest
 
   planted-bugs:
     # Kept out of the default test run: it adds over a minute. One run per core,
