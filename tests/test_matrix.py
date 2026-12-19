@@ -425,7 +425,7 @@ def lacks(*names: str) -> Callable[[Any], bool]:
 def test_case_55_replay(
     tmp_path: Path, old: str, new: str, name: str, expected: Callable[[Any], bool]
 ) -> None:
-    # check() itself runs every printed replay with `python -I -c`.
+    # check() itself runs every printed replay with the current interpreter.
     result = check(old, new, cwd=tmp_path, verdict="DIFFERENT")
     assert expected(result.witness[name])
 
