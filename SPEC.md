@@ -143,6 +143,7 @@ Sections 4.3 to 4.7 alone can miss a real input and give a wrong `SAME`, or a wr
 - the text literal `""` together with truthiness or `len()`: `()`
 - `len()`: always a non-empty text, whatever it is compared with. A fraction or boolean compared with `len()` counts as a length literal, rounded down
 - a dict used alone as well as by key: a non-empty dict with none of the keys
+- `len()` together with truthiness: an object with no attributes that counts as false, replayed as `F()` (6.3)
 - an object node of a tree (4.6), at the root or deeper, that is also used alone (`x.a and x`, `not x.user`): each of its object candidates once more as an object that counts as false, replayed as `F(...)` (6.3)
 
 A text made for a length (4.5) never equals a text literal of the pair, unless it is `""`. A value chosen to stand for a gap (4.1) is never `0.0`, because `0.0` is false and the rest of its gap is true.
@@ -516,6 +517,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 118 | `1 < 2` | `True` | SAME, no assumption printed |
 | 119 | `1 < "a"` | `False` | DIFFERENT crash, old `ERROR(TypeError)`, new `False` |
 | 120 | `v0 or v1 or ... or v19` (20 names) | `v0` | DIFFERENT, not `UNKNOWN`, with no `only if` note |
+| 121 | `s not in (0, None) and not s and len(s) == 0` | `s not in (0, None) and not s` | DIFFERENT crash, witness s=F() |
 
 Any bug found later (by fuzzing or review) becomes a new numbered row and test.
 
