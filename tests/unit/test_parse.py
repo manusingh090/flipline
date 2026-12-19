@@ -1,4 +1,5 @@
 import ast
+import math
 import time
 import warnings
 
@@ -301,7 +302,7 @@ def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> 
         "x in [y]",
         "x in {1: 2}",
         "a < b < 3",
-        "x < 5 < 7",
+        "x < 5 < 'a'",
         "x < x",
         "-x",
         "x + y",
@@ -315,9 +316,14 @@ def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> 
         "x if y else z",
         "f'{x}'",
         "[x]",
-        "1 + 2",
-        "-(1 + 2) < 0",
-        "[1 + 2]",
+        "1 / 0",
+        "-(1 // 0) < 0",
+        "[1 / 0]",
+        "9 ** 9 ** 9",
+        "(-8) ** 0.5",
+        "0 < float('inf') - float('inf')",
+        "1 + True",
+        "'a' * 3",
         "{**{}}",
         "f'a'",
     ],
@@ -381,6 +387,11 @@ def test_opaque_comparisons_are_normalised(source: str, key: str) -> None:
         "(1, 2) < (1, 3) == (1, 3)",
         "0 and x",
         "not (x or 1 < 2)",
+        "1 + 2",
+        "-(1 + 2) < 0",
+        "[1 + 2]",
+        "float('inf')",
+        "2 ** 64 > 1e19",
     ],
 )
 def test_case_116_operands_of_literals_alone_are_not_opaque(source: str) -> None:
@@ -582,3 +593,82 @@ def test_the_evaluated_tree_holds_an_empty_set_and_the_text_stays() -> None:
     assert condition.source == "x in set()"
     assert "Call" not in ast.dump(condition.tree)
     assert list(unknown_calls(condition.tree)) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "literals"),
+    [
+        ("x > 2**64", [2**64]),
+        ("x < 60 * 60", [3600]),
+        ("x <= -(2 ** 3)", [-8]),
+        ("x >= 7 // 2 + 0.5", [3.5]),
+        ("x > 1 << 3", [8]),
+        ("x == ~0", [-1]),
+        ("x == +5", [5]),
+        ("x > float('inf')", [math.inf]),
+        ("x > float('-inf')", [-math.inf]),
+        ("x > -float('Infinity')", [-math.inf]),
+        ("x > 1e308 * 10", [math.inf]),
+    ],
+)
+def test_arithmetic_on_number_literals_stands_for_its_value(
+    source: str, literals: list[object]
+) -> None:
+    (use,) = parse(source).references[Reference("x")]
+    assert list(use.literals) == literals
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "x > 1 / 0",
+        "x > 9 ** 9 ** 9",
+        "x > (-8) ** 0.5",
+        "x > float('nan')",
+        "x > float('1')",
+    ],
+)
+def test_parts_without_a_number_value_stay_as_written(source: str) -> None:
+    assert Reference("x") not in parse(source).references
+
+
+def test_the_text_shown_keeps_the_part_as_written() -> None:
+    condition = parse("f(x) > 2**64 or x + 1 > 60 * 60 or g(float('inf'))")
+    assert sorted(unknown.text for unknown in condition.unknowns.values()) == [
+        "f(x)",
+        "g(float('inf'))",
+        "x + 1 > 60 * 60",
+    ]
+
+
+def test_float_is_a_call_where_float_is_a_name() -> None:
+    assert Reference("x") not in parse("float or x > float('inf')").references
+    pair = parse_pair("x > float('inf')", "float")
+    assert "x > float('inf')" in [unknown.text for unknown in pair.unknowns.values()]
+    assert Reference("x") in parse_pair("x > float('inf')", "float(y) > 1").references
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("x < 1 < 2", {"x": ["order [1]"]}),
+        ("1 < 2 < x", {"x": ["order [2]"]}),
+        ("x < 1 < 0", {"x": ["order [1]"]}),
+        ("2 < 1 < x", {}),
+        ("x < 1 < 0 < y", {"x": ["order [1]"]}),
+        ("x < 1 < 2 < y", {"x": ["order [1]"], "y": ["order [2]"]}),
+        ("x == 1 == 1.0", {"x": ["equality [1]"]}),
+        ("x < 2**64 < 2**65", {"x": ["order [18446744073709551616]"]}),
+    ],
+)
+def test_a_step_between_two_literals_is_decided_at_once(
+    source: str, found: dict[str, list[str]]
+) -> None:
+    condition = parse(source)
+    assert condition.unknowns == {}
+    assert uses(source) == found
+
+
+@pytest.mark.parametrize("source", ["x < 1 < 'a'", "x < None < 1", "x < 1 < 2 in y"])
+def test_a_chain_with_a_literal_step_that_raises_stays_opaque(source: str) -> None:
+    assert parse(source).references == {}
