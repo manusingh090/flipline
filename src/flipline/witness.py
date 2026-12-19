@@ -3,6 +3,7 @@
 import ast
 import math
 import shlex
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
@@ -65,25 +66,29 @@ def _used_alone(pair: Pair, name: str) -> bool:
 
 
 def _membership_differs(pair: Pair, values: Mapping[str, object]) -> bool:
-    # The comparisons that differ are those of a subject (a reference or call)
-    # whose comparisons give other answers in the two conditions.
-    old = _outcomes_by_subject(pair.old, values)
-    new = _outcomes_by_subject(pair.new, values)
+    # A comparison that both conditions reach gives the same answer in both, so only
+    # the others can be the ones that differ. They are compared per subject.
+    old = _answers_by_subject(pair.old, values)
+    new = _answers_by_subject(pair.new, values)
     for subject in old.keys() | new.keys():
-        one, other = old.get(subject, []), new.get(subject, [])
-        answers = [outcome for _, outcome in one], [outcome for _, outcome in other]
-        if answers[0] != answers[1] and any(is_in for is_in, _ in one + other):
+        one, other = old.get(subject, set()), new.get(subject, set())
+        answers = [
+            Counter((is_in, outcome) for _, is_in, outcome in only)
+            for only in (one - other, other - one)
+        ]
+        if answers[0] != answers[1] and any(is_in for _, is_in, _ in one ^ other):
             return True
     return False
 
 
-def _outcomes_by_subject(
+def _answers_by_subject(
     condition: Condition, values: Mapping[str, object]
-) -> dict[str, list[tuple[bool, Outcome]]]:
-    found: dict[str, list[tuple[bool, Outcome]]] = {}
+) -> dict[str, set[tuple[str, bool, Outcome]]]:
+    found: dict[str, set[tuple[str, bool, Outcome]]] = {}
     for node, outcome in _reached(condition, condition.tree, values):
         subject, is_in = _subject(condition, node)
-        found.setdefault(subject, []).append((is_in, outcome))
+        text = normalised_text(condition.source, node)
+        found.setdefault(subject, set()).add((text, is_in, outcome))
     return found
 
 

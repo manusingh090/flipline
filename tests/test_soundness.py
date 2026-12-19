@@ -211,6 +211,7 @@ EMPTY = "len(x) == 0 and x not in {''}"
             {"k": 0},
         ),
         ("len(x) == 3 and x == 'aaa'", "len(x) == 3", "bbb"),
+        ("len(x)", "len(x) < -1", "a"),
     ],
 )
 def test_pairs_that_the_values_once_missed(old: str, new: str, value: object) -> None:
@@ -218,6 +219,19 @@ def test_pairs_that_the_values_once_missed(old: str, new: str, value: object) ->
     values = {"x": value}
     assert oracle.real_outcome(old, values) != oracle.real_outcome(new, values)
     assert judge(old, new).kind == "DIFFERENT"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("obj.count() in (None,)", "False"),
+        ("f(x) not in {True} and f(y)", "f(x) not in {True} or f(y)"),
+    ],
+)
+def test_calls_get_the_extra_candidates_too(old: str, new: str) -> None:
+    """Section 4.9 counts for unknown calls, or these would be a wrong `SAME`."""
+    assert oracle.find_disagreement(old, new) is not None
+    assert judge(old, new).kind == "MAYBE"
 
 
 def test_the_search_reaches_decisions() -> None:

@@ -43,7 +43,7 @@ Decisions not already in `SPEC.md`, one line each.
 - Step 5: `cli` looks up `check` on the `flipline.compare` module at each call, so tests can replace it (row 56).
 - Step 5: a witness variable named like a name the replay or the emitted test needs (`r`, `N`, `print`, `float`, `pytest`, the exception's name and so on) is passed as a parameter of a lambda instead of being assigned.
 - Step 5: with `--witnesses N` the search stops early once N different labels and both `only if` notes are decided (5.3 (a)): a label found later would only have a less simple witness, so the shown list can no longer change.
-- Step 5: "the differing comparison" of the `membership` label (5.5) is found per subject (reference or call): the comparisons Python reaches for one subject give other answers in the two conditions, and one of them uses `in` or `not in`.
+- Step 5: "the differing comparison" of the `membership` label (5.5) is found per subject (reference or call): the comparisons Python reaches for one subject in only one of the conditions give other answers, and one of them uses `in` or `not in`. A comparison reached in both gives the same answer in both, so it is never the one that differs.
 - Step 5: `only if x is NaN` names the variables that are NaN in every disagreeing case (`x and y are NaN`); if no single one is, those NaN in some case (`x or y is NaN`). Both `only if` notes go on the verdict line after a comma; other notes get a `note:` line.
 - Step 5: the whole-number note reads `SAME if obj.count() returns whole numbers`, or `DIFFERENT if obj.count() returns whole numbers: obj.count()=4` with the simplest such case.
 - Step 5: an unknown call compared with numbers is assumed to give "a fixed value without error", not "a fixed yes/no".

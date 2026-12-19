@@ -70,6 +70,7 @@ class Variable:
     yes_no_only: bool = False
     measured: bool = False  # used as `len(...)`
     in_set: bool = False  # looked up itself in a set literal
+    sampled: bool = False  # `distinct_values` left out some of its objects
 
 
 # --- running conditions ------------------------------------------------------
@@ -110,6 +111,14 @@ def literal(node: ast.expr) -> tuple[bool, object]:
 
 def is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def is_nan(value: object) -> bool:
+    return isinstance(value, float) and math.isnan(value)
+
+
+def is_fraction(value: object) -> bool:
+    return isinstance(value, float) and math.isfinite(value) and not value.is_integer()
 
 
 def path(node: ast.expr) -> Path | None:
@@ -162,12 +171,11 @@ class Pair:
         self.variables: dict[str, Variable] = {}
         self.unknowns: dict[str, str] = {}
         self.uses: dict[str, dict[str, CodeType]] = {}  # per root name
-        self.old = self._read(old)
-        self.new = self._read(new)
+        self.trees = (self._read(old), self._read(new))
+        self.old, self.new = map(compiled, self.trees)
 
-    def _read(self, text: str) -> CodeType:
-        tree = ast.parse(text.strip(), mode="eval")
-        return _compile(self._condition(tree.body))
+    def _read(self, text: str) -> ast.expr:
+        return self._condition(ast.parse(text.strip(), mode="eval").body)
 
     def _condition(self, node: ast.expr) -> ast.expr:
         if isinstance(node, ast.BoolOp):
@@ -228,16 +236,16 @@ class Pair:
         else:
             reference = inside or path(term)
             variable = self._find(reference)
-            if not inside and isinstance(other, ast.Set):
-                variable.in_set = True
             use = build(term)
             uses = self.uses.setdefault(reference[0], {})
-            uses.setdefault(ast.unparse(use), _compile(use))
+            uses.setdefault(ast.unparse(use), compiled(use))
+        if isinstance(other, ast.Set) and not inside:
+            variable.in_set = True
         if inside:
             variable.measured = True
             local = ast.Call(ast.Name("len", ast.Load()), [local], [])
         _add_test(variable, build(local))
-        for value in _literals(other):
+        for value in literals_of(other):
             if inside and isinstance(value, (int, float)):
                 variable.lengths.append(value)
             elif is_number(value):
@@ -293,7 +301,7 @@ def _is_modelled_link(left: ast.expr, op: ast.cmpop, right: ast.expr) -> bool:
     return False
 
 
-def _literals(node: ast.expr | None) -> Iterator[object]:
+def literals_of(node: ast.expr | None) -> Iterator[object]:
     if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
         for element in node.elts:
             yield literal(element)[1]
@@ -306,10 +314,10 @@ def _compare(left: ast.expr, op: ast.cmpop, right: ast.expr) -> ast.expr:
 
 
 def _add_test(variable: Variable, node: ast.expr) -> None:
-    variable.tests.setdefault(ast.unparse(node), _compile(node))
+    variable.tests.setdefault(ast.unparse(node), compiled(node))
 
 
-def _compile(node: ast.expr) -> CodeType:
+def compiled(node: ast.expr) -> CodeType:
     tree = ast.fix_missing_locations(ast.Expression(body=node))
     return compile(tree, "<condition>", "eval")
 
@@ -379,9 +387,10 @@ def distinct_values(variable: Variable, rng: random.Random) -> list[object]:
 
 def _one_per_behaviour(variable: Variable, values: Iterable[object]) -> list[object]:
     tests = list(variable.tests.values())
-    tests += [_compile(_step(step)) for step in variable.children]
+    tests += [compiled(_step(step)) for step in variable.children]
     groups: dict[tuple[Outcome, ...], object] = {}
-    for value in values:
+    # NaN or a fraction stands for a group only if every value tried in it is one.
+    for value in sorted(values, key=lambda value: is_nan(value) or is_fraction(value)):
         behaviour = tuple(run(test, {LOCAL: value}) for test in tests)
         groups.setdefault(behaviour, value)
     return list(groups.values())
@@ -418,8 +427,11 @@ def _objects(variable: Variable, rng: random.Random) -> list[object]:
             ]
             for step in steps
         ]
-        for missing in _missing_patterns(len(steps)):
+        variable.sampled |= len(steps) > MAX_FREELY_MISSING
+        for missing in missing_patterns(len(steps)):
             kept = [c for i, c in enumerate(choices) if i not in missing]
+            size = math.prod(len(options) for options in kept)
+            variable.sampled |= size > MAX_OBJECTS // (len(missing) + 1)
             for items in _combinations(kept, MAX_OBJECTS // (len(missing) + 1), rng):
                 found.append(_build(kind, dict(items)))
                 if not kept:
@@ -427,7 +439,7 @@ def _objects(variable: Variable, rng: random.Random) -> list[object]:
     return found
 
 
-def _missing_patterns(count: int) -> Iterator[tuple[int, ...]]:
+def missing_patterns(count: int) -> Iterator[tuple[int, ...]]:
     most = count if count <= MAX_FREELY_MISSING else 1
     for size in range(most + 1):
         yield from itertools.combinations(range(count), size)
@@ -453,22 +465,41 @@ def _combinations(
 # --- judging -----------------------------------------------------------------
 
 
-def find_disagreement(
-    old: str, new: str, limit: int = MAX_COMBINATIONS
-) -> Disagreement | None:
+class Search:
+    """The disagreements between two conditions, one for each way to reach one."""
+
+    def __init__(self, old: str, new: str, limit: int = MAX_COMBINATIONS) -> None:
+        self.pair = pair = Pair(old, new)
+        self.rng = random.Random(f"{old}\0{new}")
+        self.limit = limit
+        self.choices = [
+            distinct_values(variable, self.rng) for variable in pair.variables.values()
+        ]
+        size = math.prod(len(options) for options in self.choices)
+        sampled = any(v.sampled for root in pair.variables.values() for v in _all(root))
+        self.complete = size <= limit and not sampled
+
+    def __iter__(self) -> Iterator[Disagreement]:
+        """Values are named by root name or by the text of the unknown part."""
+        pair = self.pair
+        labels = {name: key for key, name in pair.unknowns.items()}
+        names = [labels.get(name, name) for name in pair.variables]
+        for chosen in _combinations(self.choices, self.limit, self.rng):
+            values = dict(zip(pair.variables, chosen, strict=True))
+            before, after = run(pair.old, values), run(pair.new, values)
+            if before != after:
+                yield Disagreement(dict(zip(names, chosen, strict=True)), before, after)
+
+
+def _all(variable: Variable) -> Iterator[Variable]:
+    yield variable
+    for child in variable.children.values():
+        yield from _all(child)
+
+
+def find_disagreement(old: str, new: str) -> Disagreement | None:
     """An input on which the two conditions differ, or None if none was found."""
-    pair = Pair(old, new)
-    rng = random.Random(f"{old}\0{new}")
-    names = list(pair.variables)
-    choices = [distinct_values(pair.variables[name], rng) for name in names]
-    labels = {name: key for key, name in pair.unknowns.items()}
-    for chosen in _combinations(choices, limit, rng):
-        values = dict(zip(names, chosen, strict=True))
-        before, after = run(pair.old, values), run(pair.new, values)
-        if before != after:
-            shown = {labels.get(name, name): value for name, value in values.items()}
-            return Disagreement(shown, before, after)
-    return None
+    return next(iter(Search(old, new)), None)
 
 
 def unknown_parts(old: str, new: str) -> set[str]:
