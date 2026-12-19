@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator
 import oracle
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from test_fuzz_reports import contains, is_false_object
 
 # Terms in one family share a root, so guards such as `user is not None and
 # user.age > 18` come up often. Of the mixes that section 3.2 rejects, two can come
@@ -59,6 +60,19 @@ CROWDED = (
     "cfg.a and cfg.b or cfg.c and cfg.d or cfg.e",
     "cfg is None or cfg.a or cfg.b or cfg.c or cfg.d or cfg.e",
     "cfg['a'] and cfg['b'] and cfg['c'] and cfg['d'] and not cfg['e']",
+)
+# Pairs that only an object that counts as false tells apart (SPEC.md 4.9): a node
+# used alone and followed by steps. Random conditions almost never do this.
+FALSE_OBJECTS = (
+    ("x.a and x", "x.a"),
+    ("x.a and not x", "x.a and not x.a"),
+    ("cfg.a or cfg.b and cfg", "cfg.a or cfg.b"),
+    ("data['a'].b and data['a']", "data['a'].b"),
+    ("user.profile.age > 18 and user.profile", "user.profile.age > 18"),
+    (
+        "x is not None and not x and x.a and (x.b or True)",
+        "x is not None and not x and x.a",
+    ),
 )
 CONSTRUCTS = (
     "chained comparison",
@@ -303,6 +317,9 @@ def pairs(draw: st.DrawFn) -> tuple[str, str]:
     elif special == 1:
         both = draw(st.sampled_from(CONFLICTING))
         old = " and ".join(f"({draw(atoms((term,)))})" for term in both)
+    elif special == 2:
+        old, new = draw(st.sampled_from(FALSE_OBJECTS))
+        return old, edited(draw, new, meaning=False)
     else:
         old = draw(conditions(terms))
         if draw(st.integers(0, 9)) == 0:
@@ -341,6 +358,16 @@ def constructs(*texts: str) -> set[str]:
 # --- checks of the generator -------------------------------------------------
 
 
+def test_false_object_pairs_need_one() -> None:
+    for old, new in FALSE_OBJECTS:
+        search = oracle.Search(old, new)
+        found = list(search)
+        assert search.complete
+        assert found, (old, new)
+        for disagreement in found:
+            assert contains(disagreement.values, is_false_object), disagreement
+
+
 def test_pairs_cover_the_grammar_and_both_answers() -> None:
     seen: Counter[str] = Counter()
 
@@ -363,5 +390,7 @@ def test_pairs_cover_the_grammar_and_both_answers() -> None:
     collect()
     assert seen["pairs"] >= 300
     assert all(seen[name] >= 5 for name in CONSTRUCTS), seen
-    assert 3 <= seen["conflicting"] <= 40, seen
+    # About one in ten: a family's root compared with a number or a text and also
+    # followed by steps is enough (section 3.2).
+    assert 3 <= seen["conflicting"] <= 60, seen
     assert 0.15 <= seen["agree"] / seen["pairs"] <= 0.85, seen

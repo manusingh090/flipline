@@ -177,6 +177,7 @@ class Pair:
     def __init__(self, old: str, new: str) -> None:
         self.variables: dict[str, Variable] = {}
         self.unknowns: dict[str, str] = {}
+        self.spellings: dict[str, set[str]] = {}  # per unknown key
         self.uses: dict[str, dict[str, CodeType]] = {}  # per root name
         self.trees = (self._read(old), self._read(new))
         self.old, self.new = map(compiled, self.trees)
@@ -224,6 +225,7 @@ class Pair:
 
     def _unknown(self, node: ast.expr, yes_no_only: bool) -> ast.expr:
         key = unknown_key(node)
+        self.spellings.setdefault(key, set()).add(ast.unparse(node))
         name = self.unknowns.setdefault(key, f"_unknown_{len(self.unknowns)}")
         if name not in self.variables:
             self.variables[name] = Variable(yes_no_only=yes_no_only)
@@ -532,6 +534,16 @@ def find_disagreement(old: str, new: str) -> Disagreement | None:
 def unknown_parts(old: str, new: str) -> set[str]:
     """The unknown calls and opaque parts of a pair, by normalised text."""
     return set(Pair(old, new).unknowns)
+
+
+def mirrored_parts(old: str, new: str) -> set[str]:
+    """What section 3.1 assumes for each opaque part written both ways."""
+    return {
+        f"{spelling} gives the same answer as {key}"
+        for key, spellings in Pair(old, new).spellings.items()
+        if key in spellings
+        for spelling in spellings - {key}
+    }
 
 
 def conflicts(old: str, new: str) -> set[str]:
