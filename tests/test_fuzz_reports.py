@@ -9,6 +9,7 @@ import ast
 import functools
 import itertools
 import math
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from types import CodeType, SimpleNamespace
@@ -568,6 +569,84 @@ def check_order(
             assert not simpler(case, shown[-1]), f"{case} instead of {shown[-1]}"
 
 
+ONLY_NAN = re.compile(r"only if (.+) (is|are) NaN")
+ONLY_FRACTIONS = "only for fractions"
+
+
+def check_notes(
+    old: str, new: str, notes: Iterable[str], shown: list[Case], fixed: list[Case]
+) -> None:
+    """Section 5.5: a note holds in every disagreement, and is never left out."""
+    nan_note = None
+    fraction_note = False
+    for note in (note for note in notes if note.startswith("only")):
+        if note == ONLY_FRACTIONS:
+            fraction_note = True
+        else:
+            nan_note = ONLY_NAN.fullmatch(note)
+            assert nan_note, f"unknown note: {note}"
+    search = oracle.Search(old, new)
+    pair = search.pair
+    names = {key: name for key, name in pair.unknowns.items()}
+    real = (
+        Case(
+            {names.get(n, n): v for n, v in found.values.items()}, found.old, found.new
+        )
+        for found in search
+    )
+    always_nan: set | None = None
+    always_fraction = True
+    some_without_nan = False
+    for case in itertools.chain(shown, fixed, real):
+        nans = set(nan_parts(pair, case.values))
+        always_nan = nans if always_nan is None else always_nan & nans
+        some_without_nan |= not nans
+        always_fraction &= contains(case.values, oracle.is_fraction)
+        if nan_note:
+            named = named_parts(pair, nan_note[1])
+            holds = named & nans if " or " in nan_note[1] else named <= nans
+            assert holds, f"{nan_note[0]!r}, but also for {case}"
+        assert always_fraction or not fraction_note, f"{ONLY_FRACTIONS}, but {case}"
+        if some_without_nan and not always_fraction:
+            return
+    if not search.complete:
+        return
+    assert nan_note or some_without_nan, "every disagreement has NaN, without a note"
+    assert fraction_note or not always_fraction, "every one has a fraction, no note"
+    if nan_note and " or " in nan_note[1]:
+        assert not always_nan, f"{nan_note[0]!r}, but {always_nan} always is"
+    elif nan_note:
+        assert named_parts(pair, nan_note[1]) == always_nan, (nan_note[0], always_nan)
+
+
+def nan_parts(pair: oracle.Pair, values: Values) -> Iterator[tuple]:
+    """The path of every NaN: a variable of the pair and the steps below it."""
+
+    def walk(variable: oracle.Variable, value: object, path: tuple) -> Iterator[tuple]:
+        if oracle.is_nan(value):
+            yield path
+        held = children(variable, value) or {}
+        for name, child in below(variable).items():
+            if name in held:
+                yield from walk(child, held[name], (*path, name))
+
+    for name, value in values.items():
+        yield from walk(pair.variables[name], value, (name,))
+
+
+def named_parts(pair: oracle.Pair, text: str) -> set[tuple]:
+    """The paths of the names in a note, such as `x, y.a and data['n']`."""
+    found = set()
+    for name in re.split(r", | and | or ", text):
+        node = _tree(name)
+        reference = oracle.path(node)
+        if reference:
+            found.add((reference[0], *(repr(step) for _, step in reference[1])))
+        else:
+            found.add((pair.unknowns[oracle.unknown_key(node)],))
+    return found
+
+
 def check_report(old: str, new: str, verdict, max_witnesses: int) -> None:
     """Everything a `DIFFERENT` or `MAYBE` verdict says about its witnesses."""
     pair = oracle.Pair(old, new)
@@ -578,6 +657,7 @@ def check_report(old: str, new: str, verdict, max_witnesses: int) -> None:
     fixed = fixed_cases(pair)
     check_labels(pair, shown, labels)
     check_order(pair, shown, labels, max_witnesses, fixed)
+    check_notes(old, new, verdict.notes, shown, fixed)
 
 
 # --- each check catches a mistake --------------------------------------------
@@ -698,6 +778,36 @@ def test_a_wrong_choice_of_witnesses_is_caught(
 ) -> None:
     with pytest.raises(AssertionError, match=why):
         report(*pair, *found, most=most)
+
+
+NOTED = [
+    ("x < 5", "not x >= 5", ("only if x is NaN",)),
+    ("u.age < 5", "not u.age >= 5", ("only if u.age is NaN",)),
+    ("d['n'] < 5", "not d['n'] >= 5", ("only if d['n'] is NaN",)),
+    ("f(x) < 5", "not f(x) >= 5", ("only if f(x) is NaN",)),
+    ("x == x and y == y", "True", ("only if x or y is NaN",)),
+    ("x == x or y == y", "True", ("only if x and y are NaN",)),
+    ("x < 5", "x <= 4", (ONLY_FRACTIONS,)),
+    ("x > 18 or x != x", "x >= 19", ()),
+    ("x > 18", "x >= 18", ()),
+]
+
+
+@pytest.mark.parametrize(("old", "new", "notes"), NOTED)
+def test_a_wrong_or_missing_note_is_caught(
+    old: str, new: str, notes: tuple[str, ...]
+) -> None:
+    """Without any witness at hand, so that the oracle has to find the reason."""
+    check_notes(old, new, notes, [], [])
+    others = {name for _, _, some in NOTED for name in some} - set(notes)
+    known = {*oracle.Pair(old, new).variables, "x"}
+    wrong: list[tuple[str, ...]] = [(), (ONLY_FRACTIONS,), ("only if x is NaN",)]
+    if {"x", "y"} <= known:
+        wrong += [(note,) for note in others if " or " in note or " and " in note]
+    for claimed in wrong:
+        if claimed != notes:
+            with pytest.raises(AssertionError):
+                check_notes(old, new, claimed, [], [])
 
 
 @pytest.mark.parametrize(
