@@ -70,7 +70,7 @@ def label(pair: Pair, values: Mapping[str, Value], old: Outcome, new: Outcome) -
 def _used_alone(pair: Pair, name: str) -> bool:
     unknown = pair.unknowns.get(name)
     uses = unknown.uses if unknown else pair.references.get(Reference(name), ())
-    return any(use.kind == "truth" and not use.with_len for use in uses)
+    return any(use.kind == "truth" and use.alone and not use.with_len for use in uses)
 
 
 def _membership_differs(pair: Pair, values: Mapping[str, object]) -> bool:
