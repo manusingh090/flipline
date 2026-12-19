@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from flipline.types import Err, Ok, Value, Verdict, Witness
+from flipline.verdicts import Err, Ok, Value, Verdict, Witness
 
 
 def test_outcomes_compare_by_content() -> None:

@@ -335,7 +335,7 @@ scripts/acceptance.sh       fresh-clone end-to-end run, prints total time
 scripts/build_playground.py packs src/ for the playground
 scripts/fetch_fixtures.sh   one-time copy of the real Celery/Django files
 src/flipline/
-  types.py      frozen interfaces, written first
+  verdicts.py   frozen interfaces, written first
   errors.py     error classes and exit-code mapping
   parse.py      allowed syntax, depth/length limits, references, literals, uses
   values/       __init__.py (values_for), numbers.py, text.py, objects.py, probes.py
@@ -354,7 +354,7 @@ tests/
   ...
 ```
 
-Core types (`types.py`), as frozen dataclasses:
+Core types (`verdicts.py`), as frozen dataclasses:
 
 ```python
 @dataclass(frozen=True)

@@ -10,9 +10,9 @@ from flipline.enumerate import cases, count_cases
 from flipline.errors import Undecided, Unsupported
 from flipline.evaluate import evaluate_model
 from flipline.parse import Pair, Reference, Unknown, normalised_text, parse_pair
-from flipline.types import Value, Verdict, Witness
 from flipline.values import count_values, values_for, values_for_uses
 from flipline.values.objects import wide_paths
+from flipline.verdicts import Value, Verdict, Witness
 from flipline.witness import Findings, assignments
 
 # How many of the simplest cases are tried when a pair is over budget (SPEC.md 5.3).

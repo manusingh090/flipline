@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from typing import Final
 
 from flipline.parse import Attribute, Key, Reference, Use
-from flipline.types import Value
 from flipline.values.ranking import (
     Built,
     FalseObject,
@@ -17,6 +16,7 @@ from flipline.values.ranking import (
     replay,
 )
 from flipline.values.uses import values_for_uses
+from flipline.verdicts import Value
 
 Step = Attribute | Key
 
