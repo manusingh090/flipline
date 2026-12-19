@@ -8,7 +8,7 @@ import traceback
 from pathlib import Path
 from typing import NoReturn
 
-from flipline import blame, compare
+from flipline import blame, compare, diff
 from flipline.emit import regression_tests
 from flipline.errors import (
     EXIT_INTERNAL,
@@ -85,6 +85,15 @@ def _emit(path: Path, verdict: Verdict, old: str, new: str) -> None:
     print(f"wrote {count} test{'s' * (count > 1)} to {path}", file=sys.stderr)
 
 
+def _run_diff(args: argparse.Namespace) -> int:
+    result = diff.diff(args.repo, args.revisions)
+    if args.json:
+        print_json(diff.diff_json(result))
+    else:
+        print("\n".join(diff.diff_lines(result)))
+    return result.exit_code
+
+
 def _run_blame(args: argparse.Namespace) -> int:
     result = blame.blame(args.repo, args.location, args.case, args.rev)
     if args.json:
@@ -97,11 +106,6 @@ def _run_blame(args: argparse.Namespace) -> int:
 def print_json(data: object) -> None:
     """Print JSON the same way for every command."""
     print(json.dumps(data, indent=2, ensure_ascii=False))
-
-
-def _not_implemented(args: argparse.Namespace) -> int:
-    print("not implemented", file=sys.stderr)
-    return EXIT_INTERNAL
 
 
 def _common_options() -> _Parser:
@@ -161,20 +165,20 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     check.set_defaults(run=_run_check)
 
-    diff = commands.add_parser(
+    diff_command = commands.add_parser(
         "diff",
         parents=[common],
         allow_abbrev=False,
         help="what did a commit change in its conditions?",
         description="Show how conditions changed in a commit or between two revisions.",
     )
-    diff.add_argument(
+    diff_command.add_argument(
         "revisions",
         metavar="COMMIT|REV1..REV2",
         help="a commit, compared with its first parent, or two revisions",
     )
-    _add_repo_option(diff)
-    diff.set_defaults(run=_not_implemented)
+    _add_repo_option(diff_command)
+    diff_command.set_defaults(run=_run_diff)
 
     blame_command = commands.add_parser(
         "blame",

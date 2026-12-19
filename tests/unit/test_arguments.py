@@ -1,7 +1,8 @@
 import pytest
 
-from flipline import blame, cli, compare
+from flipline import blame, cli, compare, diff
 from flipline.case import parse_case
+from flipline.history import Commit
 from flipline.types import Verdict
 
 
@@ -78,19 +79,27 @@ def test_blame_arguments(
 
 
 @pytest.mark.parametrize(
-    "argv",
+    ("argv", "passed"),
     [
-        ["diff", "767e6b994"],
-        ["diff", "main..feature", "--repo", "celery", "--json", "--debug"],
+        (["diff", "767e6b994"], (".", "767e6b994")),
+        (
+            ["diff", "main..feature", "--repo", "celery", "--json", "--debug"],
+            ("celery", "main..feature"),
+        ),
     ],
 )
-def test_accepted_arguments(
-    argv: list[str], capsys: pytest.CaptureFixture[str]
+def test_diff_arguments(
+    argv: list[str], passed: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert cli.main(argv) == 70
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert captured.err == "not implemented\n"
+    seen = []
+
+    def nothing_changed(*args: str) -> diff.Diff:
+        seen.append(args)
+        return diff.Diff(Commit("f" * 40, "f" * 9, "2024-01-01"), [])
+
+    monkeypatch.setattr(diff, "diff", nothing_changed)
+    assert cli.main(argv) == 0
+    assert seen == [passed]
 
 
 @pytest.mark.parametrize(
