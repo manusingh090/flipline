@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flipline playground</title>
+<meta name="description" content="Compare two Python conditions and see an input where they differ.">
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f7f8f7, #14181a);
+  --box: light-dark(#ffffff, #1c2124);
+  --ink: light-dark(#1b2326, #e4e9ea);
+  --soft: light-dark(#566166, #9aa7ac);
+  --line: light-dark(#d3d9da, #353d41);
+  --accent: light-dark(#0b6470, #6fc5d1);
+  --on-accent: light-dark(#ffffff, #10191b);
+  --same: light-dark(#1d6b3c, #7fce9d);
+  --different: light-dark(#a8321c, #f39a85);
+  --unsure: light-dark(#80590a, #e3bb62);
+  --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 1rem/1.55 system-ui, "Segoe UI", sans-serif;
+}
+main { max-width: 52rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; }
+h2 { margin: 0; font-size: 1rem; }
+p { margin: .5rem 0 0; max-width: 42rem; }
+a { color: var(--accent); }
+.soft { color: var(--soft); }
+.small { font-size: .875rem; }
+form { margin-top: 2rem; }
+label { display: block; font-weight: 600; margin-top: 1rem; }
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: .375rem;
+  padding: .75rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--box);
+  color: var(--ink);
+  font: .9375rem/1.5 var(--mono);
+  resize: vertical;
+}
+button, select {
+  min-height: 2.5rem;
+  padding: .375rem .875rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--box);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+#examples { margin-top: .5rem; }
+.actions { margin-top: 1rem; gap: .75rem; }
+.actions label { margin: 0; font-weight: 400; }
+#result { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+#result[aria-busy="true"] { opacity: .5; }
+#verdict { font: 700 1.75rem/1.2 var(--mono); }
+[data-kind="SAME"] { color: var(--same); }
+[data-kind="DIFFERENT"], [data-kind="ERROR"] { color: var(--different); }
+[data-kind="MAYBE"], [data-kind="UNKNOWN"], [data-kind="UNSUPPORTED"] { color: var(--unsure); }
+#reason { font-family: var(--mono); font-size: .9375rem; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem 1.25rem; margin: 1rem 0 0; font-family: var(--mono); font-size: .9375rem; }
+dt { color: var(--soft); overflow-wrap: anywhere; }
+dd { margin: 0; overflow-wrap: anywhere; }
+ul { margin: 1rem 0 0; padding-left: 1.125rem; color: var(--soft); }
+.code { margin-top: 1.5rem; }
+.code .row { justify-content: space-between; }
+pre {
+  margin: .5rem 0 0;
+  padding: .875rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--box);
+  font: .875rem/1.5 var(--mono);
+  overflow-x: auto;
+}
+footer { margin-top: 3rem; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Flipline playground</h1>
+  <p>Compare two versions of a Python condition. If they can give different answers, you get an input that shows it.</p>
+  <p class="soft small">This is the same code as the command-line tool, running in your browser. Nothing you type leaves this page.</p>
+
+  <form id="form">
+    <h2>Examples</h2>
+    <div id="examples" class="row"></div>
+    <p id="about" class="soft" aria-live="polite"></p>
+    <label for="old">Before</label>
+    <textarea id="old" rows="2" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    <label for="new">After</label>
+    <textarea id="new" rows="2" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+    <div class="row actions">
+      <button class="main" type="submit">Compare</button>
+      <button id="stop" type="button" hidden>Stop</button>
+      <label for="budget">Most cases to check</label>
+      <select id="budget">
+        <option value="20000">20,000</option>
+        <option value="200000" selected>200,000</option>
+      </select>
+      <span id="status" class="soft small" role="status"></span>
+    </div>
+  </form>
+
+  <section id="result" aria-live="polite" hidden>
+    <div><span id="verdict"></span> <span id="label" class="soft"></span></div>
+    <p id="meaning"></p>
+    <p id="reason"></p>
+    <dl id="values"></dl>
+    <ul id="details"></ul>
+    <div id="replay-block" class="code">
+      <div class="row"><h2>Replay in plain Python</h2><button type="button" data-copy="replay">Copy</button></div>
+      <pre id="replay" tabindex="0"></pre>
+    </div>
+    <div id="test-block" class="code">
+      <div class="row"><h2>Regression test for pytest</h2><button type="button" data-copy="test">Copy</button></div>
+      <pre id="test" tabindex="0"></pre>
+    </div>
+  </section>
+
+  <footer class="soft small">
+    The command-line tool also finds the commits that changed an answer in a Git repository.
+    <a href="https://github.com/manusingh090/flipline">Source code and documentation</a>
+  </footer>
+</main>
+<script src="playground.js"></script>
+</body>
+</html>
