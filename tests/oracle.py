@@ -69,6 +69,7 @@ class Variable:
     children: dict[Step, "Variable"] = field(default_factory=dict)
     yes_no_only: bool = False
     measured: bool = False  # used as `len(...)`
+    in_set: bool = False  # looked up itself in a set literal
 
 
 # --- running conditions ------------------------------------------------------
@@ -227,6 +228,8 @@ class Pair:
         else:
             reference = inside or path(term)
             variable = self._find(reference)
+            if not inside and isinstance(other, ast.Set):
+                variable.in_set = True
             use = build(term)
             uses = self.uses.setdefault(reference[0], {})
             uses.setdefault(ast.unparse(use), _compile(use))
@@ -483,6 +486,8 @@ def conflicts(old: str, new: str) -> set[str]:
         kinds = {kind for kind, _ in variable.children}
         if variable.measured:
             found |= {f"len and {kind}" for kind in kinds}
+        if variable.in_set:
+            found |= {f"set and {kind}" for kind in kinds}
         if len(kinds) > 1:
             found.add("attr and key")
     return found
