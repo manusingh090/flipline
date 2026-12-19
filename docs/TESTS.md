@@ -87,14 +87,6 @@ $ flipline check 'x in {"a": 1}' 'x == "a"'
 MAYBE (membership)
 ...
   assumes x in {'a': 1} gives a fixed yes/no without error
-$ flipline check 'x in {}' 'False'
-MAYBE (membership)
-...
-  assumes x in {} gives a fixed yes/no without error
-$ flipline check 'x in set()' 'False'
-MAYBE (membership)
-...
-  assumes x in set() gives a fixed yes/no without error
 $ flipline check 'x in ""' 'False'
 MAYBE (membership)
 ...
@@ -109,7 +101,16 @@ MAYBE (boundary)
   assumes x == [] gives a fixed yes/no without error
 ```
 
-`x in {}` is not simply `False`: `[] in {}` raises `TypeError`, because a list can't be hashed. Treating it as a fixed answer keeps Flipline from giving a wrong `SAME`.
+`x in {}` and `x in set()` are no longer on this list. They follow the rule for a set without elements, so they are not simply `False` either: a list can't be hashed.
+
+```
+$ flipline check 'x in set()' 'False'
+DIFFERENT (crash)
+  x=[]
+  old: ERROR(TypeError)
+  new: False
+...
+```
 
 ## Testing it yourself
 

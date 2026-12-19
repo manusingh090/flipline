@@ -107,6 +107,7 @@ One wrong-type value per context, so a crash on only one side is found:
 - numeric ordering (`<`, `<=`, `>`, `>=` against a number): add truthy text `"a"`
 - `is True` / `is False`: add `1`
 - membership in a **set** literal: add unhashable `[]`
+- membership in `{}` and also in a set literal or `set()`: add `set()`, a set of each length that 4.9 adds a list for, and `{0}` if the reference is also used for truthiness. A set can't be hashed for `{}`, but a set looks a set up as a frozenset, so `set() in {}` raises `TypeError` where `set() in set()` is `False`.
 
 ### 4.5 `len(x)`
 
