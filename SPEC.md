@@ -41,6 +41,7 @@ A condition is one Python expression. Allowed nodes:
 - Any other call (`is_valid(x)`, `obj.check()`) as an **unknown call** (section 4.8)
 - A bare reference or bare unknown call used for truthiness (`if x`, `if is_valid(x)`)
 - A bare `True` or `False` as a whole condition or operand
+- `bool(<operand>)` in a yes/no position stands for the operand, unless `bool` is used as a variable in the pair. A comparison with a literal operand that always raises is evaluated, and gives that error.
 
 ### 3.1 Opaque parts
 
