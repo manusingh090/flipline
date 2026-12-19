@@ -9,6 +9,8 @@ The details behind the [README](../README.md): every guarantee with the tests th
 | `DIFFERENT` comes with an input that gives different answers in real Python | `test_verdicts_hold_in_real_python`, `test_case_55_replay` |
 | `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_loads_nothing_from_the_current_folder`, `test_verify_never_runs_a_call_of_the_condition` |
 | `SAME` holds in plain Python for every combination of tricky values: `NaN`, `-0.0`, infinities, `None`, `True`, `""`, `[]`, `{}`, `()`, objects that count as false | `test_same_holds_on_every_tricky_value`, which does not import Flipline's value model, and `test_the_values_find_known_differences` |
+| The same on 14,000 random pairs written the way two judges wrote their own test: every `SAME` holds on a fixed list of values, every `DIFFERENT` input gives the answers shown | `test_judge_fuzz`, which imports only `check` |
+| A `SAME` that orders a name against a number says that `complex`, `Decimal` and `Fraction` are not checked | `test_check_note_for_a_name_ordered_against_a_number` |
 | Every example in this README prints what is shown | `scripts/check_readme.py`, run by `scripts/acceptance.sh` |
 | The test written by `--emit-test` passes without Flipline | `test_emitted_test_passes_without_flipline` |
 | The playground runs the same source as the command line | `test_the_bundle_holds_every_source_file_as_it_is_now` |
@@ -56,6 +58,7 @@ Realistic conditions with several variables, such as an access guard that loses 
 | Not a condition: empty, `a and`, `if x:`, `a = 1`, null bytes | error with line and column, exit code 64 | `test_not_a_condition` |
 | `:=`, `await`, `yield`, `lambda`, comprehensions | `UNSUPPORTED`, names the part and its place | `test_unsupported_syntax_is_named` |
 | 500 nested brackets, 20,000 `or`s, a number of 100,000 digits | `UNSUPPORTED`, at once | `test_too_big_is_refused` |
+| A whole number of 4,301 digits, in `check` or in a file given to `diff` (Python itself refuses it) | `UNSUPPORTED: number too long (over 4,300 digits)`; 4,300 digits still work | `test_check_number_of_many_digits`, `test_a_number_python_refuses_makes_its_condition_unsupported` |
 | A condition of 200,000 characters, or a `match` statement, in a file given to `diff` | `UNSUPPORTED: input too long` for that condition; the `if`s inside `match` cases are compared | `test_huge_condition_in_a_file`, `test_match_statement_in_a_file` |
 | A changed file that does not parse, or is over 5 MB | listed as skipped, exit code 3 | `test_diff_skipped_file_alone_exits_3` |
 | 35 independent variables (34 billion cases) | `UNKNOWN: over budget`, in under a second | `test_too_many_cases_is_unknown_at_once` |
@@ -64,9 +67,11 @@ Realistic conditions with several variables, such as an access guard that loses 
 | `f(x)` against `g(x)`, or `eval(x)` against `x` | `MAYBE`, the call is never run | `test_an_unknown_part_gives_maybe` |
 | `is_valid(x) and y` against `y and is_valid(x)` | `SAME`, and prints that it assumes a fixed answer of `is_valid(x)` | `test_same_with_a_call_always_prints_its_assumption` |
 | Two old conditions that could both be the changed one | `UNKNOWN: ambiguous condition match` | `test_diff_unmatched_conditions_exit_code` |
+| 10,000 conditions `x > <i>` in one function, all changed to `>=` | the same `UNKNOWN`, in about 3 s: above 250,000 comparisons the similarity rule is skipped | `test_thousands_of_edited_conditions_on_one_name_are_listed_at_once`, `test_similarity_pairs_up_to_250000_comparisons` |
 | One condition removed and one added, too unlike to pair and with no part in common | `diff`: `UNKNOWN: possibly rewritten, not compared`; `blame`: `possibly rewritten from: <condition>` | `test_the_only_conditions_left_without_a_shared_part_stay_apart`, `test_a_rewritten_condition_names_what_it_may_come_from` |
 | A file that is not Python, next to one that is | the first is listed as skipped, the second is compared | `test_files_that_are_not_python_text` |
 | A missing folder, no repository, no commits, an unknown revision | one error line, exit code 66 | `test_places_that_are_no_repository`, `test_a_repository_without_commits`, `test_bad_revisions_and_places` |
+| Any error, with `--json` | the same error line and exit code, and `{"verdict": "ERROR", "error": ..., "exit_code": ...}` on stdout | `test_errors_with_json`, `test_internal_error_with_json` |
 
 ## Not handled: the real output of each
 
@@ -124,6 +129,7 @@ SAME
 $ flipline check 'x > 2**64' 'x >= 2**64 + 1'
 SAME
   checked 9 cases
+  note: holds for int, float and bool, not checked for complex, Decimal or Fraction
 ```
 
 ## Testing it yourself
