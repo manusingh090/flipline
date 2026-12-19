@@ -323,6 +323,38 @@ def test_conflicting_uses_follow_section_3_2(
     assert oracle.conflicts(old, new) == expected
 
 
+@pytest.mark.parametrize(
+    ("old", "new", "due"),
+    [
+        ("x > 1", "True", True),
+        ("True", "x.a <= -1.5", True),
+        ("d['k'] >= 2 ** 64", "d", True),
+        ("x < float('nan')", "False", True),
+        ("False and 0 < x", "False", True),  # never run, but a use all the same
+        ("x < 1 < 0", "False", True),  # `x < 1` runs before the false step
+        ("1 < 2 < x", "x", True),
+        ("len(x) > 1", "x == 1 or x in (1, 2)", False),
+        ("x > True", "x != 1.5", False),  # no number for ordering (section 3)
+        ("x + 1 > 3", "-x < 0 or 1 < 2", False),
+        ("2 < 1 < x", "1 < 'a' < x", False),  # Python never compares `x`
+        ("x > float('1e5')", "x < y", False),
+        # Left open by the spec: an unknown call, or an opaque part.
+        ("f() > 3", "True", None),
+        ("len(f()) > 3", "True", None),
+        ("x < 1 < 'a'", "True", None),
+        ("0 < x in (1, 2)", "True", None),
+        ("x > 1 / 0", "True", None),
+        ("x <= True + 1", "True", None),
+        ("f(x > 1)", "True", None),
+    ],
+)
+def test_the_note_on_numbers_follows_section_5_4(
+    old: str, new: str, due: bool | None
+) -> None:
+    assert oracle.orders_a_name(old, new) is due
+    assert oracle.orders_a_name(new, old) is due
+
+
 @pytest.mark.parametrize("sign", [1, -1])
 def test_an_infinite_border_gets_ints_past_the_largest_float(sign: int) -> None:
     """`10**309 > 1e308`, but `10**309 < float("inf")`."""
