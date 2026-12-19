@@ -943,6 +943,24 @@ def test_case_120_short_search_over_budget(tmp_path: Path) -> None:
     assert "only for fractions" not in result.text.out
 
 
+def test_case_121_false_object_without_length(tmp_path: Path) -> None:
+    # F() is neither 0 nor None and counts as false, so only len() is left to run,
+    # and an object with no __len__ raises TypeError (4.9, len() with truthiness).
+    result = check(
+        "s not in (0, None) and not s and len(s) == 0",
+        "s not in (0, None) and not s",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="crash",
+        witness={"s": F()},
+    )
+    assert (outcome(result.data["old"]), outcome(result.data["new"])) == (
+        "TypeError",
+        "True",
+    )
+    assert FALSE_OBJECT in json_program(result.data["replay"])
+
+
 # --- diff (section 7)-------------------------------------------------------------
 
 BOUNDARY = ("x > 18", "x >= 18")
