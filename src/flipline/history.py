@@ -2,8 +2,9 @@
 
 import math
 import os
+import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 
 from flipline.errors import GitError, InputError
@@ -14,9 +15,16 @@ UNSHALLOW: Final = "run git fetch --unshallow"
 # SPEC.md section 8 shows commits with 9 characters; Git makes them longer if needed.
 ABBREV: Final = "--abbrev=9"
 _NO_BLOB: Final = frozenset("0")
+_SUBMODULE: Final = "160000"
+_HASH: Final = re.compile(r"[0-9a-f]{40,64}")
 
-# The user's own settings must not change what Git prints for us.
+# Set inside a Git hook, for example; they would silently win over --repo.
+_OTHER_REPOSITORY: Final = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
+
+# The user's own settings must not change what Git prints for us, and a path is
+# always the name of one file, even if it looks like a pattern.
 _SETTINGS: Final = (
+    "--literal-pathspecs",
     *("-c", "core.quotepath=off"),
     *("-c", "log.showSignature=false"),
     *("-c", "diff.relative=false"),
@@ -41,10 +49,16 @@ class Version:
 
 @dataclass(frozen=True)
 class Change:
-    """A changed file; a path is None on the side where the file does not exist."""
+    """A changed file; a path is None on the side where the file does not exist.
+
+    The blobs hold its two versions. They are read by id, because not every system
+    can pass a file name that isn't UTF-8 on to Git.
+    """
 
     old_path: str | None
     new_path: str | None
+    old_blob: str | None = field(default=None, compare=False)
+    new_blob: str | None = field(default=None, compare=False)
 
 
 def timeout_seconds() -> float:
@@ -61,11 +75,28 @@ def timeout_seconds() -> float:
     return seconds
 
 
+def git_program() -> str:
+    """Return the full path of `git`.
+
+    Started by its bare name, Windows would first look in the current folder, and
+    so could run a `git.exe` that belongs to the analysed project.
+    """
+    name = "git.exe" if os.name == "nt" else "git"
+    for folder in os.get_exec_path():
+        folder = folder.strip('"')
+        program = os.path.join(folder, name)
+        usable = os.path.isfile(program) and os.access(program, os.X_OK)
+        if os.path.isabs(folder) and usable:
+            return program
+    raise GitError("git not found")
+
+
 class Repository:
     """One Git repository, read only through `git` commands."""
 
     def __init__(self, path: str) -> None:
         self.timeout = timeout_seconds()
+        self.program = git_program()
         self.path = path
         top = self._try("rev-parse", "--show-toplevel")
         if top is None and self._try("rev-parse", "--git-dir") is None:
@@ -89,24 +120,26 @@ class Repository:
     def _call(
         self, args: tuple[str, ...], stdin: bytes
     ) -> "subprocess.CompletedProcess[bytes]":
-        command = ["git", "-C", self.path, *_SETTINGS, *args]
-        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
+        command = [self.program, "-C", self.path, *_SETTINGS, *args]
+        env = {k: v for k, v in os.environ.items() if k not in _OTHER_REPOSITORY}
+        env |= {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
+        pipe = subprocess.PIPE
         try:
-            return subprocess.run(
-                command,
-                input=stdin,
-                capture_output=True,
-                timeout=self.timeout,
-                env=env,
-                check=False,
+            process = subprocess.Popen(
+                command, stdin=pipe, stdout=pipe, stderr=pipe, env=env
             )
-        except FileNotFoundError:
-            raise GitError("git not found") from None
-        except subprocess.TimeoutExpired:
-            seconds = f"{self.timeout:g}"
-            raise GitError(f"git timed out after {seconds} s") from None
         except (OSError, ValueError) as error:
             raise GitError(f"cannot run git: {error}") from None
+        try:
+            out, err = process.communicate(stdin, self.timeout)
+        except subprocess.TimeoutExpired:
+            _stop(process)
+            seconds = f"{self.timeout:g}"
+            raise GitError(f"git timed out after {seconds} s") from None
+        except BaseException:
+            _stop(process)
+            raise
+        return subprocess.CompletedProcess(command, process.returncode, out, err)
 
     def is_shallow(self) -> bool:
         return self.run("rev-parse", "--is-shallow-repository").strip() == b"true"
@@ -117,9 +150,10 @@ class Repository:
         found = self._try(
             "rev-parse", "--verify", "--quiet", "--end-of-options", target
         )
-        if not found:
+        full = (found or b"").decode().strip()
+        # `^HEAD` is valid for rev-parse too, but stands for "not HEAD".
+        if not _HASH.fullmatch(full):
             raise GitError(f"unknown revision {revision}")
-        full = found.decode().strip()
         info = self.run("log", "-1", ABBREV, "--format=%H %h %cs", full, "--")
         return _commit(info.decode().strip())
 
@@ -145,21 +179,30 @@ class Repository:
 
     def changed_files(self, old: str, new: str) -> list[Change]:
         """Files changed between two trees, with renames (SPEC.md section 7)."""
-        out = self.run("diff", "--name-status", "-z", "-M", "--no-ext-diff", old, new)
-        fields = _decode(out).split("\0")
+        # --raw lists the same files as --name-status, with their modes and blobs.
+        out = self.run(
+            *("diff", "--raw", "--no-abbrev", "-z", "-M", "--no-ext-diff"), old, new
+        )
+        fields = iter(_decode(out).split("\0"))
         changes: list[Change] = []
-        index = 0
-        while index < len(fields) and fields[index]:
-            status = fields[index][0]
-            if status in "RC":
-                changes.append(Change(fields[index + 1], fields[index + 2]))
-                index += 3
-                continue
-            path = fields[index + 1]
-            changes.append(
-                Change(None if status == "A" else path, None if status == "D" else path)
-            )
-            index += 2
+        for line in fields:
+            if not line:
+                break
+            old_mode, new_mode, old_blob, new_blob, status = line[1:].split(" ")
+            old_path = new_path = next(fields)
+            if status[0] in "RC":
+                new_path = next(fields)
+            before = _is_file(old_mode, old_blob)
+            after = _is_file(new_mode, new_blob)
+            if before or after:
+                changes.append(
+                    Change(
+                        old_path if before else None,
+                        new_path if after else None,
+                        old_blob if before else None,
+                        new_blob if after else None,
+                    )
+                )
         return changes
 
     def blob(self, commit: str, path: str) -> str | None:
@@ -185,19 +228,19 @@ class Repository:
         versions: list[Version] = []
         fields = iter(_decode(out).split("\0"))
         commit: Commit | None = None
-        for field in fields:
-            field = field.lstrip("\n")
-            if not field:
+        for entry in fields:
+            entry = entry.lstrip("\n")
+            if not entry:
                 continue
-            if not field.startswith(":"):
+            if not entry.startswith(":"):
                 if commit is not None:
                     versions.append(self._unlisted(commit, versions, path))
-                full, date = field.split(" ")
+                full, date = entry.split(" ")
                 commit = Commit(full, short[full], date)
                 continue
             assert commit is not None
-            status = field.split()[-1]
-            blob = field.split()[3]
+            status = entry.split()[-1]
+            blob = entry.split()[3]
             changed = next(fields)
             if status[0] in "RC":
                 changed = next(fields)
@@ -213,6 +256,35 @@ class Repository:
         if newer:
             path = newer[-1].path
         return Version(commit, path, self.blob(commit.full, path))
+
+
+def _stop(process: "subprocess.Popen[bytes]") -> None:
+    """End Git without waiting for programs it started, such as ssh.
+
+    They keep the output pipes open, so reading to the end could take far longer
+    than the time limit.
+    """
+    if os.name == "nt":
+        # Windows does not stop them along with Git.
+        system = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
+        subprocess.run(
+            [
+                os.path.join(system, "taskkill.exe"),
+                "/F",
+                "/T",
+                "/PID",
+                str(process.pid),
+            ],
+            capture_output=True,
+            check=False,
+        )
+    process.kill()
+    process.wait()
+
+
+def _is_file(mode: str, blob: str) -> bool:
+    # A submodule is listed like a file, but its id is a commit of another repository.
+    return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
 
 
 def _commit(line: str) -> Commit:

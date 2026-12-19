@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Final
 
@@ -10,10 +11,7 @@ from flipline.types import Value
 BOOL, INT, TEXT, NONE, OBJECT, FRACTION, INFINITE, NAN = range(8)
 
 # Far above any number of candidates, so the kind of value always counts first.
-KIND_STEP: Final = 1_000_000
-
-# Far above any sum of kinds, so objects with fewer missing children come first.
-MISSING_STEP: Final = 100_000 * KIND_STEP
+KIND_STEP: Final = 10**12
 
 _SHOWN_LENGTH: Final = 20
 
@@ -37,10 +35,39 @@ def ranked(values: Iterable[object]) -> list[Value]:
     return in_order(found)
 
 
+@dataclass(frozen=True)
+class Built(Value):
+    """An object or dict made of candidates for its children."""
+
+    missing: int = 0  # how many children it lacks, at any depth
+
+
+def ranked_with_built(plain: Iterable[Value], built: Iterable[Built]) -> list[Value]:
+    """Return ranked values and objects or dicts together, in order of rank.
+
+    Objects and dicts with fewer missing children come first, then those whose
+    children's ranks, given as their own rank for now, have the smaller sum. So they
+    share a place among other values of their kind, such as lists.
+    """
+    first = OBJECT * KIND_STEP
+    keys: list[tuple[Value, tuple[int, int]]] = [
+        (value, (value.missing, value.rank)) for value in built
+    ]
+    others = []
+    for value in plain:
+        if first <= value.rank < first + KIND_STEP:
+            keys.append((value, (0, value.rank - first)))
+        else:
+            others.append(value)
+    places = {key: place for place, key in enumerate(sorted({key for _, key in keys}))}
+    return in_order(
+        [*others, *(replace(value, rank=first + places[key]) for value, key in keys)]
+    )
+
+
 def has_missing(value: Value) -> bool:
     """Tell whether an object or dict lacks one of its children, at any depth."""
-    # A child's rank, missing children included, is part of its parent's rank.
-    return value.rank >= MISSING_STEP
+    return isinstance(value, Built) and value.missing > 0
 
 
 def in_order(values: Iterable[Value]) -> list[Value]:

@@ -1,8 +1,10 @@
 """Command line: argument parsing and the one place errors become exit codes."""
 
 import argparse
+import errno
 import io
 import json
+import os
 import sys
 import traceback
 from pathlib import Path
@@ -55,6 +57,8 @@ def _witness_count(text: str) -> int:
 
 
 def _run_check(args: argparse.Namespace) -> int:
+    if args.emit_test == "":
+        raise InputError("--emit-test needs the path of a new file")
     emit_to = Path(args.emit_test) if args.emit_test else None
     if emit_to is not None and emit_to.exists():
         raise InputError(f"{emit_to} already exists")
@@ -63,7 +67,7 @@ def _run_check(args: argparse.Namespace) -> int:
     if args.json:
         print_json(verdict_json(verdict, args.old, args.new))
     else:
-        print("\n".join(verdict_lines(verdict, args.old, args.new)))
+        print_text("\n".join(verdict_lines(verdict, args.old, args.new)))
     if emit_to is not None:
         _emit(emit_to, verdict, args.old, args.new)
     return VERDICT_EXIT_CODES[verdict.kind]
@@ -90,7 +94,7 @@ def _run_diff(args: argparse.Namespace) -> int:
     if args.json:
         print_json(diff.diff_json(result))
     else:
-        print("\n".join(diff.diff_lines(result)))
+        print_text("\n".join(diff.diff_lines(result)))
     return result.exit_code
 
 
@@ -99,13 +103,27 @@ def _run_blame(args: argparse.Namespace) -> int:
     if args.json:
         print_json(blame.blame_json(result))
     else:
-        print("\n".join(blame.blame_lines(result)))
+        print_text("\n".join(blame.blame_lines(result)))
     return result.exit_code
 
 
 def print_json(data: object) -> None:
     """Print JSON the same way for every command."""
-    print(json.dumps(data, indent=2, ensure_ascii=False))
+    # Plain ASCII is valid JSON whatever the encoding of the console or pipe.
+    print_text(json.dumps(data, indent=2))
+
+
+def print_text(text: str) -> None:
+    """Print to stdout; a reader that has seen enough, like `head`, is no error."""
+    try:
+        print(text, flush=True)
+    except OSError as error:
+        # Python would try again to write the rest when it exits, and fail.
+        with open(os.devnull, "wb") as nowhere:
+            os.dup2(nowhere.fileno(), sys.stdout.fileno())
+        # Windows reports a closed pipe as an invalid argument.
+        if error.errno not in (errno.EPIPE, errno.EINVAL):
+            raise GitError(f"cannot write the output: {error.strerror}") from None
 
 
 def _common_options() -> _Parser:
@@ -126,15 +144,9 @@ def _add_repo_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    parser = _Parser(
-        prog="flipline",
-        description="Show which commit changed what an if condition decides.",
-        allow_abbrev=False,
-    )
-    commands = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
-    common = _common_options()
-
+def _add_check(
+    commands: "argparse._SubParsersAction[_Parser]", common: _Parser
+) -> None:
     check = commands.add_parser(
         "check",
         parents=[common],
@@ -165,6 +177,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     check.set_defaults(run=_run_check)
 
+
+def _add_diff(commands: "argparse._SubParsersAction[_Parser]", common: _Parser) -> None:
     diff_command = commands.add_parser(
         "diff",
         parents=[common],
@@ -180,6 +194,10 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_repo_option(diff_command)
     diff_command.set_defaults(run=_run_diff)
 
+
+def _add_blame(
+    commands: "argparse._SubParsersAction[_Parser]", common: _Parser
+) -> None:
     blame_command = commands.add_parser(
         "blame",
         parents=[common],
@@ -205,6 +223,19 @@ def _build_parser() -> argparse.ArgumentParser:
         help="revision FILE:LINE refers to (default: %(default)s)",
     )
     blame_command.set_defaults(run=_run_blame)
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = _Parser(
+        prog="flipline",
+        description="Show which commit changed what an if condition decides.",
+        allow_abbrev=False,
+    )
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
+    common = _common_options()
+    _add_check(commands, common)
+    _add_diff(commands, common)
+    _add_blame(commands, common)
     return parser
 
 
