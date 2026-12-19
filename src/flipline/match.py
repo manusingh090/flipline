@@ -136,13 +136,21 @@ def pair(old: list[Found], new: list[Found]) -> Pairing:
     taken = {found for pair in result.pairs for found in pair}
     left = [f for f in old if f not in taken and f.text not in result.duplicated]
     right = [f for f in new if f not in taken and f.text not in result.duplicated]
-    similar = _similar_pairs(left, right)
-    result.pairs.extend(similar)
-    taken.update(found for pair in similar for found in pair)
-    result.removed = [found for found in left if found not in taken]
-    result.added = [found for found in right if found not in taken]
+    pair_the_rest(result, left, right)
     result.pairs.sort(key=lambda pair: pair[1].index)
     return result
+
+
+def pair_the_rest(result: Pairing, left: list[Found], right: list[Found]) -> None:
+    """Rules 2 to 5 of SPEC.md section 7, for conditions whose texts all differ."""
+    for rule in (_same_parts_pairs, _similar_pairs, _last_pair):
+        found_pairs = rule(left, right)
+        result.pairs.extend(found_pairs)
+        taken = {found for pair in found_pairs for found in pair}
+        left = [found for found in left if found not in taken]
+        right = [found for found in right if found not in taken]
+    result.removed = left
+    result.added = right
 
 
 def _by_text(conditions: list[Found]) -> dict[str, list[Found]]:
@@ -150,6 +158,93 @@ def _by_text(conditions: list[Found]) -> dict[str, list[Found]]:
     for found in conditions:
         groups[found.text].append(found)
     return groups
+
+
+def _same_parts_pairs(old: list[Found], new: list[Found]) -> list[tuple[Found, Found]]:
+    # Only a form that is unique on both sides, so that no choice is ever guessed.
+    old_forms = _unique_by(old, _parts_form)
+    new_forms = _unique_by(new, _parts_form)
+    common = old_forms.keys() & new_forms.keys()
+    return [(old_forms[form], new_forms[form]) for form in sorted(common)]
+
+
+def _unique_by(
+    conditions: list[Found], key: Callable[[str], str | None]
+) -> dict[str, Found]:
+    groups: defaultdict[str, list[Found]] = defaultdict(list)
+    for found in conditions:
+        form = key(found.text)
+        if form is not None:
+            groups[form].append(found)
+    return {form: group[0] for form, group in groups.items() if len(group) == 1}
+
+
+def _last_pair(old: list[Found], new: list[Found]) -> list[tuple[Found, Found]]:
+    # Measured on real commits, the last two conditions without a part in common
+    # were mostly different conditions; a wrong pair gives a false DIFFERENT.
+    if (
+        len(old) == 1
+        and len(new) == 1
+        and _whole_parts(old[0].text) & _whole_parts(new[0].text)
+    ):
+        return [(old[0], new[0])]
+    return []
+
+
+def _tree(text: str) -> ast.expr | None:
+    try:
+        return ast.parse(text, mode="eval").body
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
+        return None
+
+
+def _parts_form(text: str) -> str | None:
+    """The condition with every `and` and `or` flattened and its operands sorted."""
+    tree = _tree(text)
+    try:
+        return None if tree is None else _form(tree)
+    except (ValueError, RecursionError):
+        # unparse can't write ints of over 4,300 digits.
+        return None
+
+
+def _form(node: ast.expr) -> str:
+    if isinstance(node, ast.BoolOp):
+        word = " and " if isinstance(node.op, ast.And) else " or "
+        operands = sorted(_form(operand) for operand in _flat(node))
+        return f"({word.join(operands)})"
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return f"(not {_form(node.operand)})"
+    return ast.unparse(node)
+
+
+def _flat(node: ast.BoolOp) -> list[ast.expr]:
+    operands = []
+    for operand in node.values:
+        if isinstance(operand, ast.BoolOp) and type(operand.op) is type(node.op):
+            operands += _flat(operand)
+        else:
+            operands.append(operand)
+    return operands
+
+
+def _whole_parts(text: str) -> set[str]:
+    """The comparisons and single operands of a condition, also those under `not`."""
+    tree = _tree(text)
+    parts: set[str] = set()
+    waiting = [] if tree is None else [tree]
+    while waiting:
+        node = waiting.pop()
+        if isinstance(node, ast.BoolOp):
+            waiting += node.values
+        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            waiting.append(node.operand)
+        else:
+            try:
+                parts.add(ast.unparse(node))
+            except (ValueError, RecursionError):
+                return set()
+    return parts
 
 
 def _similar_pairs(old: list[Found], new: list[Found]) -> list[tuple[Found, Found]]:
