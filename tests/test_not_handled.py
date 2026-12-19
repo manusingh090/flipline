@@ -221,3 +221,33 @@ def test_not_handled_conditions_outside_if_elif_while(repo: Repo, source: str) -
     repo.commit({"a.py": source.format(">=")})
     result = repo.diff("HEAD")
     assert (result.code, result.out) == (0, "no if, elif or while condition changed\n")
+
+
+# Section 3.1: arithmetic makes an operand opaque even when it has only literals,
+# and a chain that compares two literals breaks the one-reference rule of section
+# 3, so the whole chain is one opaque part. `2 ** 64 > x` is already in the order
+# of 3.1, so its key is its own text. The verdicts follow the MAYBE rule of 5.4.
+@pytest.mark.parametrize(
+    ("old", "new", "part", "verdict", "values"),
+    [
+        ("x and 1 / 0 > 0", "x", "1 / 0 > 0", "MAYBE", {"x": True}),
+        ("1 / 0 and x", "x and 1 / 0", "1 / 0", "SAME", {"x": False}),
+        ("2 ** 64 > x", "x < 18446744073709551616", "2 ** 64 > x", "MAYBE", None),
+        ("x < 1 < 2", "x < 1", "x < 1 < 2", "MAYBE", None),
+    ],
+    ids=["division_by_zero", "division_reordered", "power", "chain_of_literals"],
+)
+def test_not_handled_arithmetic_on_literals(
+    tmp_path: Path,
+    old: str,
+    new: str,
+    part: str,
+    verdict: str,
+    values: dict[str, object] | None,
+) -> None:
+    result = check(old, new, cwd=tmp_path, verdict=verdict)
+    assert_assumes(result, part)
+    if values is not None:
+        # The assumption is wrong here: real Python raises on one side only.
+        assert real(old, **values) != real(new, **values)
+        assert "ZeroDivisionError" in (real(old, **values), real(new, **values))
