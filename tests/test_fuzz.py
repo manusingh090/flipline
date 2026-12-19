@@ -348,6 +348,10 @@ BOOL_AND_RAISING = [
     ("x == [9 ** 9 ** 9, 1 / 0]", "False"),  # too large, so opaque
     ("x == ('a' * 999999, 'b' * 2, 1 / 0)", "False"),  # over 1,000,000 made
     ("x + 1 == 1 / 0", "False"),  # no values for `x + 1`
+    ("x < 1 / 0 < y + 1", "x < 1 / 0"),  # nor after it
+    ("1 / 0 == x", "False"),  # `x` is never evaluated, but has candidates
+    ("1 / 0 < a < b", "1 / 0 < a"),
+    ("1 / 0 == f(x)", "False"),  # an unknown call all the same
     ("x or 1 / 0", "x or False"),  # no comparison
 ]
 
@@ -367,6 +371,9 @@ def test_bool_calls_and_raising_literals_are_judged_by_python(
         ("x == 1 / 0", "False", "DIFFERENT", "crash"),
         ("bool(x) == True", "x", "MAYBE", None),
         ("x == [9 ** 9 ** 9, 1 / 0]", "False", "MAYBE", None),
+        ("1 / 0 == x", "False", "DIFFERENT", "crash"),
+        ("1 / 0 == f(x)", "False", "MAYBE", None),
+        ("1 / 0 == x + 1", "False", "MAYBE", None),
     ],
 )
 def test_bool_calls_and_raising_literals_give_these_verdicts(

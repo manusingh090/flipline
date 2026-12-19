@@ -64,6 +64,8 @@ OPAQUE = (
     "x == [9 ** 9 ** 9, 1 / 0]",  # too large before it raises
     "1 / 0",  # raises, but is no comparison
     "x + 1 == 1 / 0",  # no values for `x + 1`
+    "1 / 0 == x + 1",  # after it as well
+    "1 / 0 == x in (1, 2)",  # `in` in a chain
     "a < b < 1 / 0",
     "x == [1, 2]",  # a literal operand with a value, but no section 3 literal
     "x == [1, 2] == 1 / 0",

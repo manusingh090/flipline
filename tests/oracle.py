@@ -538,32 +538,42 @@ class Pair:
         """A comparison that reaches a literal operand that raises (section 3).
 
         Python evaluates the operands before it, and the links between them, then
-        raises; nothing after it is evaluated.
+        raises. The references after it are never evaluated, but get candidates
+        all the same, as every reference in the pair does (NOTES.md).
         """
         terms = [node.left, *node.comparators]
+        raising = terms[place]
         if place > 1:
             head = ast.Compare(terms[0], node.ops[: place - 1], terms[1:place])
             done = self._comparison(head)
             terms[:place] = [done.left, *done.comparators]
         elif place == 1:
-            terms[0] = self._before_error(terms[0], node.ops[0], terms[1])
+            op = node.ops[0]
+            terms[0] = self._beside_error(
+                terms[0], lambda term: _compare(term, op, raising)
+            )
+        for index in range(place + 1, len(terms)):
+            terms[index] = self._beside_error(
+                terms[index],
+                lambda term, op=node.ops[index - 1]: _compare(raising, op, term),
+            )
         return ast.Compare(terms[0], node.ops, terms[1:])
 
-    def _before_error(
-        self, term: ast.expr, op: ast.cmpop, raising: ast.expr
+    def _beside_error(
+        self, term: ast.expr, build: Callable[[ast.expr], ast.expr]
     ) -> ast.expr:
-        """The one operand evaluated before a literal that raises.
+        """An operand next to a literal that raises, which only has to exist.
 
-        Only whether it can be evaluated counts: a missing attribute or key, or
-        `len()` of something without a length, raises first.
+        Just before it, only whether it can be evaluated counts: a missing
+        attribute or key, or `len()` of something without a length, raises first.
         """
         if _is_unknown_call(term):
             return self._unknown(term, yes_no_only=False)
         if measured(term):
-            self._test(term, lambda term: _compare(term, op, raising))
+            self._test(term, build)
         elif reference := path(term):
             self._find(reference)
-            use = _compare(term, op, raising)
+            use = build(term)
             uses = self.uses.setdefault(reference[0], {})
             uses.setdefault(ast.unparse(use), compiled(use))
         return term
@@ -674,26 +684,33 @@ def _is_modelled(node: ast.Compare, empty_set_calls: bool) -> bool:
 def _raising_place(node: ast.Compare) -> int | None:
     """Where a comparison reaches a literal operand that always raises (section 3).
 
-    It counts only if every operand before it is a reference, an unknown call or
-    a literal, with links between them that are modelled (NOTES.md): the value
-    model has no values for `x + 1`, nor for `a < b`. None if it does not count.
+    It counts only if every other operand is a reference, an unknown call or made
+    of literals, and the links before it are modelled (NOTES.md): the value model
+    has no values for `x + 1`, nor for `a < b`. A chain with `in` or `is` is no
+    comparison of section 3. None if it does not count.
     """
     terms = [node.left, *node.comparators]
-    for place, term in enumerate(terms):
-        if literal_error(term):
-            return place
+    place = next((i for i, term in enumerate(terms) if literal_error(term)), None)
+    plain = all(isinstance(op, (*ORDERING, *EQUALITY)) for op in node.ops)
+    if place is None or not (plain or len(node.ops) == 1):
+        return None
+    for index, term in enumerate(terms):
         known = path(term) or measured(term) or _is_unknown_call(term)
+        if index > place and not (known or _is_literal_shape(term)):
+            return None
+        if index >= place:
+            continue
         if not (known or is_literal_operand(term)):
             return None
-        if place:
-            link = (terms[place - 1], node.ops[place - 1], term)
+        if index:
+            link = (terms[index - 1], node.ops[index - 1], term)
             try:
                 step = _literal_step(*link)
             except TypeError:
                 return None  # raises there, before reaching it
             if step is False or (step is None and not _is_modelled_link(*link)):
                 return None
-    return None
+    return place
 
 
 def _is_modelled_link(left: ast.expr, op: ast.cmpop, right: ast.expr) -> bool:

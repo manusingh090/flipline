@@ -262,6 +262,12 @@ def test_replay_texts_become_values() -> None:
         ("x + 1 == 1 / 0", {"1 / 0 == x + 1"}),  # no values for `x + 1`
         ("a < b < 1 / 0", {"a < b < 1 / 0"}),  # nor for `a < b`
         ("x == [1, 2] == 1 / 0", {"x == [1, 2] == 1 / 0"}),
+        ("1 / 0 == x + 1", {"1 / 0 == x + 1"}),  # after it too
+        ("x < 1 / 0 < y + 1", {"x < 1 / 0 < y + 1"}),
+        ("1 / 0 == x in (1, 2)", {"1 / 0 == x in (1, 2)"}),  # `in` in a chain
+        ("1 / 0 < x is None", {"1 / 0 < x is None"}),
+        ("1 / 0 < a < b and x == 1 / 0 == 'a' * 3", set()),  # never evaluated
+        ("1 / 0 == f(x) or 1 / 0 < set()", {"f(x)", "set()"}),
         ("x in (1, 2) == 1 / 0", {"x in (1, 2) == 1 / 0"}),
         ("'a' * 3 == 1 / 0", {"'a' * 3 == 1 / 0"}),  # text arithmetic is no literal
         ("x == [9 ** 9 ** 9, 1 / 0]", {"[9 ** 9 ** 9, 1 / 0] == x"}),
@@ -368,6 +374,8 @@ def test_mirrored_parts_follow_section_3_1(
         ("0 < x < 1 / 0", "x.a", {"number and attr"}),
         ("1 / 0 < x", "x.a or x['a']", {"attr and key"}),
         ("1 / 0 < x < 1", "x.a", set()),  # `x` is never compared there
+        ("1 / 0 == x.a", "x > 0", {"number and attr"}),  # but it is a reference
+        ("1 / 0 < len(x)", "x.a", {"len and attr"}),
     ],
 )
 def test_conflicting_uses_follow_section_3_2(
