@@ -11,7 +11,7 @@ import itertools
 import math
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from types import SimpleNamespace
+from types import CodeType, SimpleNamespace
 
 import oracle
 import pytest
@@ -364,7 +364,215 @@ def fixed_cases(pair: oracle.Pair) -> list[Case]:
     return [case for case in cases if case.old != case.new]
 
 
+# --- labels (5.5) ------------------------------------------------------------
+
+
+def possible_labels(pair: oracle.Pair, case: Case) -> set[str]:
+    """The label by the first rule that matches; several if the spec is open."""
+    if (case.old.error is None) != (case.new.error is None):
+        return {CRASH}
+    found = set()
+    ranges = [missing(pair.variables[name], v) for name, v in case.values.items()]
+    if any(fewest for fewest, _ in ranges):
+        return {MISSING}
+    if any(most for _, most in ranges):
+        found.add(MISSING)
+    if contains(case.values, oracle.is_nan):
+        return found | {NAN}
+    if contains(case.values, oracle.is_fraction):
+        return found | {FRACTION}
+    for label, matches in (
+        (MEMBERSHIP, _by_membership(pair, case.values)),
+        (TRUTHINESS, _by_truthiness(pair, case.values)),
+    ):
+        if matches is None or matches:
+            found.add(label)
+        if matches:
+            return found
+    return found | {BOUNDARY}
+
+
+def _by_membership(pair: oracle.Pair, values: Values) -> bool | None:
+    """Whether the comparison that differs is `in` or `not in`; None if unclear.
+
+    Per subject (NOTES.md): its comparisons that Python reaches give other answers
+    in the two conditions, and one of them uses `in` or `not in`.
+    """
+    old, new = (list(reached(tree, values)) for tree in pair.trees)
+    texts = {name: key for key, name in pair.unknowns.items()}
+    names = {leaf.id for leaf, _ in (*old, *new) if isinstance(leaf, ast.Name)}
+    if any(_has_lookup(texts[name]) for name in names & set(texts)):
+        return None  # an opaque part such as `x in 'abc'`
+    lookups = {_subject(leaf) for leaf, _ in (*old, *new) if _is_lookup(leaf)}
+    differing = [s for s in lookups if _answers(old, s) != _answers(new, s)]
+    if not differing:
+        return False
+    whole = all(isinstance(tree, ast.Compare) for tree in pair.trees)
+    if whole and _subject(pair.trees[0]) == _subject(pair.trees[1]):
+        return True  # each condition is one comparison of the same subject
+    return None
+
+
+@functools.cache
+def _tree(text: str) -> ast.expr:
+    return ast.parse(text, mode="eval").body
+
+
+def _has_lookup(text: str) -> bool:
+    return any(isinstance(node, ast.In | ast.NotIn) for node in ast.walk(_tree(text)))
+
+
+@functools.lru_cache(maxsize=4096)
+def _code(leaf: ast.expr) -> CodeType:
+    return oracle.compiled(leaf)
+
+
+def reached(
+    node: ast.expr, values: Values
+) -> Iterator[tuple[ast.expr, oracle.Outcome]]:
+    """The comparisons and names that Python evaluates, in order, with outcomes."""
+
+    def walk(node: ast.expr) -> oracle.Outcome:
+        if isinstance(node, ast.BoolOp):
+            stops_at = isinstance(node.op, ast.Or)
+            for value in node.values:
+                outcome = walk(value)
+                if outcome.error or outcome.value is stops_at:
+                    break
+            return outcome
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            outcome = walk(node.operand)
+            return outcome if outcome.error else oracle.Outcome(not outcome.value)
+        outcome = oracle.run(_code(node), values)
+        seen.append((node, outcome))
+        return outcome
+
+    seen: list[tuple[ast.expr, oracle.Outcome]] = []
+    walk(node)
+    return iter(seen)
+
+
+def _is_lookup(leaf: ast.expr) -> bool:
+    return isinstance(leaf, ast.Compare) and isinstance(leaf.ops[0], ast.In | ast.NotIn)
+
+
+def _subject(leaf: ast.expr) -> str | None:
+    if not isinstance(leaf, ast.Compare):
+        return None
+    terms = [leaf.left, *leaf.comparators]
+    subjects = {
+        ast.unparse(term)
+        for term in terms
+        if isinstance(term, (ast.Name, ast.Attribute, ast.Subscript, ast.Call))
+    }
+    return min(subjects)
+
+
+def _answers(seen: list, subject: str | None) -> set:
+    return {
+        (ast.unparse(leaf), outcome)
+        for leaf, outcome in seen
+        if _subject(leaf) == subject
+    }
+
+
+def _by_truthiness(pair: oracle.Pair, values: Values) -> bool | None:
+    """Whether every value is an ordinary false one of a name used alone."""
+    answers: list[bool | None] = [None] if not values else []
+    for name, value in values.items():
+        if value is None or (type(value) in (bool, int, str) and not value):
+            # An unknown part is no reference, so the rule may not mean it.
+            known = name in pair.uses
+            answers.append("_value" in pair.variables[name].tests if known else None)
+        else:
+            answers.append(None if type(value) is float and not value else False)
+    if False in answers:
+        return False
+    return None if None in answers else True
+
+
+# --- the report as a whole ---------------------------------------------------
+
+
+def shown_cases(pair: oracle.Pair, witnesses: Iterable) -> list[Case]:
+    """The witnesses, rebuilt from their replay texts and run in real Python."""
+    cases = []
+    for witness in witnesses:
+        values = {}
+        for name, value in witness.values.items():
+            if name not in pair.uses:
+                name = pair.unknowns[oracle.unknown_key(_tree(name))]
+            values[name] = oracle.rebuild(value.replay)
+        case = run_both(pair, values)
+        assert case.old != case.new, f"the witness shows no difference: {values}"
+        for real, said in ((case.old, witness.old), (case.new, witness.new)):
+            reported = getattr(said, "type_name", None), getattr(said, "value", None)
+            assert reported == (real.error, real.value), (values, real, said)
+        cases.append(case)
+    return cases
+
+
+def check_labels(pair: oracle.Pair, shown: list[Case], labels: list[str]) -> None:
+    for case, label in zip(shown, labels, strict=True):
+        possible = possible_labels(pair, case)
+        assert label in possible, f"{label!r} instead of {possible} for {case}"
+
+
 # --- each check catches a mistake --------------------------------------------
+
+
+def witness(pair: oracle.Pair, label: str, replays: dict[str, str]) -> SimpleNamespace:
+    """What Flipline would report for these values, with true outcomes."""
+    values = {
+        pair.unknowns.get(name, name): oracle.rebuild(text)
+        for name, text in replays.items()
+    }
+
+    def reported(code: CodeType) -> SimpleNamespace:
+        real = oracle.run(code, values)
+        if real.error:
+            return SimpleNamespace(type_name=real.error)
+        return SimpleNamespace(value=real.value)
+
+    replayed = {name: SimpleNamespace(replay=text) for name, text in replays.items()}
+    old, new = reported(pair.old), reported(pair.new)
+    return SimpleNamespace(values=replayed, old=old, new=new, label=label)
+
+
+# A pair, values that show a difference, their label, and a label that is wrong.
+LABELLED = [
+    ("0 < x < 1", "False", {"x": "'a'"}, CRASH, BOUNDARY),
+    ("x.b or x.a", "x.b is None", {"x": "N(b=True)"}, MISSING, BOUNDARY),
+    ("x.a is None", "x.a is not None", {"x": "N(a=None)"}, BOUNDARY, TRUTHINESS),
+    ("x < 5", "not x >= 5", {"x": "float('nan')"}, NAN, BOUNDARY),
+    ("x < 5", "x <= 4", {"x": "4.5"}, FRACTION, BOUNDARY),
+    ("x in (1, 2)", "x in (1, 3)", {"x": "2"}, MEMBERSHIP, BOUNDARY),
+    ("not x", "x is None", {"x": "False"}, TRUTHINESS, BOUNDARY),
+    ("x > 18", "x >= 18", {"x": "18"}, BOUNDARY, TRUTHINESS),
+    ("x == 0", "x == 0 and x is not False", {"x": "False"}, BOUNDARY, TRUTHINESS),
+    ("f(x) and y", "f(x) and y == 0", {"f(x)": "True", "y": "0"}, BOUNDARY, CRASH),
+]
+
+
+@pytest.mark.parametrize(("old", "new", "replays", "right", "wrong"), LABELLED)
+def test_a_wrong_label_is_caught(
+    old: str, new: str, replays: dict[str, str], right: str, wrong: str
+) -> None:
+    pair = oracle.Pair(old, new)
+    shown = shown_cases(pair, [witness(pair, right, replays)])
+    check_labels(pair, shown, [right])
+    for label in {CRASH, MISSING, NAN, FRACTION, MEMBERSHIP, wrong} - {right}:
+        with pytest.raises(AssertionError, match="instead of"):
+            check_labels(pair, shown, [label])
+
+
+def test_a_wrong_outcome_is_caught() -> None:
+    pair = oracle.Pair("f(x) and y", "f(x)")
+    found = witness(pair, BOUNDARY, {"f(x)": "True", "y": "0"})
+    assert len(shown_cases(pair, [found])) == 1
+    found.new, found.old = found.old, found.new
+    with pytest.raises(AssertionError):
+        shown_cases(pair, [found])
 
 
 @pytest.mark.parametrize(
