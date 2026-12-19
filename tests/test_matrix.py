@@ -1267,7 +1267,11 @@ def test_case_112_name_only_in_older_version(repo: Repo) -> None:
 
     missing = repo.blame("a.py:2", "x=1")
     assert missing.code == 3
-    assert re.search(r"UNKNOWN: .*\blimit\b", missing.out)
+    found = re.search(
+        r"UNKNOWN: needs a value for limit at ([0-9a-f]{7,})", missing.out
+    )
+    assert found
+    assert first.startswith(found[1])
     assert_timeline(repo, missing, [(second, "True")], introduced=False)
 
     given = repo.blame("a.py:2", "x=1, limit=1")
