@@ -96,6 +96,8 @@ def replay(value: object) -> str:
         return f'float("{value}")'
     if isinstance(value, int) and value.bit_length() > 10_000:
         return hex(value)  # Python refuses to write ints of over 4,300 digits
+    if isinstance(value, FalseObject):
+        return "F()"
     if isinstance(value, SimpleNamespace):
         return "N()"  # the only stand-in object built without its attributes
     if type(value) is object:
