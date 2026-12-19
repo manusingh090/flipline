@@ -47,7 +47,7 @@ def test_a_pure_rename_reports_nothing(
     repo.commit({"old.py": module(f="x > 18")})
     repo.git("mv", "old.py", "new.py")
     repo.commit({})
-    assert run(capsys, repo, "HEAD") == (0, "no conditions changed\n")
+    assert run(capsys, repo, "HEAD") == (0, "no if, elif or while condition changed\n")
 
 
 def test_a_multi_line_condition(
@@ -120,7 +120,10 @@ def test_ranges_compare_the_two_ends(
     start = repo.commit({"a.py": module(f="x > 18")})
     repo.commit({"a.py": module(f="x > 21")})
     end = repo.commit({"a.py": module(f="x > 18")})
-    assert run(capsys, repo, f"{start}..{end}") == (0, "no conditions changed\n")
+    assert run(capsys, repo, f"{start}..{end}") == (
+        0,
+        "no if, elif or while condition changed\n",
+    )
     code, _ = run(capsys, repo, f"{start}..HEAD~1")
     assert code == 1
 

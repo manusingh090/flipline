@@ -155,7 +155,7 @@ def _compared(path: str, function: str, before: Found, after: Found) -> Item:
 def diff_lines(result: Diff) -> list[str]:
     """The report of SPEC.md section 7, one block per item."""
     if not result.items:
-        return ["no conditions changed"]
+        return ["no if, elif or while condition changed"]
     lines = []
     for item in result.items:
         file = _printable(item.file)
