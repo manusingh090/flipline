@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Final
 
-from flipline.errors import InputError
-from flipline.parse import is_unknown_call
+from flipline.errors import FliplineError, InputError
+from flipline.parse import is_unknown_call, parse
 
 _FLOATS: Final = ("nan", "inf", "-inf")
 _NUMBERS: Final = (int, float, complex)
@@ -192,7 +192,12 @@ def names_in(text: str) -> set[str]:
 
 def check_needed(case: Case, text: str) -> None:
     """Every name the condition at `--rev` needs is given."""
-    missing = missing_names(case, ast.parse(text, mode="eval").body)
+    try:
+        # As evaluated: `bool(x)` as a yes/no needs x itself, not an answer.
+        tree = parse(text).tree
+    except FliplineError:  # the walk reports it at that commit
+        tree = ast.parse(text, mode="eval").body
+    missing = missing_names(case, tree)
     if missing:
         message = f"--case needs a value for {', '.join(missing)}"
         unused = [name for name in case.values if name not in names_in(text)]

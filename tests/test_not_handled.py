@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from git_support import Repo, assert_timeline, function, module, reported_pairs
-from support import Checked, check, outcome, run_cli, value_of
+from support import NUMBER_NOTE, Checked, check, outcome, run_cli, value_of
 
 
 def assert_assumes(result: Checked, part: str) -> None:
@@ -236,6 +236,9 @@ def test_not_handled_other_number_types(
 ) -> None:
     result = check(old, new, cwd=tmp_path, verdict="SAME")
     assert result.data["assumptions"] == []
+    # SPEC 5.4: every pair here orders x against a number, so the SAME says so.
+    assert NUMBER_NOTE in result.data["notes"]
+    assert NUMBER_NOTE in result.text.out
     assert real(old, x=value) != real(new, x=value)
 
 

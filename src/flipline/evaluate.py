@@ -7,7 +7,7 @@ from typing import Any, Final
 
 from flipline.errors import Undecided
 from flipline.literals import is_huge
-from flipline.parse import Condition, is_unknown_call, normalised_text
+from flipline.parse import Condition, is_unknown_call, normalised_text, raised_by
 from flipline.verdicts import Err, Ok, Outcome
 
 _COMPARE: Final[dict[type[ast.cmpop], Callable[[Any, Any], object]]] = {
@@ -90,6 +90,20 @@ def evaluate_concrete(
     return _outcome(condition.tree, _Values(values, answers, calls))
 
 
+def literal_error(node: ast.expr) -> Exception | None:
+    """Return the error that a part made of literals alone raises, or None.
+
+    None also when its value is too large to compute.
+    """
+    try:
+        _Values({}, {}, {}).of(node)
+    except (MissingValue, Undecided):
+        return None
+    except Exception as error:  # noqa: BLE001 - whatever Python raises is the answer
+        return error
+    return None
+
+
 def unknown_calls(tree: ast.AST) -> Iterator[ast.expr]:
     """Yield the calls that concrete mode needs an answer for, in source order."""
     if isinstance(tree, ast.expr) and is_unknown_call(tree):
@@ -156,15 +170,23 @@ class _Values:
     def comparison(self, node: ast.Compare) -> object:
         # `a < b < c` evaluates `b` once and stops at the first false step, so a
         # later operand that would raise is never reached (SPEC.md 5.1).
-        left = self.of(node.left)
+        left = self.operand(node.left)
         result: object = True
         for op, operand in zip(node.ops, node.comparators):
-            right = self.of(operand)
+            right = self.operand(operand)
             result = _COMPARE[type(op)](left, right)
             if not result:
                 break
             left = right
         return result
+
+    def operand(self, node: ast.expr) -> Any:
+        error = raised_by(node)
+        if error is not None:
+            # Found once when parsed: made of literals alone, it raises this every
+            # time, and building it again for each case could take long.
+            raise error.with_traceback(None)
+        return self.of(node)
 
     def boolean(self, stops_at: bool, operands: list[ast.expr]) -> object:
         # Like Python, `and` and `or` give back an operand, not a bool, so

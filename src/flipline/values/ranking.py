@@ -50,6 +50,13 @@ class Built(Value):
     has_false: bool = False  # whether it is or holds a FalseObject, at any depth
 
 
+def holds_false(value: Value) -> bool:
+    """Tell whether the value is or holds an object that counts as false."""
+    if isinstance(value, Built):
+        return value.has_false
+    return isinstance(value.py, FalseObject)
+
+
 def ranked_with_built(plain: Iterable[Value], built: Iterable[Built]) -> list[Value]:
     """Return ranked values and objects or dicts together, in order of rank.
 
@@ -65,7 +72,7 @@ def ranked_with_built(plain: Iterable[Value], built: Iterable[Built]) -> list[Va
     others = []
     for value in plain:
         if first <= value.rank < first + KIND_STEP:
-            keys.append((value, (False, 0, value.rank - first)))
+            keys.append((value, (holds_false(value), 0, value.rank - first)))
         else:
             others.append(value)
     places = {key: place for place, key in enumerate(sorted({key for _, key in keys}))}

@@ -198,3 +198,11 @@ def test_false_objects_rank_after_every_other_object() -> None:
     assert any(holds_false)
     ranks = [value.rank for value in objects]
     assert ranks == sorted(ranks)
+
+
+def test_a_plain_false_child_ranks_its_object_after_the_others() -> None:
+    # F() here is a candidate of `user.name` itself, not an object built for its
+    # children; it is still "an object that counts as false anywhere in" user.
+    found = texts("user", "len(user.name) > 0 or user.name", "user.name > 1")
+    assert found[-1] == "N(name=F())"
+    assert found.index('N(name=float("nan"))') < found.index("N()")

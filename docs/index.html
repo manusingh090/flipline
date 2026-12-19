@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flipline playground</title>
-<meta name="description" content="Compare two Python conditions and see an input where they differ.">
+<meta name="description" content="Compare two Python conditions, and see which commit changed a condition's answer.">
 <link rel="icon" href="data:,">
 <style>
 :root {
@@ -90,6 +90,29 @@ pre {
   overflow-x: auto;
 }
 footer { margin-top: 3rem; }
+[role="tablist"] { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: 2rem; border-bottom: 1px solid var(--line); }
+[role="tab"] { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: .5rem .25rem; margin-right: 1rem; font-weight: 600; color: var(--soft); }
+[role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.shared { margin-top: .75rem; min-height: 2.5rem; }
+input[type="text"] {
+  display: block;
+  width: 100%;
+  margin-top: .375rem;
+  padding: .625rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--box);
+  color: var(--ink);
+  font: .9375rem/1.5 var(--mono);
+}
+#timeline-rows { list-style: none; margin: 1rem 0 0; padding: 0; color: var(--ink); }
+#timeline-rows li { padding: .75rem 0; border-bottom: 1px solid var(--line); }
+#timeline-rows .when { color: var(--soft); font-family: var(--mono); font-size: .875rem; }
+#timeline-rows code { display: block; margin-top: .25rem; font: .875rem/1.5 var(--mono); overflow-wrap: anywhere; }
+#timeline-rows .answer { font-family: var(--mono); font-weight: 700; }
+.flipped { color: var(--different); font-weight: 600; }
+.link-note { overflow-wrap: anywhere; }
+#timeline-form h2 { margin-top: 1.25rem; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -99,6 +122,16 @@ footer { margin-top: 3rem; }
   <p>Compare two versions of a Python condition. If they can give different answers, you get an input that shows it.</p>
   <p class="soft small">This is the same code as the command-line tool, running in your browser. Nothing you type leaves this page.</p>
 
+  <div role="tablist" aria-label="What to try">
+    <button type="button" role="tab" id="tab-compare" aria-controls="compare" aria-selected="true">Compare two conditions</button>
+    <button type="button" role="tab" id="tab-timeline" aria-controls="timeline" aria-selected="false" tabindex="-1">Which commit changed the answer?</button>
+  </div>
+  <div class="row shared">
+    <span id="status" class="soft small" role="status"></span>
+    <button id="stop" type="button" hidden>Stop</button>
+  </div>
+
+  <div id="compare" role="tabpanel" aria-labelledby="tab-compare">
   <form id="form">
     <h2>Examples</h2>
     <div id="examples" class="row"></div>
@@ -109,13 +142,11 @@ footer { margin-top: 3rem; }
     <textarea id="new" rows="2" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
     <div class="row actions">
       <button class="main" type="submit">Compare</button>
-      <button id="stop" type="button" hidden>Stop</button>
       <label for="budget">Most cases to check</label>
       <select id="budget">
         <option value="20000">20,000</option>
         <option value="200000" selected>200,000</option>
       </select>
-      <span id="status" class="soft small" role="status"></span>
     </div>
   </form>
 
@@ -125,6 +156,7 @@ footer { margin-top: 3rem; }
     <p id="reason"></p>
     <dl id="values"></dl>
     <ul id="details"></ul>
+    <div class="row code"><button type="button" id="compare-link">Copy link</button><span id="compare-link-note" class="soft small link-note"></span></div>
     <div id="replay-block" class="code">
       <div class="row"><h2>Replay in plain Python</h2><button type="button" data-copy="replay">Copy</button></div>
       <pre id="replay" tabindex="0"></pre>
@@ -134,9 +166,32 @@ footer { margin-top: 3rem; }
       <pre id="test" tabindex="0"></pre>
     </div>
   </section>
+  </div>
+
+  <div id="timeline" role="tabpanel" aria-labelledby="tab-timeline" hidden>
+  <form id="timeline-form">
+    <p>Walk back through the versions of one condition, as <code>flipline blame</code> does, and see the answer of each version for one input.</p>
+    <h2>Examples</h2>
+    <div id="histories" class="row"></div>
+    <p id="history-about" class="soft" aria-live="polite"></p>
+    <label for="case">Input, as <code>--case</code> takes it</label>
+    <input id="case" type="text" spellcheck="false" autocapitalize="off" autocomplete="off">
+    <div class="row actions">
+      <button class="main" type="submit">Show the answers</button>
+    </div>
+  </form>
+
+  <section id="timeline-result" aria-live="polite" hidden>
+    <p id="timeline-summary"></p>
+    <p id="timeline-error" data-kind="ERROR"></p>
+    <ol id="timeline-rows"></ol>
+    <p id="timeline-stopped" class="soft"></p>
+    <div class="row code"><button type="button" id="timeline-link">Copy link</button><span id="timeline-link-note" class="soft small link-note"></span></div>
+  </section>
+  </div>
 
   <footer class="soft small">
-    The command-line tool also finds the commits that changed an answer in a Git repository.
+    The command-line tool does both on any Git repository: <code>check</code>, <code>diff</code> and <code>blame</code>.
     <a href="https://github.com/manusingh090/flipline">Source code and documentation</a>
   </footer>
 </main>

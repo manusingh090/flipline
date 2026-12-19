@@ -35,6 +35,9 @@ _CONFLICTS: Final = {
     ("value", "key"): "compared with a number or text and used with a key",
 }
 
+# Set on a comparison operand made of literals alone that raises: the error it raises.
+_RAISES: Final = "flipline_raises"
+
 # Python allows no assignment to this name or attribute, so no witness can set it.
 _FIXED_NAME: Final = "__debug__"
 
@@ -136,18 +139,19 @@ def parse_pair(old: str, new: str) -> Pair:
     """Parse two conditions to compare; raise as `parse` does, or if they conflict."""
     conditions = parse(old), parse(new)
     # With a variable called len, `len(x)` no longer asks for a length, and with one
-    # called set or float, `set()` or `float("inf")` has no known value.
+    # called set or float, `set()` or `float("inf")` has no known value. With one
+    # called bool, `bool(x)` may not give the truth of x.
     len_name = any(
         ref.root == "len" for found in conditions for ref in found.references
     )
-    set_name, float_name = (
+    set_name, float_name, bool_name = (
         any(uses_as_a_name(found.tree, name) for found in conditions)
-        for name in ("set", "float")
+        for name in ("set", "float", "bool")
     )
-    if len_name or set_name or float_name:
+    if len_name or set_name or float_name or bool_name:
         conditions = (
-            parse(old, len_name, set_name, float_name),
-            parse(new, len_name, set_name, float_name),
+            parse(old, len_name, set_name, float_name, bool_name),
+            parse(new, len_name, set_name, float_name, bool_name),
         )
     _check_shapes(*conditions)
     references: dict[Reference, tuple[Use, ...]] = {}
@@ -200,16 +204,21 @@ def parse(
     len_is_a_name: bool = False,
     set_is_a_name: bool = False,
     float_is_a_name: bool = False,
+    bool_is_a_name: bool = False,
 ) -> Condition:
     """Parse one condition; raise InputError or Unsupported if it can't be used.
 
     With `len_is_a_name`, `len(x)` is an unknown call like any other, and so are
-    `set()` with `set_is_a_name` and `float("inf")` with `float_is_a_name`.
+    `set()` with `set_is_a_name`, `float("inf")` with `float_is_a_name` and
+    `bool(x)` with `bool_is_a_name`.
     """
     tree = checked_tree(source)
     set_is_a_name = set_is_a_name or uses_as_a_name(tree, "set")
     float_is_a_name = float_is_a_name or uses_as_a_name(tree, "float")
+    bool_is_a_name = bool_is_a_name or uses_as_a_name(tree, "bool")
     tree = fold(tree, float_is_a_name)
+    if not bool_is_a_name:
+        tree = _without_bool(tree)
     collector = _Collector(source, len_is_a_name, set_is_a_name)
     collector.visit(tree)
     return Condition(
@@ -316,9 +325,19 @@ def _comparison_uses(
         isinstance(op, _ORDER + _EQUALITY) for op in node.ops
     ):
         return None
-    uses = []
+    uses: list[Use] = []
     operands = [node.left, *node.comparators]
-    for left, op, right in zip(operands, node.ops, operands[1:]):
+    if _raises(node.left):
+        return uses  # nothing after it is evaluated
+    for index, (left, op, right) in enumerate(zip(operands, node.ops, operands[1:])):
+        if _raises(right):
+            # Python evaluates the left side first, so `x.a == 1 / 0` for `x=None` is
+            # an AttributeError; a later step's left side was evaluated before.
+            if index == 0 and not _is_fixed_literal(left):
+                if not _is_subject(left):
+                    return None
+                uses.append(_use("truth", left))
+            break
         match _literal(left), _literal(right):
             case (known,), (other,):
                 try:
@@ -469,6 +488,59 @@ def _is_fixed_literal(node: ast.expr) -> bool:
             ) and all(_is_fixed_literal(value) for value in values)
         case ast.Compare(left=left, comparators=rights):
             return all(_is_fixed_literal(part) for part in (left, *rights))
+    return False
+
+
+def _without_bool(node: ast.expr) -> ast.expr:
+    """Return the yes/no operand with `bool(<operand>)` in each yes/no position
+    replaced by the operand, which has the same truth and raises the same errors.
+    """
+    match node:
+        case ast.Call(func=ast.Name(id="bool"), args=[operand], keywords=[]):
+            return _without_bool(operand)
+        case ast.BoolOp(values=operands):
+            node.values = [_without_bool(operand) for operand in operands]
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            node.operand = _without_bool(operand)
+    return node
+
+
+def raised_by(node: ast.expr) -> Exception | None:
+    """Return the error a comparison operand made of literals alone always raises."""
+    error: Exception | None = getattr(node, _RAISES, None)
+    return error
+
+
+def _raises(node: ast.expr) -> bool:
+    if _literal(node) or not _made_of_literals(node):
+        return False
+    from flipline.evaluate import literal_error  # evaluate imports this module
+
+    error = literal_error(node)
+    if error is None:  # a value, or one too large to compute (`9 ** 9 ** 9`)
+        return False
+    setattr(node, _RAISES, error)
+    return True
+
+
+def _made_of_literals(node: ast.expr) -> bool:
+    match node:
+        case ast.Constant():
+            return True
+        case ast.UnaryOp(operand=operand):
+            return _made_of_literals(operand)
+        case ast.BinOp(left=left, right=right):
+            return _made_of_literals(left) and _made_of_literals(right)
+        case (
+            ast.Tuple(elts=elements) | ast.List(elts=elements) | ast.Set(elts=elements)
+        ):
+            return all(_made_of_literals(element) for element in elements)
+        case ast.Dict(keys=keys, values=values):
+            return all(
+                key is not None and _made_of_literals(key) for key in keys
+            ) and all(_made_of_literals(value) for value in values)
+        case ast.Compare(left=left, comparators=rights):
+            return all(_made_of_literals(part) for part in (left, *rights))
     return False
 
 

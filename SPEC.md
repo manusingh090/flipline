@@ -41,6 +41,7 @@ A condition is one Python expression. Allowed nodes:
 - Any other call (`is_valid(x)`, `obj.check()`) as an **unknown call** (section 4.8)
 - A bare reference or bare unknown call used for truthiness (`if x`, `if is_valid(x)`)
 - A bare `True` or `False` as a whole condition or operand
+- `bool(<operand>)` in a yes/no position stands for the operand, unless `bool` is used as a variable in the pair. A comparison with a literal operand that always raises is evaluated, and gives that error.
 
 ### 3.1 Opaque parts
 
@@ -266,6 +267,8 @@ Same input, same output, byte for byte, every run.
 `flipline diff <rev1>..<rev2> [--repo PATH] [--json] [--verify]`
 
 The first form compares `<commit>` with its first parent. The second compares any two revisions (commits, branches, tags): only the two end states matter, so a condition changed and later changed back is not reported. Changed files come from `git diff --name-status -M <rev1> <rev2>`; a renamed file is compared old path against new path. An unknown revision → exit 66. Any other form (`a..b..c`, `a...b`, empty side) → exit 64.
+
+`--format github` prints one GitHub workflow command for each reported condition: `warning` for `DIFFERENT`, `notice` for the others, with the file and line. It can't be combined with `--json`.
 
 In both forms, for each changed `.py` file (max 5 MB), read both versions with `git show`, parse with `ast` (a file that does not parse is reported and skipped), collect every `if`, `elif` and `while` test with its enclosing function's qualified name (`Class.method`, nested functions included; module level is `<module>`).
 
