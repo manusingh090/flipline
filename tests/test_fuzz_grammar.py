@@ -15,7 +15,8 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 # Terms in one family share a root, so guards such as `user is not None and
-# user.age > 18` come up often. No family mixes uses that section 3.2 rejects.
+# user.age > 18` come up often. Of the mixes that section 3.2 rejects, only one can
+# come from a family: a name looked up in a set and also followed by steps.
 FAMILIES = (
     ("x",),
     ("x", "y"),
@@ -160,6 +161,11 @@ def conditions(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
         if draw(st.integers(0, 3)) == 0:
             text = f"not ({text})"
     return ast.unparse(ast.parse(text, mode="eval"))
+
+
+def supported_conditions(terms: tuple[str, ...]) -> st.SearchStrategy[str]:
+    """Conditions that Flipline has to answer, so without mixed uses."""
+    return conditions(terms).filter(lambda text: not oracle.conflicts(text, "True"))
 
 
 # --- edits -------------------------------------------------------------------

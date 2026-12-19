@@ -240,6 +240,49 @@ def test_stops_on_a_missing_call_answer_or_name(
     assert f"UNKNOWN: needs a value for y at {short(older)}" in out
 
 
+def test_case_112_a_name_only_an_older_version_uses(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    older = repo.commit({"a.py": module(f="x > 0 and x < limit")})
+    newer = repo.commit({"a.py": module(f="x > 0 and x < 99")})
+    code, _, out = blame(capsys, repo, "a.py:2", "x=1")
+    assert code == 3
+    assert f"UNKNOWN: needs a value for limit at {short(older)}" in out
+    code, rows, _ = blame(capsys, repo, "a.py:2", "x=1, limit=1")
+    assert code == 1
+    assert rows == [
+        (short(newer), "True", "<- answer flipped"),
+        (short(older), "False", "introduced"),
+    ]
+
+
+def test_a_name_only_an_unsupported_version_uses(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit({"a.py": module(f="x > 0 and (y := limit)")})
+    repo.commit({"a.py": module(f="x > 0 and (y > 99)")})
+    code, _, out = blame(capsys, repo, "a.py:2", "x=1, y=1, limit=1")
+    assert code == 4
+    assert "unsupported at" in out
+
+
+def test_a_name_no_visited_version_uses(
+    repo: GitRepo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # `limit` is in another condition, and in a version before this one was introduced.
+    repo.commit({"a.py": module(f="limit", g="limit")})
+    repo.commit({"a.py": module(g="limit")})
+    repo.commit({"a.py": module(f="x > 18", g="limit")})
+    shallow = tmp_path / "shallow"
+    repo.git("clone", "--quiet", "--depth=1", repo.path.as_uri(), str(shallow))
+    for folder in (repo.path, shallow):
+        case = ("--repo", str(folder), "--case", "x=18, limit=1")
+        assert main(["blame", "a.py:2", *case]) == 64
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "limit, which no visited version" in captured.err
+
+
 def test_json_items(repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
     first = repo.commit({"a.py": module(f="(n := x) > 18 or x > 50")})
     second = repo.commit({"a.py": module(f="x > 18 or x > 50")})

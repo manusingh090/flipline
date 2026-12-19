@@ -145,6 +145,16 @@ def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
         ("len(u.name) > 0 and u.age > 1", "u['x'].a or u", {"attr and key"}),
         ("len(u.name) > 0 and u.age > 1", "u.d['x'].a or u", set()),
         ("len(x) > 0", "f(x.a) and x.a < y['b'] and g(x[0])", set()),
+        ("x[0] == '#' and x in {'b'}", "x[0] == '#'", {"set and key"}),
+        ("x[0] == '#'", "x not in {'b'}", {"set and key"}),
+        ("x.a == x.a", "x in {None}", {"set and attr"}),
+        ("x.a.b and x.a in {1}", "True", {"set and attr"}),
+        ("x.a['b'] and x.a in {1}", "x", {"set and key"}),
+        ("x.a.b and x.a.b in {1}", "x and x.a", set()),
+        ("x.a in {1} and x.b in {1}", "x in (1, 2) or x in [1]", set()),
+        ("len(x.a) in {1} and x.a in {'b'}", "x.b", set()),
+        ("f(x.a) and x in {1}", "x.a < y", set()),
+        ("x.a and x in {y}", "x in {1} < 2", set()),
     ],
 )
 def test_conflicting_uses_follow_section_3_2(

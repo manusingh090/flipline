@@ -372,6 +372,8 @@ def test_not_is_outside_the_opaque_part() -> None:
 ATTRIBUTE_AND_KEY = "x reached both by attribute and by key"
 LEN_AND_KEY = "items used both with len() and with a key"
 LEN_AND_ATTRIBUTE = "x used both with len() and with an attribute"
+SET_AND_KEY = "x used with both a set and a key"
+SET_AND_ATTRIBUTE = "x used with both a set and an attribute"
 
 
 @pytest.mark.parametrize(
@@ -406,9 +408,19 @@ LEN_AND_ATTRIBUTE = "x used both with len() and with an attribute"
             "len(a[0])",
             1,
         ),
+        ('x[0] == "#" and x in {"b"}', "x", SET_AND_KEY, "x", 17),
+        ("x in {1, 2}", "x.a", SET_AND_ATTRIBUTE, "x.a", 1),
+        ("x.a and x not in {1}", "x", SET_AND_ATTRIBUTE, "x", 9),
+        (
+            "x.a.b and x.a in {1}",
+            "x",
+            "x.a used with both a set and an attribute",
+            "x.a",
+            11,
+        ),
     ],
 )
-def test_cases_98_101_and_110_conflicting_shapes(
+def test_cases_98_101_110_and_111_conflicting_shapes(
     old: str, new: str, kind: str, text: str, column: int
 ) -> None:
     with pytest.raises(Unsupported) as caught:
@@ -422,6 +434,9 @@ def test_cases_98_101_and_110_conflicting_shapes(
     ("old", "new"),
     [
         ('self.user["x"] > 1', "self.name"),
+        ("x.a in {1, 2}", "x.b"),
+        ("x.a and x in (1, 2)", "x.a and y in {1, 2}"),
+        ("len(x) in {1, 2}", "x in {1, 2}"),
         ('data["a"].b', 'data["b"]["c"]'),
         ("len(items[0]) > 1", "items[1]"),
         ("len(x.a) > 1", "x.b"),

@@ -1,10 +1,16 @@
 """`blame`: follow one condition back through history with one case (SPEC.md 8)."""
 
-import ast
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
-from flipline.case import Case, check_names, missing_names, parse_case
+from flipline.case import (
+    Case,
+    check_needed,
+    check_used,
+    missing_names,
+    names_in,
+    parse_case,
+)
 from flipline.errors import FliplineError, GitError, InputError, Undecided, Unsupported
 from flipline.evaluate import MissingValue, evaluate_concrete, unknown_calls
 from flipline.history import Commit, Repository, Version
@@ -99,12 +105,15 @@ def blame(repo: str, location: str, case_text: str, rev: str) -> Blame:
     target = [found for found in source.conditions if found.line == line]
     if not target:
         raise InputError(f"no if, elif or while keyword at line {line} of {path}")
-    check_names(case, ast.parse(target[0].text, mode="eval").body)
+    check_needed(case, target[0].text)
     if repository.is_shallow():
+        check_used(case, names_in(target[0].text))
         return Blame(path, line, case, Stop("UNKNOWN", TRUNCATED))
     versions = repository.file_history(commit.full, path, MAX_COMMITS + 1)
     walk = _Walk(repository, case)
     stop = walk.run(target[0], source, versions)
+    # Only now is it known which names the older versions use.
+    check_used(case, names_in(target[0].text) | walk.names)
     return Blame(path, line, case, stop, walk.rows)
 
 
@@ -122,6 +131,7 @@ class _Walk:
         self.repository = repository
         self.case = case
         self.rows: list[Row] = []
+        self.names: set[str] = set()
         self.sources: dict[str, Source | DoesNotParse] = {}
 
     def run(self, tracked: Found, newer: Source, versions: list[Version]) -> Stop:
@@ -142,6 +152,8 @@ class _Walk:
             if found == "ambiguous":
                 reason = f"ambiguous condition match at {short}"
                 return Stop("UNKNOWN", reason, version.commit)
+            if found.text != tracked.text:
+                self.names |= names_in(found.text)
             outcome = self._evaluate(found.text, version.commit)
             if isinstance(outcome, Stop):
                 return outcome

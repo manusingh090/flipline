@@ -177,20 +177,37 @@ def _dictionary(
     return result
 
 
-def check_names(case: Case, tree: ast.expr) -> None:
-    """Every name the condition needs is given, and every given name is in it."""
+def names_in(text: str) -> set[str]:
+    """Names a condition uses, also inside unknown calls, but not the called names."""
+    tree = _parse(text)
+    if tree is None:  # nested too deeply for Python's parser
+        return set()
     calls = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
-    mentioned = {
+    return {
         node.id
         for node in ast.walk(tree)
         if isinstance(node, ast.Name) and id(node) not in calls
     }
-    for name in case.values:
-        if name not in mentioned:
-            raise InputError(f"--case names {name}, which the condition does not use")
-    missing = missing_names(case, tree)
+
+
+def check_needed(case: Case, text: str) -> None:
+    """Every name the condition at `--rev` needs is given."""
+    missing = missing_names(case, ast.parse(text, mode="eval").body)
     if missing:
-        raise InputError(f"--case needs a value for {', '.join(missing)}")
+        message = f"--case needs a value for {', '.join(missing)}"
+        unused = [name for name in case.values if name not in names_in(text)]
+        if unused:  # most likely a misspelling of a missing name
+            message += f"; the condition does not use {', '.join(unused)}"
+        raise InputError(message)
+
+
+def check_used(case: Case, used: set[str]) -> None:
+    """Every given name is in some version of the condition that the walk visited."""
+    for name in case.values:
+        if name not in used:
+            raise InputError(
+                f"--case names {name}, which no visited version of the condition uses"
+            )
 
 
 def missing_names(case: Case, tree: ast.expr) -> list[str]:

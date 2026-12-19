@@ -31,7 +31,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from test_fuzz import judge, searching
-from test_fuzz_grammar import conditions, vocabularies
+from test_fuzz_grammar import conditions, supported_conditions, vocabularies
 
 BUDGET = 20_000
 VALUES_PER_ROOT = 12
@@ -150,14 +150,16 @@ def assert_no_value_is_missed(text: str) -> None:
 @searching(500)
 @given(st.data())
 def test_no_value_is_missed_by_the_candidates(data: st.DataObject) -> None:
-    text = data.draw(conditions(data.draw(vocabularies())), label="condition")
+    text = data.draw(supported_conditions(data.draw(vocabularies())), label="condition")
     assert_no_value_is_missed(text)
 
 
 @searching(300)
 @given(st.data())
 def test_candidates_cover_every_behaviour(data: st.DataObject) -> None:
-    assert_sound(data.draw(conditions(data.draw(vocabularies())), label="condition"))
+    assert_sound(
+        data.draw(supported_conditions(data.draw(vocabularies())), label="condition")
+    )
 
 
 @pytest.mark.parametrize(
@@ -239,6 +241,6 @@ def test_candidates_cover_every_behaviour_at_length(shard: int) -> None:
     @searching(2_500, shard)
     @given(st.data())
     def search(data: st.DataObject) -> None:
-        assert_sound(data.draw(conditions(data.draw(vocabularies()))))
+        assert_sound(data.draw(supported_conditions(data.draw(vocabularies()))))
 
     search()
