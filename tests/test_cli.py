@@ -254,6 +254,24 @@ def test_diff_skipped_file_exit_code(repo: Repo) -> None:
         assert_skipped(result, "b.py", "does not parse at line")
 
 
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        ("y = (\n", "does not parse at line"),
+        ("#" + "x" * (5 * 1024 * 1024 + 1) + "\n", "file too large"),
+    ],
+    ids=["does-not-parse", "over-5-MB"],
+)
+def test_diff_skipped_file_alone_exits_3(repo: Repo, content: str, reason: str) -> None:
+    # Without the skipped file the commit changes no condition and would exit 0.
+    repo.commit({"a.py": module(f="x > 18"), "b.py": "y = 1\n"})
+    repo.commit({"a.py": module(f="x > 18"), "b.py": content})
+    result = repo.diff("HEAD")
+    assert result.code == 3, result.text
+    assert_skipped(result, "b.py", reason)
+    assert repo.diff("HEAD", "--json").code == 3
+
+
 def test_diff_ambiguous_match_exit_code(repo: Repo) -> None:
     unsupported = PAIRS["UNSUPPORTED"]
     repo.commit({"a.py": module(f="user.is_admin", g=unsupported[0])})

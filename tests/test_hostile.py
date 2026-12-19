@@ -5,6 +5,7 @@ through the command line, so the exit code, the message and the absence of a tra
 are checked together. The exit codes are those of `SPEC.md` 5.4.
 """
 
+import ast
 import re
 import time
 from collections.abc import Callable
@@ -12,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from git_support import Repo
+from git_support import Repo, reported_pairs
 
 from flipline.cli import main
 
@@ -267,3 +268,62 @@ class TestBrokenRepositoriesAndFiles:
         answer = run("blame", "good.py:1", *place)
         assert answer.code == DIFFERENT
         assert answer.out.count("answer flipped") == 1
+
+    def test_match_statement_in_a_file(self, run: Run, repo: Repo) -> None:
+        # Patterns are not conditions. SPEC.md 7 collects `if`, `elif` and `while`
+        # tests, so the `if` inside a case is compared; whether a guard counts is not
+        # said, so the changed guard may be reported or not, but never as anything
+        # other than what it is: `flag` against `not flag` is DIFFERENT.
+        source = (
+            "def handle(command, x, flag, Point):\n"
+            "    match command:\n"
+            '        case "go" if {guard}:\n'
+            "            if {condition}:\n"
+            "                return 1\n"
+            '        case {{"kind": "stop", **rest}}:\n'
+            "            while rest and x:\n"
+            "                rest.popitem()\n"
+            "        case Point(x=0, y=[1, 2, *others]) | None:\n"
+            "            return 2\n"
+            "        case [_, (1 | 2) as second, *_] if second:\n"
+            "            return second\n"
+            "        case _:\n"
+            "            pass\n"
+            "    return 0\n"
+        )
+        repo.commit({"a.py": source.format(guard="flag", condition="x > 18")})
+        repo.commit({"a.py": source.format(guard="not flag", condition="x >= 18")})
+        answer = run("diff", "HEAD", "--repo", str(repo.path))
+        assert answer.code == DIFFERENT
+        pairs = reported_pairs(answer.out)
+        assert ("a.py", 4, "handle", "x > 18", "x >= 18", "DIFFERENT") in [
+            (p.file, p.line, p.function, p.old, p.new, p.verdict) for p in pairs
+        ]
+        assert {p.verdict for p in pairs} == {"DIFFERENT"}
+        assert "while" not in answer.out and "rest and x" not in answer.out
+
+    @pytest.mark.parametrize(
+        "make",
+        [
+            lambda end: 'x == "' + "a" * 199_992 + end + '"',
+            lambda end: " or ".join(f"x == {i}" for i in range(15_500)) + f" or {end}",
+        ],
+        ids=["text", "or-chain"],
+    )
+    def test_huge_condition_in_a_file(
+        self, run: Run, repo: Repo, make: Callable[[str], str]
+    ) -> None:
+        old, new = make("a"), make("b")
+        assert len(old) >= 200_000 and len(new) >= 200_000
+        for condition in (old, new):
+            repo.commit(
+                {"a.py": f"def f(x, a, b):\n    if {condition}:\n        return 1\n"}
+            )
+        answer = run("diff", "HEAD", "--repo", str(repo.path))
+        # SPEC.md 3.2: over 10,000 characters is UNSUPPORTED, and 7 gives it exit 4.
+        assert answer.code == UNSUPPORTED, answer.out[:500]
+        assert "UNSUPPORTED: input too long" in answer.out
+        # SPEC.md 7 reports a pair with its old and new text, written as `ast.unparse`
+        # gives them; the output may hold those two, but nothing else that long.
+        shown = sum(len(ast.unparse(ast.parse(c, mode="eval"))) for c in (old, new))
+        assert len(answer.out) < shown + 1_000

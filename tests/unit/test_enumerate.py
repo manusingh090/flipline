@@ -1,4 +1,5 @@
 import math
+import random
 from itertools import product
 
 import pytest
@@ -60,3 +61,14 @@ def test_lazy_so_the_first_case_comes_at_once() -> None:
     lists = [ranked(range(1000))] * 4
     first = next(cases(lists))
     assert [value.py for value in first] == [0, 0, 0, 0]
+
+
+def test_random_lists_come_in_the_same_order_as_sorting_them() -> None:
+    chosen = random.Random(5)
+    pool = [0, 1, -1, 2, 0.5, "", "a", "b", None, True, False, math.nan, math.inf]
+    for _ in range(200):
+        lists = [
+            ranked(chosen.sample(pool, chosen.randint(1, 5)))
+            for _ in range(chosen.randint(0, 4))
+        ]
+        assert list(cases(lists)) == brute_force(lists)

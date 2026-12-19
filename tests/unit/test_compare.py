@@ -1,7 +1,8 @@
 import pytest
 
-from flipline.compare import check
+from flipline.compare import SHORT_SEARCH, check
 from flipline.errors import InputError
+from flipline.types import Err, Ok
 from flipline.witness import assignments
 
 
@@ -38,6 +39,39 @@ def test_budget_is_checked_before_enumerating() -> None:
         "over budget (4 cases)",
         None,
     )
+
+
+WIDE = " or ".join(f"v{i}" for i in range(20))
+
+
+def test_over_budget_the_simplest_cases_are_still_tried() -> None:
+    verdict = check(WIDE, "v0")
+    assert (verdict.kind, verdict.notes) == ("DIFFERENT", ())
+    assert verdict.cases_checked is not None
+    assert verdict.cases_checked <= SHORT_SEARCH
+
+
+def test_over_budget_a_smaller_budget_tries_fewer_cases() -> None:
+    # The only disagreeing case of four is the last one in order.
+    assert check("a and b", "False", budget=4).kind == "DIFFERENT"
+    over = check("a and b", "False", budget=3)
+    assert (over.kind, over.reason, over.cases_checked) == (
+        "UNKNOWN",
+        "over budget (4 cases)",
+        None,
+    )
+
+
+def test_over_budget_with_an_unknown_call_is_maybe_without_notes() -> None:
+    verdict = check("f(x) and a", "a", budget=3)
+    assert (verdict.kind, verdict.notes) == ("MAYBE", ())
+    assert verdict.cases_checked == 3
+
+
+def test_over_budget_nothing_is_tried_if_one_list_is_too_long() -> None:
+    assert check("x > 18", "x >= 18", budget=1000).kind == "DIFFERENT"
+    over = check("x > 18 and a", "x >= 18 and a", budget=3)
+    assert (over.kind, over.cases_checked) == ("UNKNOWN", None)
 
 
 def test_unsupported_and_undecided_are_verdicts() -> None:
@@ -176,3 +210,24 @@ def test_a_comparison_written_both_ways_is_an_assumption(
     assert verdict.kind == "SAME"
     found = [text for text in verdict.assumptions if "gives the same answer" in text]
     assert found == mirrored
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("0", "False"), ("x and 0", "False"), ("1 < 2", "True"), ("-1", "True")],
+)
+def test_literals_are_answered_exactly(old: str, new: str) -> None:
+    verdict = check(old, new)
+    assert (verdict.kind, verdict.assumptions) == ("SAME", ())
+
+
+@pytest.mark.parametrize("old", ["1 < 'a'", "[] in {1}", "{[]}"])
+def test_a_literal_that_raises_is_a_crash(old: str) -> None:
+    verdict = check(old, "False")
+    assert verdict.kind == "DIFFERENT"
+    assert verdict.witness is not None
+    assert (verdict.witness.old, verdict.witness.new) == (
+        Err("TypeError"),
+        Ok(False),
+    )
+    assert verdict.witness.label == "crash"

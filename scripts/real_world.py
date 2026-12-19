@@ -26,8 +26,11 @@ from flipline.errors import Unsupported
 from flipline.parse import parse_pair
 
 VERDICTS = ("SAME", "DIFFERENT", "MAYBE", "UNKNOWN", "UNSUPPORTED")
-MODELLED, OPAQUE, UNSUPPORTED = "fully modelled", "with opaque parts", "unsupported"
-PARTS = (MODELLED, OPAQUE, UNSUPPORTED)
+MODELLED = "no unknown parts, so the answer is definite or over budget"
+CALLS = "only unknown calls"
+OPAQUE = "other parts treated as a fixed yes/no"
+UNSUPPORTED = "unsupported"
+PARTS = (MODELLED, CALLS, OPAQUE, UNSUPPORTED)
 
 
 @dataclass
@@ -63,8 +66,10 @@ def part_of(old: str, new: str) -> str:
         unknowns = parse_pair(old, new).unknowns.values()
     except Unsupported:
         return UNSUPPORTED
-    nodes = (use.node for unknown in unknowns for use in unknown.uses)
-    return MODELLED if all(isinstance(node, ast.Call) for node in nodes) else OPAQUE
+    nodes = [use.node for unknown in unknowns for use in unknown.uses]
+    if not nodes:
+        return MODELLED
+    return CALLS if all(isinstance(node, ast.Call) for node in nodes) else OPAQUE
 
 
 def measure(clone: str, commit: str) -> Result:
