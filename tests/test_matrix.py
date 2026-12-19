@@ -44,6 +44,13 @@ def assert_assumes(result: Checked, *parts: str) -> None:
         assert sentence in result.text.out
 
 
+def assert_mirrored(result: Checked, mirrored: str, normalised: str) -> None:
+    """Section 3.1: a part written both ways also assumes both ways agree."""
+    sentence = f"assumes {mirrored} gives the same answer as {normalised}"
+    assert any(sentence in text for text in result.data["assumptions"]), sentence
+    assert sentence in result.text.out
+
+
 def test_case_1_boundary(tmp_path: Path) -> None:
     check(
         "x > 18",
@@ -182,6 +189,8 @@ def test_case_16_other_unknown_call(tmp_path: Path) -> None:
 def test_case_17_mirrored_opaque_part(tmp_path: Path) -> None:
     result = check("a < b", "b > a", cwd=tmp_path, verdict="SAME")
     assert_assumes(result, "a < b")
+    assert_mirrored(result, "b > a", "a < b")
+    assert len(result.data["assumptions"]) == 2
 
 
 def test_case_18_arithmetic_is_opaque(tmp_path: Path) -> None:
@@ -763,6 +772,8 @@ def test_case_105_length_and_set(tmp_path: Path) -> None:
 def test_case_106_opaque_part_never_raises(tmp_path: Path) -> None:
     result = check("a < b and x", "x and b > a", cwd=tmp_path, verdict="SAME")
     assert_assumes(result, "a < b")
+    assert_mirrored(result, "b > a", "a < b")
+    assert len(result.data["assumptions"]) == 2
 
 
 def test_case_108_speed(tmp_path: Path) -> None:
