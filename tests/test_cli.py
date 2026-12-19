@@ -228,6 +228,38 @@ def test_hostile_condition_never_crashes(tmp_path: Path, condition: str) -> None
         assert result.code in (0, 1, 2, 3, 4, 64), result.text
 
 
+# SPEC 3.2: a number of more than 4,300 digits is UNSUPPORTED; at 100,000 digits the
+# 10,000-character limit comes first. A Windows command line holds at most 32,767
+# characters, so that one reaches cli.main through stdin.
+@pytest.mark.parametrize(
+    ("digits", "verdict", "reason"),
+    [
+        (4_300, "DIFFERENT", None),
+        (4_301, "UNSUPPORTED", "number too long (over 4,300 digits)"),
+        (100_000, "UNSUPPORTED", "input too long"),
+    ],
+)
+def test_check_number_of_many_digits(
+    tmp_path: Path, digits: int, verdict: str, reason: str | None
+) -> None:
+    number = "1" + "0" * (digits - 1)
+    # Row 113 with the longest number Python turns into text by default. SPEC 6.3
+    # doesn't say how the replay spells it, so the witness is compared by value.
+    expected = {"x": 10 ** (digits - 1)} if reason is None else None
+    result = check(
+        f"x < {number}",
+        f"x <= {number}",
+        cwd=tmp_path,
+        verdict=verdict,
+        label="boundary" if reason is None else None,
+        witness=expected,
+        via_stdin=digits > 10_000,
+    )
+    if reason is not None:
+        assert reason in result.data["reason"]
+        assert reason in result.text.out
+
+
 @pytest.mark.parametrize("options", [[], ["--json"]], ids=["text", "json"])
 @pytest.mark.parametrize(
     ("pair", "verdict"),
