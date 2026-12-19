@@ -317,7 +317,6 @@ def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> 
         "f'{x}'",
         "[x]",
         "1 / 0",
-        "-(1 // 0) < 0",
         "[1 / 0]",
         "9 ** 9 ** 9",
         "(-8) ** 0.5",
@@ -620,7 +619,6 @@ def test_arithmetic_on_number_literals_stands_for_its_value(
 @pytest.mark.parametrize(
     "source",
     [
-        "x > 1 / 0",
         "x > 9 ** 9 ** 9",
         "x > (-8) ** 0.5",
         "x > float('1')",
@@ -737,3 +735,37 @@ def test_bool_stays_a_call_where_bool_is_a_name() -> None:
     pair = parse_pair("bool(x)", "bool == 1 or x")
     assert list(pair.old.unknowns) == ["bool(x)"]
     assert "bool(x)" in parse("bool(x) or bool").unknowns
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("x == 1/0", {"x": ["truth []"]}),
+        ("x in {[]}", {"x": ["truth []"]}),
+        ("x.a == [1, 1/0]", {"x.a": ["truth []"]}),
+        ("len(x) < 1 % 0", {"x": ["len truth []"]}),
+        ("x > 1 / 0", {"x": ["truth []"]}),
+        ("-(1 // 0) < 0", {}),
+        ("1/0 == x", {}),
+        ("[1] == 1/0", {}),
+        ("0 < x < 1/0", {"x": ["order [0]"]}),
+        ("1 < 2 < 1/0 < x", {}),
+        ("x is {1: 2, []: 3}", {"x": ["truth []"]}),
+    ],
+)
+def test_a_comparison_with_a_literal_that_always_raises_is_evaluated(
+    source: str, found: dict[str, list[str]]
+) -> None:
+    condition = parse(source)
+    assert condition.unknowns == {}
+    assert uses(source) == found
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["x == 9**9**9", "x == [1, 2]", "x + 1 == 1/0", "x == [9**9**9, 1/0]", "x < 'a'"],
+)
+def test_literals_that_have_a_value_or_cant_be_computed_stay_opaque(
+    source: str,
+) -> None:
+    assert parse(source).unknowns

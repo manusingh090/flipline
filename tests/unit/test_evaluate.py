@@ -41,6 +41,8 @@ MODELLED = [
     *("x['a']", "x['a'] == 1", "x[0] == 'a'", "x and x['a']['b']"),
     *("x < 5 or y", "y or x < 5", "y and x < 5", "x < 'a' and False or x"),
     *("bool(x)", "not bool(x)", "bool(x) and y", "bool(x or y)", "bool(bool(x.a))"),
+    *("x == 1/0", "x.a == 1/0", "x in {[]}", "1/0 == x", "0 < x < 1/0", "y or x < 1%0"),
+    *("x['a'] in (1, 1/0)", "len(x) == [[], {[]}]", "x is {[]: 1}", "x == [1/0, {[]}]"),
 ]
 
 
@@ -195,3 +197,10 @@ def test_deepest_allowed_condition_is_evaluated() -> None:
     assert evaluate_model(parse("not " * 200 + "x"), {"x": 1}, {}) == Ok(True)
     nested = "(" * 99 + "x" + " and y) or z" * 99
     assert evaluate_model(parse(nested), {"x": 1, "y": 1, "z": 0}, {}) == Ok(True)
+
+
+def test_a_literal_that_always_raises_raises_after_the_left_side() -> None:
+    condition = parse("x.a == 1/0")
+    assert evaluate_model(condition, {"x": None}, {}) == Err("AttributeError")
+    assert evaluate_model(condition, {"x": N(a=1)}, {}) == Err("ZeroDivisionError")
+    assert evaluate_concrete(condition, {"x": None}, {}) == Err("AttributeError")

@@ -35,6 +35,9 @@ _CONFLICTS: Final = {
     ("value", "key"): "compared with a number or text and used with a key",
 }
 
+# Set on a comparison operand made of literals alone that raises: the error it raises.
+_RAISES: Final = "flipline_raises"
+
 # Python allows no assignment to this name or attribute, so no witness can set it.
 _FIXED_NAME: Final = "__debug__"
 
@@ -322,9 +325,19 @@ def _comparison_uses(
         isinstance(op, _ORDER + _EQUALITY) for op in node.ops
     ):
         return None
-    uses = []
+    uses: list[Use] = []
     operands = [node.left, *node.comparators]
-    for left, op, right in zip(operands, node.ops, operands[1:]):
+    if _raises(node.left):
+        return uses  # nothing after it is evaluated
+    for index, (left, op, right) in enumerate(zip(operands, node.ops, operands[1:])):
+        if _raises(right):
+            # Python evaluates the left side first, so `x.a == 1 / 0` for `x=None` is
+            # an AttributeError; a later step's left side was evaluated before.
+            if index == 0 and not _is_fixed_literal(left):
+                if not _is_subject(left):
+                    return None
+                uses.append(_use("truth", left))
+            break
         match _literal(left), _literal(right):
             case (known,), (other,):
                 try:
@@ -490,6 +503,45 @@ def _without_bool(node: ast.expr) -> ast.expr:
         case ast.UnaryOp(op=ast.Not(), operand=operand):
             node.operand = _without_bool(operand)
     return node
+
+
+def raised_by(node: ast.expr) -> Exception | None:
+    """Return the error a comparison operand made of literals alone always raises."""
+    error: Exception | None = getattr(node, _RAISES, None)
+    return error
+
+
+def _raises(node: ast.expr) -> bool:
+    if _literal(node) or not _made_of_literals(node):
+        return False
+    from flipline.evaluate import literal_error  # evaluate imports this module
+
+    error = literal_error(node)
+    if error is None:  # a value, or one too large to compute (`9 ** 9 ** 9`)
+        return False
+    setattr(node, _RAISES, error)
+    return True
+
+
+def _made_of_literals(node: ast.expr) -> bool:
+    match node:
+        case ast.Constant():
+            return True
+        case ast.UnaryOp(operand=operand):
+            return _made_of_literals(operand)
+        case ast.BinOp(left=left, right=right):
+            return _made_of_literals(left) and _made_of_literals(right)
+        case (
+            ast.Tuple(elts=elements) | ast.List(elts=elements) | ast.Set(elts=elements)
+        ):
+            return all(_made_of_literals(element) for element in elements)
+        case ast.Dict(keys=keys, values=values):
+            return all(
+                key is not None and _made_of_literals(key) for key in keys
+            ) and all(_made_of_literals(value) for value in values)
+        case ast.Compare(left=left, comparators=rights):
+            return all(_made_of_literals(part) for part in (left, *rights))
+    return False
 
 
 def _is_number(literal: tuple[object, ...]) -> bool:
