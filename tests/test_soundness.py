@@ -205,7 +205,6 @@ def test_candidates_cover_every_behaviour(data: st.DataObject) -> None:
         "x in (True, 'a') or x in ('a',)",
         "x in (True,) or not x",
         "x in (None, '') or x or x > 0.5",
-        "data and data['n'] and 0.5 > data",
         "len(x) == 0 and x not in {''}",
         "x and x in {1}",
         "len(x) == 2 and x in {1}",
@@ -243,11 +242,6 @@ EMPTY = "len(x) == 0 and x not in {''}"
         ("len(x)", "len(x) and False", "a"),
         (f"{GUARDED} or x > 0.5", GUARDED, []),
         (EMPTY, f"{EMPTY} and False", ()),
-        (
-            "x and (0.5 > x and False or x['n']) and False",
-            "x and (x['n'] and False or 0.5 > x) and False",
-            {"k": 0},
-        ),
         ("len(x) == 3 and x == 'aaa'", "len(x) == 3", "bbb"),
         ("len(x)", "len(x) < -1", "a"),
         ("x.a and x", "x.a", FalseObject(a=True)),
@@ -259,6 +253,36 @@ def test_pairs_that_the_values_once_missed(old: str, new: str, value: object) ->
     values = {"x": value}
     assert oracle.real_outcome(old, values) != oracle.real_outcome(new, values)
     assert judge(old, new).kind == "DIFFERENT"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "name", "value"),
+    [
+        (
+            "data and data['n'] and 0.5 > data",
+            "data and data['n'] and False",
+            "data",
+            {"n": 1},
+        ),
+        (
+            "x and (0.5 > x and False or x['n']) and False",
+            "x and (x['n'] and False or 0.5 > x) and False",
+            "x",
+            {"k": 0},
+        ),
+    ],
+)
+def test_numbers_compared_with_keyed_values_are_unsupported(
+    old: str, new: str, name: str, value: object
+) -> None:
+    """Section 3.2 rejects these, which the candidates once had to cover."""
+    from flipline.compare import check
+
+    values = {name: value}
+    assert oracle.real_outcome(old, values) != oracle.real_outcome(new, values)
+    verdict = check(old, new, budget=BUDGET)
+    assert verdict.kind == "UNSUPPORTED"
+    assert name in verdict.reason
 
 
 @pytest.mark.parametrize(
