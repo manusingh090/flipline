@@ -177,16 +177,19 @@ def python_outcome(condition: str, names: Mapping[str, str]) -> str:
 # --- replay -----------------------------------------------------------------------
 
 
+# SPEC 6.3 always spells the command `python3`, so the output is the same everywhere.
+REPLAY_PREFIX = "python3 -c "
+
+
 def json_program(replay: str) -> str:
     """SPEC 6.4 leaves open whether `replay` holds the whole command or the program."""
-    return replay_program(replay) if replay.startswith("python -c ") else replay
+    return replay_program(replay) if replay.startswith(REPLAY_PREFIX) else replay
 
 
 def replay_program(command: str) -> str:
-    """The program inside `python -c '<program>'`, which may span several lines."""
-    prefix = "python -c "
-    assert command.startswith(prefix), command
-    lexer = shlex.shlex(command[len(prefix) :], posix=True)
+    """The program inside `python3 -c '<program>'`, which may span several lines."""
+    assert command.startswith(REPLAY_PREFIX), command
+    lexer = shlex.shlex(command[len(REPLAY_PREFIX) :], posix=True)
     lexer.whitespace_split = True
     lexer.commenters = ""
     program = lexer.get_token()
@@ -197,11 +200,12 @@ def replay_program(command: str) -> str:
 def printed_replays(out: str) -> list[str]:
     return [
         replay_program(out[found.end() :])
-        for found in re.finditer(r"^ *replay: (?=python -c )", out, re.MULTILINE)
+        for found in re.finditer(r"^ *replay: (?=python3 -c )", out, re.MULTILINE)
     ]
 
 
 def run_replay(program: str, cwd: Path) -> tuple[str, str]:
+    # The current interpreter, not `python3`: on Windows that name can be a stub.
     done = subprocess.run(
         [sys.executable, "-I", "-c", program],
         check=False,
