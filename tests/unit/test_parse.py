@@ -577,8 +577,8 @@ def test_set_with_arguments_is_a_call_as_before() -> None:
     assert "x in set(())" in parse("x in set(())").unknowns
 
 
-def test_the_evaluated_tree_holds_an_empty_dict_and_the_text_stays() -> None:
+def test_the_evaluated_tree_holds_an_empty_set_and_the_text_stays() -> None:
     condition = parse("x in set()")
     assert condition.source == "x in set()"
-    assert "set" not in ast.dump(condition.tree)
+    assert "Call" not in ast.dump(condition.tree)
     assert list(unknown_calls(condition.tree)) == []

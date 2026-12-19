@@ -120,6 +120,7 @@ class Use:
     literals: tuple[LiteralValue, ...] = ()
     with_len: bool = False
     in_set: bool = False
+    in_dict: bool = False
 
 
 @dataclass(frozen=True)
@@ -349,9 +350,9 @@ class _Collector:
                     self.add(use)
                 for index, operand in enumerate(node.comparators):
                     if not self.set_is_a_name and is_empty_set_call(operand):
-                        # Python treats `x in {}` like `x in set()`: False, or
-                        # TypeError for a value that can't be hashed.
-                        empty = ast.Dict(keys=[], values=[])
+                        # So the evaluator, which knows no calls but `len()`, takes
+                        # it for the empty set it is.
+                        empty = ast.Set(elts=[])
                         node.comparators[index] = ast.copy_location(empty, operand)
                 for operand in (node.left, *node.comparators):
                     if is_unknown_call(operand) or (
@@ -392,9 +393,10 @@ def _use(
     node: ast.expr,
     literals: tuple[LiteralValue, ...] = (),
     in_set: bool = False,
+    in_dict: bool = False,
 ) -> Use:
     with_len = _len_argument(node) is not None
-    return Use(kind, node, literals, with_len, in_set)
+    return Use(kind, node, literals, with_len, in_set, in_dict)
 
 
 def _comparison_uses(
@@ -441,7 +443,8 @@ def _step_use(
     if elements is None:
         return None
     hashed = isinstance(right, (ast.Set, ast.Dict, ast.Call))
-    return _use("membership", left, elements, in_set=hashed)
+    in_dict = isinstance(right, ast.Dict)
+    return _use("membership", left, elements, in_set=hashed, in_dict=in_dict)
 
 
 def _opaque_key(source: str, node: ast.expr) -> str:
