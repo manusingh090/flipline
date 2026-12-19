@@ -88,8 +88,20 @@ def test_huge_ints_keep_their_source_text() -> None:
     digits = "0x" + "f" * 5000
     ((_, _, text),) = where(f"if x > {digits}:\n    pass\n".encode())
     assert text == f"(x > {digits})"
-    with pytest.raises(DoesNotParse):
-        read(f"if x > {'9' * 5000}:\n    pass\n".encode())
+
+
+def test_numbers_python_refuses_keep_their_place_and_text() -> None:
+    big = "9" * 4301
+    source = f"if x:\n    pass\nif (y >\n  {big} or z == {big}5):\n    pass\nif w:\n    pass\n"
+    assert where(source.encode()) == [
+        (MODULE, 1, "x"),
+        (MODULE, 3, f"(y >\n  {big} or z == {big}5)"),
+        (MODULE, 6, "w"),
+    ]
+    # Another error in the same file is still reported where it is.
+    with pytest.raises(DoesNotParse) as raised:
+        read(f"if x == {big}:\n    pass\nif y <:\n    pass\n".encode())
+    assert raised.value.line == 3
 
 
 def test_encodings() -> None:
