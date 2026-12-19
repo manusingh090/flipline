@@ -32,7 +32,7 @@ from test_fuzz_grammar import (
     supported_conditions,
     vocabularies,
 )
-from test_fuzz_reports import LABELS, ONLY_FRACTIONS, check_report
+from test_fuzz_reports import HOLDS_FOR_NUMBERS, LABELS, ONLY_FRACTIONS, check_report
 
 # Small enough that a pair with no mismatch is searched in milliseconds.
 BUDGET = 3_000
@@ -72,7 +72,10 @@ SET_WITNESSES = [
     ("set or x in {}", "set or x in {1} and False"),  # `set` is a name too
 ]
 ANSWERED = ("SAME", "DIFFERENT", "MAYBE")
-SAID = (*(f"label {label}" for label in LABELS), "only if NaN", ONLY_FRACTIONS)
+SAID = (
+    *(f"label {label}" for label in LABELS),
+    *("only if NaN", ONLY_FRACTIONS, "holds for numbers"),
+)
 
 
 def searching(examples: int, shard: int | None = None) -> Callable:
@@ -106,6 +109,12 @@ def judge(old: str, new: str, max_witnesses: int = 1):
         assert verdict.kind in ("SAME", "DIFFERENT"), f"{verdict.kind} without names"
         assert verdict.cases_checked == 1, verdict.cases_checked  # empty product
         assert not verdict.assumptions, verdict.assumptions
+    noted = HOLDS_FOR_NUMBERS in verdict.notes
+    if verdict.kind == "SAME":
+        due = oracle.orders_a_name(old, new)
+        assert due is None or noted == due, f"note on numbers: {noted}, due: {due}"
+    else:
+        assert not noted, f"{verdict.kind} with the note {HOLDS_FOR_NUMBERS!r}"
     if verdict.kind == "UNSUPPORTED" or conflicting:
         assert conflicting, f"UNSUPPORTED without cause: {verdict.reason}"
         assert verdict.kind == "UNSUPPORTED", f"{verdict.kind} despite {conflicting}"
@@ -187,6 +196,8 @@ def judge_many(counts: Counter[str], examples: int, shard: int | None = None) ->
             names.add("NaN")
         said = {f"label {witness.label}" for witness in verdict.witnesses}
         said |= {re.sub("if .* NaN", "if NaN", note) for note in verdict.notes}
+        if HOLDS_FOR_NUMBERS in verdict.notes:
+            said.add("holds for numbers")
         counts.update(said & set(SAID))
         for name in names:
             counts[name] += 1
@@ -313,6 +324,65 @@ def test_numbers_written_out_and_literal_steps_are_judged_by_python(
     judge(old, new, max_witnesses=3)
 
 
+# Pairs equal for every input. SPEC.md 5.4: only those that order a name against
+# a number say that `SAME` was not checked for complex, Decimal or Fraction.
+NUMBER_NOTES = [
+    ("x > 1", "1 < x", True),
+    ("user.age >= 18", "18 <= user.age", True),
+    ("d['n'] < 2 ** 3", "8 > d['n']", True),
+    ("0 < x < float('inf')", "x > 0 and x < float('inf')", True),
+    ("x < 1 < 0", "x < 1 and False", True),  # `x < 1` runs before the false step
+    ("len(x) > 1", "1 < len(x)", False),  # a length, not a name
+    ("x == 1", "1 == x", False),
+    ("a and b", "b and a", False),
+    ("x + 1 > 3", "x + 1 > 3", False),  # an opaque part
+    ("2 < 1 < x", "False", False),  # Python never compares `x`
+]
+
+
+def cli(*args: str) -> tuple[int, str]:
+    """`flipline` run in this process: its exit code and standard output."""
+    from flipline.cli import main
+
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    with mock.patch.object(sys, "stdout", out):
+        code = main(list(args))
+        out.flush()
+    return code, out.buffer.getvalue().decode("utf-8")  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(("old", "new", "due"), NUMBER_NOTES)
+def test_the_note_on_numbers_is_printed_and_in_json(
+    old: str, new: str, due: bool
+) -> None:
+    assert oracle.orders_a_name(old, new) is due
+    assert judge(old, new).kind == "SAME"
+    code, printed = cli("check", "--", old, new)
+    assert code == 0, printed
+    lines = [line.strip() for line in printed.splitlines()]
+    assert (f"note: {HOLDS_FOR_NUMBERS}" in lines) is due, printed
+    code, printed = cli("check", "--json", "--", old, new)
+    assert code == 0, printed
+    assert (HOLDS_FOR_NUMBERS in json.loads(printed)["notes"]) is due, printed
+
+
+@pytest.mark.parametrize("due", [True, False])
+def test_identical_conditions_over_budget_keep_the_note_on_numbers(due: bool) -> None:
+    """Over the budget, a pair of the same condition is `SAME` with no cases checked."""
+    from flipline.compare import check
+
+    text = " and ".join(f"a{n}" for n in range(25)) + (" and x > 1" if due else "")
+    assert oracle.orders_a_name(text, text) is due
+    verdict = check(text, text)
+    assert verdict.kind == "SAME", verdict
+    assert verdict.cases_checked is None, verdict.cases_checked
+    assert (HOLDS_FOR_NUMBERS in verdict.notes) is due, verdict.notes
+    code, printed = cli("check", "--json", "--", text, text)
+    shown = json.loads(printed)
+    assert (code, shown["verdict"], shown["cases_checked"]) == (0, "SAME", None)
+    assert (HOLDS_FOR_NUMBERS in shown["notes"]) is due, printed
+
+
 @searching(LITERAL_EXAMPLES)
 @given(literal_conditions(), st.sampled_from(("True", "False", "x", "not x")))
 def test_literal_operands_are_pythons_own(text: str, other: str) -> None:
@@ -352,13 +422,7 @@ DEFINES_F = re.compile(r"\bF = type\(")
 
 def check_json(old: str, new: str) -> dict:
     """`flipline check --json` with a few witnesses, run in this process."""
-    from flipline.cli import main
-
-    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
-    with mock.patch.object(sys, "stdout", out):
-        code = main(["check", "--json", "--witnesses", "3", "--", old, new])
-        out.flush()
-    printed = out.buffer.getvalue().decode("utf-8")  # type: ignore[attr-defined]
+    code, printed = cli("check", "--json", "--witnesses", "3", "--", old, new)
     assert code == 1, printed
     return json.loads(printed)
 
