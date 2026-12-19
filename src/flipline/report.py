@@ -4,7 +4,7 @@ from collections.abc import Sequence
 
 from flipline.verdicts import Verdict, Witness
 from flipline.verify import Verification
-from flipline.witness import assignments, outcome_text, replay_command
+from flipline.witness import outcome_text, replay_command, shown_assignments
 
 
 def verdict_lines(
@@ -58,7 +58,7 @@ def _witness_lines(
 ) -> list[str]:
     lines = [] if number == 1 else [f"  witness {number} ({witness.label})"]
     lines += [
-        f"  {assignments(witness.values) or '(no variables)'}",
+        f"  {shown_assignments(witness.values) or '(no variables)'}",
         f"  old: {outcome_text(witness.old)}",
         f"  new: {outcome_text(witness.new)}",
     ]

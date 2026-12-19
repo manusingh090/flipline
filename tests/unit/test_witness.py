@@ -16,6 +16,7 @@ from flipline.witness import (
     outcome_text,
     replay_command,
     replay_program,
+    shown_assignments,
 )
 
 
@@ -225,3 +226,28 @@ def test_replay_without_a_false_object_has_no_false_class() -> None:
     assert witness is not None
     assert assignments(witness.values) == "x=N(a=1)"
     assert "F = type(" not in replay_program(old, new, witness.values)
+
+
+def named(**texts: str) -> dict[str, Value]:
+    return {name: Value(None, text, 0) for name, text in texts.items()}
+
+
+def test_up_to_12_names_are_all_shown() -> None:
+    values = named(**{f"v{i}": "False" for i in range(12)})
+    assert shown_assignments(values) == ", ".join(f"v{i}=False" for i in range(12))
+
+
+def test_names_with_the_most_common_value_go_together() -> None:
+    values = named(**{f"v{i}": "True" if i == 1 else "False" for i in range(300)})
+    assert shown_assignments(values) == "v1=True, and 299 more names are False"
+    one = named(**{f"v{i}": "False" if i == 12 else "True" for i in range(13)})
+    assert shown_assignments(one) == ("v12=False, and 12 more names are True")
+    assert shown_assignments(named(**{f"v{i}": "0" for i in range(14)})) == (
+        "14 names are 0"
+    )
+
+
+def test_at_most_12_names_are_named() -> None:
+    values = named(**{f"v{i}": str(i % 2) for i in range(30)})
+    shown = ", ".join(f"v{i}=1" for i in range(1, 25, 2))
+    assert shown_assignments(values) == f"{shown}, ... and 18 more"

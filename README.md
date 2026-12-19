@@ -196,7 +196,7 @@ What is new here, in three points:
 - **Answers that say what they assume.** Besides `SAME` and `DIFFERENT` there are `MAYBE`, `UNKNOWN` and `UNSUPPORTED`, and `only if` notes say which inputs a difference needs.
 - **Inputs that plain Python confirms.** Every `DIFFERENT` comes with an input that runs without Flipline (`--verify`, `--emit-test`).
 
-**One value per piece is enough.** In `age > 18`, every number above 18 gives the same answer. The literals in both conditions cut the number line into a few such pieces, so one value from each piece stands for all of them. Flipline does the same for text, lengths, `None`, missing attributes and keys, and values of the wrong type. It then evaluates both conditions on every combination of these values. If the number of combinations goes over a budget, Flipline still tries the 20,000 simplest ones, unless one name alone has more than 50,000 values, such as an object with 15 attributes: a difference found there is shown as usual, and otherwise the answer is `UNKNOWN`, never `SAME`. A part made only of literals, such as `0`, `1 < 2` or `[] in {1}`, gets the answer Python gives it, including the error.
+**One value per piece is enough.** In `age > 18`, every number above 18 gives the same answer. The literals in both conditions cut the number line into a few such pieces, so one value from each piece stands for all of them. Flipline does the same for text, lengths, `None`, missing attributes and keys, and values of the wrong type. It then evaluates both conditions on every combination of these values. If the number of combinations goes over a budget, Flipline still tries the 20,000 simplest ones, unless one name alone has more than 50,000 values, such as an object with 15 attributes: a difference found there is shown as usual, and otherwise the answer is `UNKNOWN`, never `SAME`. A part made only of literals, such as `0`, `1 < 2` or `[] in {1}`, gets the answer Python gives it, including the error. Arithmetic on number literals (`60 * 60`, `2**64`), `float("inf")` and `float("nan")` stand for their value, `x in {}` and `x in set()` are a set without elements, and a step between two literals in a chain (`x < 1 < 2`) is decided at once, after `x` is compared.
 
 **Its own evaluator instead of an SMT solver.** Users have nothing extra to install. A solver encoding would have to reimplement Python's behaviour for `NaN`, type errors and short-circuiting. Flipline's inputs are ordinary Python values, so they can be replayed in plain Python.
 
@@ -238,7 +238,7 @@ Tried with `z3-solver` 5.5.0, using [docs/z3_comparison.py](docs/z3_comparison.p
 
 To be fair: with a 64-bit float encoding (`Float64`), z3 does find `age = NaN`. The point is that someone must first write Python's rules into the encoding. The installed `z3` package takes 22 MB; Flipline's source is 144 KB with no dependencies.
 
-A solver can do what Flipline cannot: it can prove that two conditions agree for every value of the types it models, and it handles arithmetic and comparisons between two variables, which Flipline treats as fixed yes/no answers.
+A solver can do what Flipline cannot: it can prove that two conditions agree for every value of the types it models, and it handles arithmetic on variables and comparisons between two variables, which Flipline treats as fixed yes/no answers.
 
 ## Guarantees
 
@@ -260,7 +260,7 @@ The tests cover `NaN`, crashes from short-circuiting, huge numbers, hostile inpu
 ## Not handled
 
 - Whether code ever reaches a condition (earlier `elif`s, reassigned variables). Test: `test_not_handled_reachability_is_not_checked`.
-- Comparing two variables, arithmetic, text ordering, substring `in` and similar parts in `check` and `diff`. They are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE`. `blame` evaluates them for real. Tests: `test_case_17_mirrored_opaque_part`, `test_case_18_arithmetic_is_opaque`, `test_case_28_text_ordering_is_opaque`, `test_case_30_substring_is_opaque`, `test_case_107_opaque_parts_are_evaluated`.
+- Comparing two variables, arithmetic on variables, text ordering, substring `in` and similar parts in `check` and `diff`. They are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE`. `blame` evaluates them for real. Tests: `test_case_17_mirrored_opaque_part`, `test_case_18_arithmetic_is_opaque`, `test_case_28_text_ordering_is_opaque`, `test_case_30_substring_is_opaque`, `test_case_107_opaque_parts_are_evaluated`.
 - Custom objects with their own `==`, and values outside the value model. Test: `test_not_handled_custom_equality_can_make_same_wrong`.
 - A value compared with a number or text that also has attributes or keys in the same pair (`x > 0 and x.real == 5`) is `UNSUPPORTED`, because no value in the model is both. Test: `test_case_115_number_or_text_with_steps`.
 - Unknown calls that raise, have side effects, or return different answers on repeated calls. Test: `test_not_handled_unknown_calls_that_raise_or_change_their_answer`.
@@ -271,10 +271,10 @@ The tests cover `NaN`, crashes from short-circuiting, huge numbers, hostile inpu
 - `len()` together with a key or attribute of the same reference is `UNSUPPORTED`. Tests: `test_case_101_length_and_key`, `test_case_110_length_and_attribute`.
 - Complex numbers, `Decimal` and `Fraction` are not in the value model, so `SAME` can be wrong for them: `x == 1 or x > 1` against `x >= 1` differs for `1+0j`, and `x == x and x >= 1` against `x >= 1` for `Decimal("NaN")`. Test: `test_not_handled_other_number_types`.
 - Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them, and says `no if, elif or while condition changed`. Test: `test_not_handled_conditions_outside_if_elif_while`.
-- Arithmetic on literals (`1 / 0`, `2**64`) and chains with a comparison of two literals (`x < 1 < 2`) are treated as a fixed yes/no without error, although `1 / 0` always fails. Test: `test_not_handled_arithmetic_on_literals`.
+- Arithmetic on literals that raises or is too large to compute (`1 / 0`, `9**9**9`), and a chain with a comparison of two literals that raises (`x < 1 < "a"`), are treated as a fixed yes/no without error, although `1 / 0` always fails. Test: `test_not_handled_arithmetic_on_literals`.
 - Conditions rewritten so much that their texts are less than 0.6 alike, unless they have the same parts in another order or are the only ones left and share a part: `diff` lists them as removed and added, and `blame` says `possibly rewritten`. Tests: `test_not_handled_conditions_rewritten_beyond_pairing`, `test_a_rewritten_condition_names_what_it_may_come_from`.
 - Over the budget, nothing is tried if one name alone has more than 50,000 values, such as an object with 15 attributes: the answer is `UNKNOWN`. Test: `test_over_budget_nothing_is_tried_for_a_very_long_list`.
-- `b if a else c`, `x > float("nan")`, and membership in a dict, a text or a list of lists (`x in {"a": 1}`, `x in ""`, `x in [[]]`), and `x == []`: each is treated as one fixed yes/no answer, so the result is `SAME` with that assumption printed, or `MAYBE`. Test: `test_not_handled_parts_treated_as_a_fixed_answer`.
+- `b if a else c`, and membership in a dict, a text or a list of lists (`x in {"a": 1}`, `x in ""`, `x in [[]]`), and `x == []`: each is treated as one fixed yes/no answer, so the result is `SAME` with that assumption printed, or `MAYBE`. Test: `test_not_handled_parts_treated_as_a_fixed_answer`.
 
 What Flipline prints for each of the last ones is in [docs/TESTS.md](docs/TESTS.md#not-handled-the-real-output-of-each).
 
