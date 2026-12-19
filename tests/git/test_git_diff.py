@@ -1,0 +1,170 @@
+import json
+from pathlib import Path
+
+import pytest
+from repos import GitRepo
+
+from flipline.cli import main
+from flipline.diff import parse_revisions
+from flipline.errors import InputError
+
+
+def run(
+    capsys: pytest.CaptureFixture[str], repo: GitRepo, *args: str
+) -> tuple[int, str]:
+    code = main(["diff", *args, "--repo", str(repo.path)])
+    captured = capsys.readouterr()
+    return code, captured.out + captured.err
+
+
+def module(**conditions: str) -> str:
+    return "\n".join(
+        f"def {name}(x):\n    if {condition}:\n        return 1\n    return 0\n"
+        for name, condition in conditions.items()
+    )
+
+
+def test_a_real_change(repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
+    repo.commit({"pkg/a.py": module(f="x > 18", g="x == 1")})
+    repo.commit({"pkg/a.py": module(f="x >= 18", g="x == 1")})
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 1
+    assert out == (
+        "pkg/a.py:2  f\n"
+        "  old: x > 18\n"
+        "  new: x >= 18\n"
+        "  DIFFERENT (boundary)\n"
+        "    x=18\n"
+        "    old: False\n"
+        "    new: True\n"
+    )
+
+
+def test_a_pure_rename_reports_nothing(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit({"old.py": module(f="x > 18")})
+    repo.git("mv", "old.py", "new.py")
+    repo.commit({})
+    assert run(capsys, repo, "HEAD") == (0, "no conditions changed\n")
+
+
+def test_a_multi_line_condition(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = "def f(age, member):\n    while (\n        age {} 18\n        and member\n    ):\n        age -= 1\n"
+    repo.commit({"a.py": source.format(">")})
+    repo.commit({"a.py": source.format(">=")})
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 1
+    assert out.startswith(
+        "a.py:2  f\n  old: age > 18 and member\n  new: age >= 18 and member\n"
+    )
+
+
+def test_duplicates(repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
+    ifs = "def f(x):\n" + "    if {}:\n        x += 1\n" * 3
+    repo.commit({"a.py": ifs.format("x > 18", "x > 18", "x < 5")})
+    repo.commit({"a.py": ifs.format("x > 18", "x > 18", "x <= 5")})
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 1
+    assert out.startswith("a.py:6  f\n  old: x < 5\n  new: x <= 5\n")
+    repo.commit({"a.py": ifs.format("x > 18", "x >= 18", "x <= 5")})
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 3
+    assert out == (
+        "a.py  f\n"
+        "  UNKNOWN: duplicate conditions: x > 18\n"
+        "a.py:4  f\n"
+        "  added: x >= 18\n"
+    )
+
+
+def test_delete_and_add(repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
+    repo.commit({"a.py": module(f="user.is_admin")})
+    repo.commit({"a.py": module(f="len(queue) > 40")})
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 3
+    assert out == (
+        "a.py  (old line 2)  f\n"
+        "  removed: user.is_admin\n"
+        "a.py:2  f\n"
+        "  added: len(queue) > 40\n"
+        "a.py  f\n"
+        "  UNKNOWN: ambiguous condition match\n"
+    )
+
+
+def test_a_first_commit_adds_everything(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit({"a.py": module(f="x > 18"), "b.txt": "if x:\n"})
+    assert run(capsys, repo, "HEAD") == (0, "a.py:2  f\n  added: x > 18\n")
+
+
+def test_a_deleted_file_removes_everything(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    repo.commit({"a.py": None})
+    assert run(capsys, repo, "HEAD") == (
+        0,
+        "a.py  (old line 2)  f\n  removed: x > 18\n",
+    )
+
+
+def test_ranges_compare_the_two_ends(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    start = repo.commit({"a.py": module(f="x > 18")})
+    repo.commit({"a.py": module(f="x > 21")})
+    end = repo.commit({"a.py": module(f="x > 18")})
+    assert run(capsys, repo, f"{start}..{end}") == (0, "no conditions changed\n")
+    code, _ = run(capsys, repo, f"{start}..HEAD~1")
+    assert code == 1
+
+
+def test_errors(
+    repo: GitRepo, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo.commit({"a.py": module(f="x > 18")})
+    assert run(capsys, repo, "nosuchrev") == (66, "error: unknown revision nosuchrev\n")
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert main(["diff", "HEAD", "--repo", str(plain)]) == 66
+    assert "not a Git repository" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("text", "parsed"),
+    [("HEAD", (None, "HEAD")), ("v1..v2", ("v1", "v2")), ("a/b..c-d", ("a/b", "c-d"))],
+)
+def test_revisions(text: str, parsed: tuple[str | None, str]) -> None:
+    assert parse_revisions(text) == parsed
+
+
+@pytest.mark.parametrize("text", ["", "a..b..c", "a...b", "..b", "a..", ".."])
+def test_malformed_revisions(text: str) -> None:
+    with pytest.raises(InputError):
+        parse_revisions(text)
+
+
+def test_json_items(repo: GitRepo, capsys: pytest.CaptureFixture[str]) -> None:
+    repo.commit({"a.py": module(f="x > 18", g="user.is_admin"), "b.py": "y = 1\n"})
+    commit = repo.commit(
+        {"a.py": module(f="x >= 18", h="len(queue) > 40"), "b.py": "y = (\n"}
+    )
+    code, out = run(capsys, repo, "HEAD", "--json")
+    assert code == 1
+    items = json.loads(out)
+    assert [(i["verdict"], i["reason"], i["line"]) for i in items] == [
+        ("DIFFERENT", None, 2),
+        (None, "added: len(queue) > 40", 7),
+        (None, "removed: user.is_admin", None),
+        ("UNKNOWN", "does not parse at line 1", None),
+    ]
+    assert [i["file"] for i in items] == ["a.py", "a.py", "a.py", "b.py"]
+    assert {(i["commit"], i["date"]) for i in items} == {(commit, "2024-01-02")}
+    assert items[0]["witness"] == {"x": "18"}
+    assert items[0]["replay"].startswith("python -c ")
+    assert all(list(i)[-4:] == ["file", "line", "commit", "date"] for i in items)

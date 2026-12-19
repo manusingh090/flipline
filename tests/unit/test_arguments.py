@@ -1,6 +1,8 @@
 import pytest
 
-from flipline import cli, compare
+from flipline import blame, cli, compare, diff
+from flipline.case import parse_case
+from flipline.history import Commit
 from flipline.types import Verdict
 
 
@@ -43,21 +45,61 @@ def test_check_arguments(
 
 
 @pytest.mark.parametrize(
-    "argv",
+    ("argv", "passed"),
     [
-        ["diff", "767e6b994"],
-        ["diff", "main..feature", "--repo", "celery", "--json", "--debug"],
-        ["blame", "a.py:1", "--case", "x=1"],
-        ["blame", "a.py:1", "--case", "x=1", "--repo", "r", "--rev", "v1", "--json"],
+        (["blame", "a.py:1", "--case", "x=1"], (".", "a.py:1", "x=1", "HEAD")),
+        (
+            [
+                "blame",
+                "a.py:1",
+                "--case",
+                "x=1",
+                "--repo",
+                "r",
+                "--rev",
+                "v1",
+                "--json",
+            ],
+            ("r", "a.py:1", "x=1", "v1"),
+        ),
     ],
 )
-def test_accepted_arguments(
-    argv: list[str], capsys: pytest.CaptureFixture[str]
+def test_blame_arguments(
+    argv: list[str], passed: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert cli.main(argv) == 70
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert captured.err == "not implemented\n"
+    seen = []
+
+    def truncated(*args: str) -> blame.Blame:
+        seen.append(args)
+        return blame.Blame("a.py", 1, parse_case("x=1"), blame.Stop("UNKNOWN", "cut"))
+
+    monkeypatch.setattr(blame, "blame", truncated)
+    assert cli.main(argv) == 3
+    assert seen == [passed]
+
+
+@pytest.mark.parametrize(
+    ("argv", "passed"),
+    [
+        (["diff", "767e6b994"], (".", "767e6b994")),
+        (
+            ["diff", "main..feature", "--repo", "celery", "--json", "--debug"],
+            ("celery", "main..feature"),
+        ),
+    ],
+)
+def test_diff_arguments(
+    argv: list[str], passed: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = []
+
+    def nothing_changed(*args: str) -> diff.Diff:
+        seen.append(args)
+        return diff.Diff(Commit("f" * 40, "f" * 9, "2024-01-01"), [])
+
+    monkeypatch.setattr(diff, "diff", nothing_changed)
+    assert cli.main(argv) == 0
+    assert seen == [passed]
 
 
 @pytest.mark.parametrize(

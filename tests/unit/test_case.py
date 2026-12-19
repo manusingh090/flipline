@@ -1,0 +1,98 @@
+import ast
+import math
+from types import SimpleNamespace
+
+import pytest
+
+from flipline.case import check_names, parse_case
+from flipline.errors import InputError
+
+
+def test_values_of_every_allowed_form() -> None:
+    case = parse_case(
+        'a=1, b=-2.5, c="x, y=z", d=None, e=True, f=float("nan"),'
+        ' g=float("-inf"), h=N(age=19, user=N(name="b")), i={"event": "push", 1: [2]},'
+        " j=[1, 'two'], k=+3, l=b'raw'"
+    )
+    values = case.values
+    assert values["a"] == 1 and values["b"] == -2.5 and values["c"] == "x, y=z"
+    assert values["d"] is None and values["e"] is True
+    f = values["f"]
+    assert isinstance(f, float) and math.isnan(f)
+    assert values["g"] == -math.inf
+    assert values["h"] == SimpleNamespace(age=19, user=SimpleNamespace(name="b"))
+    assert values["i"] == {"event": "push", 1: [2]}
+    assert values["j"] == [1, "two"] and values["k"] == 3 and values["l"] == b"raw"
+    assert case.answers == {}
+    assert list(case.texts) == list("abcdefghijkl")
+    assert case.texts["h"] == 'N(age=19, user=N(name="b"))'
+
+
+def test_call_answers_are_keyed_by_normalised_text() -> None:
+    case = parse_case("x=1, is_valid( x )=True, obj.count(a=1)=False")
+    assert case.values == {"x": 1}
+    assert case.answers == {"is_valid(x)": True, "obj.count(a=1)": False}
+    assert case.texts["is_valid(x)"] == "True"
+
+
+def test_equals_signs_inside_values_and_comparisons() -> None:
+    assert parse_case('s="a=b"').values == {"s": "a=b"}
+    assert parse_case("s='it\\'s, \"fine\"'").values == {"s": 'it\'s, "fine"'}
+    with pytest.raises(InputError):
+        parse_case("x==1")
+
+
+@pytest.mark.parametrize(
+    ("case", "named"),
+    [
+        ("", "empty"),
+        ("   ", "empty"),
+        ("x", "not name=value: x"),
+        ("x=1,", "empty part"),
+        ("x=1, , y=2", "empty part"),
+        ("x=", "no value for x"),
+        ("x=1 y=2", "x is not valid: 1 y=2"),
+        ("x=[1", "not valid: [1"),
+        ("x=y", "not allowed: y"),
+        ("x=1+1", "not allowed: 1+1"),
+        ('x=open("f")', 'not allowed: open("f")'),
+        ("x=lambda: 1", "not allowed: lambda: 1"),
+        ("x=N(1)", "not allowed: N(1)"),
+        ("x=N(a=f(1))", "not allowed: f(1)"),
+        ("x=N(**d)", "not allowed"),
+        ('x=float("1.5")', "not allowed"),
+        ("x=(1, 2)", "not allowed: (1, 2)"),
+        ("x={1, 2}", "not allowed"),
+        ("x={[1]: 2}", "not allowed: [1]"),
+        ("x={**d}", "not allowed"),
+        ("x=...", "not allowed"),
+        ("x=-True", "not allowed"),
+        ("x=1, x=2", "x twice"),
+        ("f(x)=1", "must be True or False"),
+        ("1=2", "a name or a call"),
+        ("x.a=1", "a name or a call"),
+        ("if=1", "a name or a call"),
+    ],
+)
+def test_bad_cases_name_the_bad_part(case: str, named: str) -> None:
+    with pytest.raises(InputError, match="--case") as raised:
+        parse_case(case)
+    assert named in str(raised.value)
+
+
+def names(condition: str, case: str) -> None:
+    check_names(parse_case(case), ast.parse(condition, mode="eval").body)
+
+
+def test_names_must_match_the_condition() -> None:
+    names("x > 18 and y", "x=1, y=2")
+    names("len(x) > 0", "x=[1]")
+    names("x > 0 and is_valid(z)", "x=1")
+    names("x > 0 and is_valid(z)", "x=1, z=2")
+    names("x > 0", "x=1, is_valid(x)=True")
+    with pytest.raises(InputError, match="zz, which the condition does not use"):
+        names("x > 18", "x=1, zz=2")
+    with pytest.raises(InputError, match="does not use"):
+        names("len(x) > 0", "x=[1], len=2")
+    with pytest.raises(InputError, match="needs a value for y, z"):
+        names("x and y or z", "x=1")
