@@ -10,7 +10,9 @@ Flipline reads the `if`, `elif` and `while` conditions of Python code. It checks
 
 The tests take their expected answers from real Python, not from what Flipline prints: [`tests/oracle.py`](tests/oracle.py) runs both conditions with `eval` on values it makes up itself, and doesn't import Flipline.
 
-- **Try it in your browser, nothing to install:** <https://manusingh090.github.io/flipline/>
+Why not a solver? With the usual encoding, z3 finds `not (age < 18 or banned)` and `age >= 18 and not banned` equal, because a real number is never `NaN`. With a 64-bit float encoding it does find `age = NaN`, but only once someone has written Python's rules into it. [More in the comparison](#compared-with-other-tools).
+
+- **Try it in your browser, nothing to install:** <https://manusingh090.github.io/flipline/>, with a second tab that walks the real Celery and Django versions back to the commit that changed the answer.
 <!-- The link works once GitHub Pages is on: Settings > Pages > Deploy from a branch > main, /docs. -->
 - **Demo video:** _link to be added_
 
@@ -49,6 +51,21 @@ The repair, `767e6b994`, reached the main line through the merge `3af6a635c`, so
 
 </details>
 
+## A second real bug: Django
+
+In June 2022, Django's `bulk_update()` checked `batch_size is not None and batch_size < 0`, under the message "Batch size must be a positive integer". So `0` got through, until commit `4996eaa7b5` changed `<` to `<=`:
+
+```
+$ flipline check 'batch_size is not None and batch_size < 0' 'batch_size is not None and batch_size <= 0'
+DIFFERENT (boundary)
+  batch_size=False
+  old: False
+  new: True
+...
+```
+
+To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both versions of the file are in `tests/fixtures/django`.
+
 ## Five-minute tour
 
 1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime. From a clone of this repository:
@@ -60,9 +77,9 @@ pip install -e ".[test]"
 python3 -m pytest
 ```
 
-That is over 1,600 tests: 2 to 3 minutes in CI, and 8 minutes on a Windows laptop. pytest prints a dot for each test as it goes.
+That is over 1,800 tests: 2 to 3 minutes in CI, and 8 minutes on a Windows laptop. pytest prints a dot for each test as it goes.
 
-`.[test]` installs only `pytest` and `hypothesis`; `.[dev]` adds the linters and `coverage` that CI uses.
+`.[test]` installs only `pytest` and `hypothesis`; `.[dev]` adds the linters and `coverage` that CI uses. `python3 scripts/check_all.py` runs the tests and every other check (linters, README examples, the playground bundle, planted bugs) and prints one line for each.
 
 2. Check one pair, and let plain Python confirm the answer: `flipline check "x is not None and x.flag" "x.flag and x is not None" --verify`. The output is under [`check`](#check-do-two-conditions-always-agree).
 3. Run `diff` on the small Celery repository from the story: `flipline diff HEAD --repo ../celery-demo --verify`. The output is under [`diff`](#diff-what-did-a-commit-change).
@@ -71,26 +88,18 @@ That is over 1,600 tests: 2 to 3 minutes in CI, and 8 minutes on a Windows lapto
 
 **On Windows**, use `python` instead of `python3`, and `.venv\Scripts\activate` to activate. The examples in this README and `scripts/acceptance.sh` are written for a POSIX shell, so run them in Git Bash or WSL. The printed `replay` command is quoted for a POSIX shell too; on Windows, `--verify` runs the same check without copying anything. In PowerShell, `check`, `diff`, `blame`, `--verify` and `--emit-test` work as shown, except that Windows PowerShell 5.1 drops double quotes inside an argument: write the texts in `--case` with single quotes, as in `--case "exchange='', routing_key='xyz', exchange_type='fanout'"`.
 
-## A second real bug: Django
+## Guarantees
 
-In June 2022, Django's `bulk_update()` checked its `batch_size` with `batch_size is not None and batch_size < 0`, under the message "Batch size must be a positive integer". So `0` got through. Commit `4996eaa7b5` changed `<` to `<=`:
+| Guarantee | Test | Run it |
+|---|---|---|
+| `DIFFERENT` comes with an input that gives different answers in real Python | `test_verdicts_hold_in_real_python`, `test_case_55_replay` | `python3 -m pytest tests/test_fuzz.py tests/test_matrix.py -k "verdicts_hold or case_55"` |
+| `SAME` holds in plain Python for every combination of tricky values: `NaN`, `-0.0`, infinities, `None`, `True`, `""`, `[]`, `{}`, `()`, objects that count as false | `test_same_holds_on_every_tricky_value`, which does not import Flipline's value model, and `test_judge_fuzz` on 14,000 random pairs | `python3 -m pytest tests/test_same_brute_force.py tests/test_judge_fuzz.py` |
+| `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_never_runs_a_call_of_the_condition` | `python3 -m pytest tests/test_verify.py` |
+| The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_a_git_program_in_the_analysed_folder_never_runs` | `python3 -m pytest tests/git -k never_run` |
 
-```
-$ flipline check 'batch_size is not None and batch_size < 0' 'batch_size is not None and batch_size <= 0'
-DIFFERENT (boundary)
-  batch_size=False
-  old: False
-  new: True
-  replay: python3 -c 'import types; N = types.SimpleNamespace
-def r(f):
-  try: return bool(f())
-  except Exception as e: return f"ERROR({type(e).__name__})"
-batch_size = False
-print(r(lambda: (batch_size is not None and batch_size < 0)))
-print(r(lambda: (batch_size is not None and batch_size <= 0)))'
-```
+**Tested, not proven:** `SAME` means that every case in the value model agreed. That the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`). In plain words, `test_candidates_cover_every_behaviour` checks this: for a random condition, every random value that is not in Flipline's list must give the same result as some value in the list. The known exceptions are listed under "Not handled".
 
-To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both versions of the file are in `tests/fixtures/django`.
+Every other guarantee with its tests, the assumptions Flipline prints, and the edge cases are in [docs/TESTS.md](docs/TESTS.md).
 
 ## On 4,000 real commits
 
@@ -102,6 +111,15 @@ Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, p
 - **Little is refused.** Only 5.9% were `UNSUPPORTED`, mostly generator expressions and `:=`.
 
 So `check` and `blame` are the precise tools, and `diff` is a list of what to look at. The tables and the command are under [Numbers](#numbers).
+
+Four of the 212 confirmed changes. A difference is not always a bug: the last three were intended.
+
+| Project | Commit | Before | After | Input where they differ |
+|---|---|---|---|---|
+| Django | `4996eaa7b5` | `batch_size is not None and batch_size < 0` | `batch_size is not None and batch_size <= 0` | `batch_size=False`, which is `0` |
+| Celery | `b32915afe` | `self.host and self.port` | `self.host and self.port and (self.port != 8091)` | `self=N(host=True, port=8091)` |
+| pytest | `32f60ccfe` | `len(data) != 24` | `len(data) != 16` | `data` of 16 letters |
+| Requests | `b1d73ddb50` | `verify is True` | `verify is True and (not has_poolmanager_ssl_context)` | `verify=True, has_poolmanager_ssl_context=True` |
 
 ## What the answers promise
 
@@ -208,20 +226,7 @@ What is new here, in three points:
 
 **`UNKNOWN` instead of a guess.** If two old conditions could both be the one you asked about, Flipline stops and says so.
 
-Every further decision is in [docs/NOTES.md](docs/NOTES.md), and the full rules are in [SPEC.md](SPEC.md).
-
-## How it is built
-
-`check` goes through `parse → values → enumerate → evaluate → witness → compare → report`:
-
-- `limits.py` reads a condition with `ast` and refuses what it does not support, and `literals.py` replaces parts with a known value, such as `2**64` or `float("nan")`, by that value. `parse.py` then collects each reference, how it is used, and the parts it cannot model.
-- `values/` gives each reference its candidate values: numbers around every literal, text, `None`, objects and dicts with and without each child, values of the wrong type.
-- `enumerate.py` walks every combination of candidates, simplest first.
-- `evaluate.py` runs a condition on one combination with Python's own operators, and turns an exception into `ERROR(<type>)`.
-- `witness.py` chooses the inputs to show, labels them and writes the replay.
-- `compare.py` puts these together into a verdict with its assumptions and notes, and `report.py` prints it as text or JSON.
-
-`diff` and `blame` add `history → match → diff / blame`: `history.py` reads commits and files through `git` alone, with a time limit; `match.py` finds the conditions in each version of a file and pairs them, first by text and then by similarity; `diff.py` runs `check` on each changed pair, and `blame.py` walks back along the first-parent line and evaluates the condition for the `--case` given.
+Every further decision is in [docs/NOTES.md](docs/NOTES.md), the full rules are in [SPEC.md](SPEC.md), and the modules and what each one does are in [docs/HOW_IT_IS_BUILT.md](docs/HOW_IT_IS_BUILT.md).
 
 ## Compared with other tools
 
@@ -243,19 +248,6 @@ Tried with `z3-solver` 5.5.0, using [docs/z3_comparison.py](docs/z3_comparison.p
 To be fair: with a 64-bit float encoding (`Float64`), z3 does find `age = NaN`. The point is that someone must first write Python's rules into the encoding. The installed `z3` package takes 22 MB; Flipline's source is 144 KB with no dependencies.
 
 A solver can do what Flipline cannot: it can prove that two conditions agree for every value of the types it models, and it handles arithmetic on variables and comparisons between two variables, which Flipline treats as fixed yes/no answers.
-
-## Guarantees
-
-| Guarantee | Test |
-|---|---|
-| `DIFFERENT` comes with an input that gives different answers in real Python | `test_verdicts_hold_in_real_python`, `test_case_55_replay` |
-| `SAME` holds in plain Python for every combination of tricky values: `NaN`, `-0.0`, infinities, `None`, `True`, `""`, `[]`, `{}`, `()`, objects that count as false | `test_same_holds_on_every_tricky_value`, which does not import Flipline's value model |
-| `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_never_runs_a_call_of_the_condition` |
-| The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_a_git_program_in_the_analysed_folder_never_runs` |
-
-**Tested, not proven:** `SAME` means that every case in the value model agreed. That the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`). In plain words, `test_candidates_cover_every_behaviour` checks this: for a random condition, every random value that is not in Flipline's list must give the same result as some value in the list. The known exceptions are listed under "Not handled".
-
-Every other guarantee with its tests, the assumptions Flipline prints, and the edge cases are in [docs/TESTS.md](docs/TESTS.md).
 
 ## Edge cases
 
@@ -288,13 +280,13 @@ Measured on 19 December 2026; each number's command, and the tables, are in [doc
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 -m pytest -m slow`): no wrong answer after the one fixed as row 121. They run in 20 parts. One of them, `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"` (7,500 pairs), takes 140 s on a laptop, and CI runs that part on every push to `main`; all 20 can be started by hand.
 - **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 212 `DIFFERENT` answers (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the over 1,600 tests take 2 to 3 minutes in CI and 8 minutes on a Windows laptop.
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the over 1,800 tests take 2 to 3 minutes in CI and 8 minutes on a Windows laptop.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the one test with a time limit of a second, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
 
 ## Using it in CI
 
-This GitHub Actions workflow fails a pull request if a condition gives a different answer for some input:
+This GitHub Actions workflow fails a pull request if a condition gives a different answer for some input, and with `--format github` each such condition shows up next to its line in the pull request:
 
 ```yaml
 name: conditions
@@ -312,7 +304,7 @@ jobs:
       - run: pip install git+https://github.com/manusingh090/flipline
       - run: |
           code=0
-          flipline diff "origin/${{ github.base_ref }}..HEAD" || code=$?
+          flipline diff "origin/${{ github.base_ref }}..HEAD" --format github || code=$?
           # 2, 3 and 4 mean "cannot tell"; 64 and above are errors.
           [ "$code" -ne 1 ] && [ "$code" -lt 64 ]
 ```

@@ -40,6 +40,28 @@ const EXAMPLES = [
   },
 ];
 
+// The versions themselves are in timeline_examples.json, made from tests/fixtures.
+const HISTORIES = [
+  {
+    id: "celery",
+    name: "Celery: four real versions",
+    about: "One condition in Celery's celery/app/amqp.py, from 2015 to 2017. For a fanout exchange with an empty name, the answer flipped twice.",
+  },
+  {
+    id: "django",
+    name: "Django: < became <=",
+    about: "The batch_size check of Django's bulk_update(), before and after commit 4996eaa7b5 in June 2022.",
+  },
+  {
+    id: "guard",
+    name: "Guard that moved (made up)",
+    about: "A made-up history, not from any project: the None check moved behind the attribute it guards, then back.",
+  },
+];
+
+// Links carry everything after #, so the conditions are never sent to a server.
+const MAX_LINK = 2000;
+
 const MEANING = {
   SAME: "Every case in Flipline's model gives the same answer.",
   DIFFERENT: "This input gives different answers.",
@@ -53,7 +75,10 @@ const el = (id) => document.getElementById(id);
 let worker;
 let ready = false;
 let latest = 0;
+let latestTask = "compare";
 let waiting = null;
+let histories = null;
+let chosen = null;
 
 function start() {
   ready = false;
@@ -68,12 +93,15 @@ function start() {
     } else if (data.kind === "failed") {
       status(`Python could not start: ${data.text}. Check your connection and reload the page.`);
     } else if (data.kind === "crashed") {
+      const task = latestTask;
       restart("Starting Python again");
       const error = "too deeply nested for a browser, so try the command-line tool";
-      show({ answer: { verdict: "UNKNOWN", reason: error } });
+      if (task === "timeline") showTimeline({ answer: { error } });
+      else show({ answer: { verdict: "UNKNOWN", reason: error } });
     } else if (data.id === latest) {
       busy(false);
-      show(data);
+      if (latestTask === "timeline") showTimeline(data);
+      else show(data);
     }
   };
   worker.onerror = (event) => status(`The page's worker failed: ${event.message || "it could not load"}`);
@@ -93,11 +121,13 @@ function status(text) {
 
 function busy(on) {
   el("stop").hidden = !on;
-  el("result").setAttribute("aria-busy", String(on));
+  el("result").setAttribute("aria-busy", String(on && latestTask === "compare"));
+  el("timeline-result").setAttribute("aria-busy", String(on && latestTask === "timeline"));
 }
 
 function ask(question) {
   latest += 1;
+  latestTask = question.task || "compare";
   if (!ready) {
     waiting = question;
     return;
@@ -153,6 +183,101 @@ function show({ answer, confirmed }) {
   el("replay").textContent = answer.replay || "";
   el("test-block").hidden = !answer.test;
   el("test").textContent = answer.test || "";
+  el("compare-link-note").textContent = "";
+}
+
+function showTimeline({ answer }) {
+  el("timeline-result").hidden = false;
+  el("timeline-error").textContent = answer.error || "";
+  el("timeline-link-note").textContent = "";
+  const rows = answer.rows || [];
+  const flips = answer.flips || 0;
+  el("timeline-summary").textContent = answer.error
+    ? ""
+    : flips
+      ? `The answer flipped ${flips === 1 ? "once" : `${flips} times`} for this input.`
+      : "The answer never changed for this input.";
+  el("timeline-rows").replaceChildren(
+    ...rows.map((row) => {
+      const item = document.createElement("li");
+      const when = document.createElement("span");
+      when.className = "when";
+      when.textContent = `${row.date}  ${row.commit}  `;
+      const result = document.createElement("span");
+      result.className = "answer";
+      result.textContent = row.answer;
+      item.append(when, result);
+      if (row.flipped) {
+        const flipped = document.createElement("span");
+        flipped.className = "flipped";
+        flipped.textContent = "  answer flipped";
+        item.append(flipped);
+      }
+      const code = document.createElement("code");
+      code.textContent = row.condition;
+      item.append(code);
+      return item;
+    }),
+  );
+  const last = rows.length ? "The oldest version shown is where the condition was introduced." : "";
+  el("timeline-stopped").textContent = answer.stopped ? `Stopped: ${answer.stopped}` : last;
+}
+
+function runTimeline() {
+  if (!chosen) return;
+  ask({ task: "timeline", example: chosen.id, case: el("case").value });
+}
+
+function loadHistory(example, givenCase) {
+  chosen = example;
+  el("history-about").textContent = example.about;
+  el("case").value = givenCase ?? (histories ? histories[example.id].case : "");
+  for (const button of el("histories").children) {
+    button.setAttribute("aria-pressed", String(button.dataset.id === example.id));
+  }
+  runTimeline();
+}
+
+function select(tab) {
+  for (const [name, panel] of [["compare", "compare"], ["timeline", "timeline"]]) {
+    const on = name === tab;
+    el(`tab-${name}`).setAttribute("aria-selected", String(on));
+    el(`tab-${name}`).tabIndex = on ? 0 : -1;
+    el(panel).hidden = !on;
+  }
+}
+
+function shareLink(fields, note) {
+  const link = `${location.origin}${location.pathname}#${new URLSearchParams(fields)}`;
+  if (link.length > MAX_LINK) {
+    el(note).textContent = `This is too long to share as a link (over ${MAX_LINK.toLocaleString("en")} characters).`;
+    return;
+  }
+  navigator.clipboard.writeText(link).then(
+    () => (el(note).textContent = "Link copied."),
+    () => (el(note).textContent = link),
+  );
+}
+
+// A link holds only text for the fields; it is never shown as HTML.
+function openLink() {
+  const fields = new URLSearchParams(location.hash.slice(1));
+  if (fields.has("old") && fields.has("new")) {
+    select("compare");
+    el("old").value = fields.get("old");
+    el("new").value = fields.get("new");
+    el("about").textContent = "";
+    for (const button of el("examples").children) button.setAttribute("aria-pressed", "false");
+    compare();
+    return true;
+  }
+  const example = HISTORIES.find((item) => item.id === fields.get("example"));
+  if (example) {
+    select("timeline");
+    loadHistory(example, fields.has("case") ? fields.get("case") : undefined);
+    return true;
+  }
+  return false;
 }
 
 function load(example) {
@@ -190,6 +315,56 @@ for (const box of [el("old"), el("new")]) {
 
 el("stop").addEventListener("click", () => restart("Stopped. Starting Python again"));
 
+for (const example of HISTORIES) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.dataset.id = example.id;
+  button.textContent = example.name;
+  button.addEventListener("click", () => loadHistory(example));
+  el("histories").append(button);
+}
+
+el("timeline-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  runTimeline();
+});
+
+el("case").addEventListener("input", () => {
+  clearTimeout(el("case").pending);
+  el("case").pending = setTimeout(runTimeline, 400);
+});
+
+for (const name of ["compare", "timeline"]) {
+  el(`tab-${name}`).addEventListener("click", () => {
+    select(name);
+    if (name === "timeline" && !chosen) loadHistory(HISTORIES[0]);
+  });
+}
+
+el("tab-compare").parentElement.addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const next = el("tab-compare").getAttribute("aria-selected") === "true" ? "timeline" : "compare";
+  el(`tab-${next}`).click();
+  el(`tab-${next}`).focus();
+});
+
+el("compare-link").addEventListener("click", () =>
+  shareLink({ old: el("old").value, new: el("new").value }, "compare-link-note"),
+);
+el("timeline-link").addEventListener("click", () =>
+  shareLink({ example: chosen.id, case: el("case").value }, "timeline-link-note"),
+);
+
+window.addEventListener("hashchange", openLink);
+
+fetch("timeline_examples.json", { cache: "no-cache" })
+  .then((response) => response.json())
+  .then((data) => {
+    histories = data;
+    if (chosen && !el("case").value) loadHistory(chosen);
+  })
+  .catch(() => status("The timeline examples could not be loaded."));
+
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     try {
@@ -203,4 +378,4 @@ for (const button of document.querySelectorAll("[data-copy]")) {
 }
 
 start();
-load(EXAMPLES[0]);
+if (!openLink()) load(EXAMPLES[0]);
