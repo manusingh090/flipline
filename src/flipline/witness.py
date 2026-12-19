@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Final, Literal
 
 from flipline.evaluate import evaluate_model
-from flipline.parse import Condition, Pair, Reference
+from flipline.parse import Condition, Pair, Reference, key_text, normalised_text
 from flipline.types import Err, Ok, Outcome, Value, Witness
 from flipline.values.ranking import has_missing
 
@@ -114,13 +114,13 @@ def _subject(condition: Condition, node: ast.expr) -> tuple[str, bool]:
     """Return the text of what a comparison tests, and whether it uses `in`."""
     key = condition.unknown_nodes.get(node)
     if not isinstance(node, ast.Compare):
-        return key or ast.unparse(node), False
+        return key or normalised_text(condition.source, node), False
     is_in = any(isinstance(op, (ast.In, ast.NotIn)) for op in node.ops)
     if key is not None:
         return key, is_in
     operands = [node.left, *node.comparators]
     subject = next((o for o in operands if not _is_literal(o)), node.left)
-    return ast.unparse(subject), is_in
+    return normalised_text(condition.source, subject), is_in
 
 
 def _is_literal(node: ast.expr) -> bool:
@@ -136,6 +136,18 @@ def _contains(value: object, wanted: Callable[[object], bool]) -> bool:
     if isinstance(value, dict):
         return any(_contains(child, wanted) for child in value.values())
     return wanted(value)
+
+
+def _nan_paths(path: str, value: object) -> Iterator[str]:
+    """Yield what is NaN in a value, written as in a condition: `user.age`."""
+    if isinstance(value, SimpleNamespace):
+        for name, child in vars(value).items():
+            yield from _nan_paths(f"{path}.{name}", child)
+    elif isinstance(value, dict):
+        for key, child in value.items():
+            yield from _nan_paths(f"{path}[{key_text(key)}]", child)
+    elif _is_nan(value):
+        yield path
 
 
 def _is_nan(value: object) -> bool:
@@ -167,7 +179,7 @@ class Findings:
             self.first.append(witness)
         self.by_label.setdefault(witness.label, (self.count, witness))
         self.count += 1
-        nan = {name for name, v in values.items() if _contains(v.py, _is_nan)}
+        nan = {path for name, v in values.items() for path in _nan_paths(name, v.py)}
         self.nan_in_all = nan if self.nan_in_all is None else self.nan_in_all & nan
         self.nan_in_any |= nan
         self.nan_everywhere &= bool(nan)
