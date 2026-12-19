@@ -16,8 +16,10 @@ from git_support import (
 from support import (
     EXIT_CODES,
     JSON_KEYS,
+    NUMBER_NOTE,
     WITNESS_KEYS,
     Result,
+    check,
     run_cli,
     run_twice,
 )
@@ -160,6 +162,38 @@ def test_check_json_keys(tmp_path: Path, verdict: str) -> None:
     # Nothing is enumerated for UNKNOWN and UNSUPPORTED.
     counted = isinstance(data["cases_checked"], int)
     assert counted == (verdict in ("SAME", "DIFFERENT", "MAYBE"))
+
+
+# SPEC 5.4: only a SAME verdict for a pair that orders a name against a number has
+# the note. `len(x) > 1` orders a length, not the name.
+@pytest.mark.parametrize(
+    ("old", "new", "verdict", "noted"),
+    [
+        ("x == 1 or x > 1", "x >= 1", "SAME", True),
+        ("0 < x < 1", "x > 0 and x < 1", "SAME", True),
+        ("not (a or b)", "not a and not b", "SAME", False),
+        ("x == 1", "x in (1,)", "SAME", False),
+        ("len(x) > 1", "len(x) >= 2", "SAME", False),
+        ("x > 18", "x >= 18", "DIFFERENT", False),
+        ("is_valid(x) and x > 1", "x > 1", "MAYBE", False),
+    ],
+    ids=[
+        "ordered",
+        "chain",
+        "truth_only",
+        "equal_only",
+        "length",
+        "different",
+        "maybe",
+    ],
+)
+def test_check_note_for_a_name_ordered_against_a_number(
+    tmp_path: Path, old: str, new: str, verdict: str, noted: bool
+) -> None:
+    result = check(old, new, cwd=tmp_path, verdict=verdict)
+    assert (NUMBER_NOTE in result.data["notes"]) == noted, result.data["notes"]
+    assert (f"note: {NUMBER_NOTE}" in result.text.out) == noted, result.text.out
+    assert (NUMBER_NOTE in result.text.out) == noted
 
 
 # --- no raw traceback, repeatable output ------------------------------------------
