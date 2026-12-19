@@ -4,7 +4,7 @@ import math
 import os
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 
 from flipline.errors import GitError, InputError
@@ -15,6 +15,7 @@ UNSHALLOW: Final = "run git fetch --unshallow"
 # SPEC.md section 8 shows commits with 9 characters; Git makes them longer if needed.
 ABBREV: Final = "--abbrev=9"
 _NO_BLOB: Final = frozenset("0")
+_SUBMODULE: Final = "160000"
 _HASH: Final = re.compile(r"[0-9a-f]{40,64}")
 
 # Set inside a Git hook, for example; they would silently win over --repo.
@@ -48,10 +49,16 @@ class Version:
 
 @dataclass(frozen=True)
 class Change:
-    """A changed file; a path is None on the side where the file does not exist."""
+    """A changed file; a path is None on the side where the file does not exist.
+
+    The blobs hold its two versions. They are read by id, because not every system
+    can pass a file name that isn't UTF-8 on to Git.
+    """
 
     old_path: str | None
     new_path: str | None
+    old_blob: str | None = field(default=None, compare=False)
+    new_blob: str | None = field(default=None, compare=False)
 
 
 def timeout_seconds() -> float:
@@ -172,21 +179,30 @@ class Repository:
 
     def changed_files(self, old: str, new: str) -> list[Change]:
         """Files changed between two trees, with renames (SPEC.md section 7)."""
-        out = self.run("diff", "--name-status", "-z", "-M", "--no-ext-diff", old, new)
-        fields = _decode(out).split("\0")
+        # --raw lists the same files as --name-status, with their modes and blobs.
+        out = self.run(
+            *("diff", "--raw", "--no-abbrev", "-z", "-M", "--no-ext-diff"), old, new
+        )
+        fields = iter(_decode(out).split("\0"))
         changes: list[Change] = []
-        index = 0
-        while index < len(fields) and fields[index]:
-            status = fields[index][0]
-            if status in "RC":
-                changes.append(Change(fields[index + 1], fields[index + 2]))
-                index += 3
-                continue
-            path = fields[index + 1]
-            changes.append(
-                Change(None if status == "A" else path, None if status == "D" else path)
-            )
-            index += 2
+        for line in fields:
+            if not line:
+                break
+            old_mode, new_mode, old_blob, new_blob, status = line[1:].split(" ")
+            old_path = new_path = next(fields)
+            if status[0] in "RC":
+                new_path = next(fields)
+            before = _is_file(old_mode, old_blob)
+            after = _is_file(new_mode, new_blob)
+            if before or after:
+                changes.append(
+                    Change(
+                        old_path if before else None,
+                        new_path if after else None,
+                        old_blob if before else None,
+                        new_blob if after else None,
+                    )
+                )
         return changes
 
     def blob(self, commit: str, path: str) -> str | None:
@@ -212,19 +228,19 @@ class Repository:
         versions: list[Version] = []
         fields = iter(_decode(out).split("\0"))
         commit: Commit | None = None
-        for field in fields:
-            field = field.lstrip("\n")
-            if not field:
+        for entry in fields:
+            entry = entry.lstrip("\n")
+            if not entry:
                 continue
-            if not field.startswith(":"):
+            if not entry.startswith(":"):
                 if commit is not None:
                     versions.append(self._unlisted(commit, versions, path))
-                full, date = field.split(" ")
+                full, date = entry.split(" ")
                 commit = Commit(full, short[full], date)
                 continue
             assert commit is not None
-            status = field.split()[-1]
-            blob = field.split()[3]
+            status = entry.split()[-1]
+            blob = entry.split()[3]
             changed = next(fields)
             if status[0] in "RC":
                 changed = next(fields)
@@ -264,6 +280,11 @@ def _stop(process: "subprocess.Popen[bytes]") -> None:
         )
     process.kill()
     process.wait()
+
+
+def _is_file(mode: str, blob: str) -> bool:
+    # A submodule is listed like a file, but its id is a commit of another repository.
+    return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
 
 
 def _commit(line: str) -> Commit:

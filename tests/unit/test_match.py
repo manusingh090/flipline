@@ -97,12 +97,26 @@ def test_encodings() -> None:
         (b"y = (\n", 1),
         (b"x = 1\0\n", 1),
         (b"# coding: nonsense\nx = 1\n", 1),
+        (b"# coding: rot13\nx = 1\n", 1),
+        (b"# coding: hex\nx = 1\n", 1),
+        (b"# coding: undefined\nx = 1\n", 1),
     ],
 )
 def test_files_that_do_not_parse(source: bytes, line: int) -> None:
     with pytest.raises(DoesNotParse) as raised:
         read(source)
     assert raised.value.line == line
+
+
+def test_very_long_chains() -> None:
+    joined = " + ".join(["'a'"] * 2000)
+    chain = "if x == 0:\n    pass\n"
+    chain += "".join(f"elif x == {i}:\n    pass\n" for i in range(1, 1000))
+    source = f"text = {joined}\n{chain}def f():\n    if {joined}:\n        pass\n"
+    conditions = read(source.encode()).conditions
+    assert [f.text for f in conditions[:1000]] == [f"x == {i}" for i in range(1000)]
+    assert (conditions[1000].function, conditions[1000].line) == ("f", 2003)
+    assert conditions[1000].text in (joined, f"({joined})")
 
 
 def found(*texts: str, function: str = "f") -> list[Found]:

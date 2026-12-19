@@ -48,9 +48,7 @@ def read(data: bytes) -> Source:
         raise DoesNotParse(error.lineno or 1) from None
     except (ValueError, MemoryError, RecursionError):
         raise DoesNotParse(1) from None
-    collector = _Collector(text)
-    collector.visit(tree)
-    return Source(tuple(collector.found), frozenset(collector.functions))
+    return _collect(text, tree)
 
 
 def _decode(data: bytes) -> str:
@@ -63,32 +61,29 @@ def _decode(data: bytes) -> str:
         return data.decode(encoding)
     except UnicodeDecodeError as error:
         raise DoesNotParse(data.count(b"\n", 0, error.start) + 1) from None
+    except (LookupError, UnicodeError):
+        # A codec Python knows but refuses for source code, such as rot13.
+        raise DoesNotParse(1) from None
 
 
-class _Collector(ast.NodeVisitor):
-    def __init__(self, source: str) -> None:
-        self.source = source
-        self.scope: list[str] = []
-        self.found: list[Found] = []
-        self.functions = {MODULE}
-
-    def _scoped(
-        self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
-    ) -> None:
-        self.scope.append(node.name)
-        self.functions.add(".".join(self.scope))
-        self.generic_visit(node)
-        self.scope.pop()
-
-    visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _scoped
-
-    def _condition(self, node: ast.If | ast.While) -> None:
-        function = ".".join(self.scope) or MODULE
-        text = condition_text(self.source, node.test)
-        self.found.append(Found(function, node.lineno, text, len(self.found)))
-        self.generic_visit(node)
-
-    visit_If = visit_While = _condition
+def _collect(source: str, tree: ast.AST) -> Source:
+    # A loop, not recursion: every `elif` is nested in the one before, and some
+    # files join hundreds of texts with `+`.
+    found: list[Found] = []
+    functions = {MODULE}
+    waiting: list[tuple[ast.AST, tuple[str, ...]]] = [(tree, ())]
+    while waiting:
+        node, scope = waiting.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            scope = (*scope, node.name)
+            functions.add(".".join(scope))
+        elif isinstance(node, (ast.If, ast.While)):
+            function = ".".join(scope) or MODULE
+            text = condition_text(source, node.test)
+            found.append(Found(function, node.lineno, text, len(found)))
+        children = [(child, scope) for child in ast.iter_child_nodes(node)]
+        waiting.extend(reversed(children))
+    return Source(tuple(found), frozenset(functions))
 
 
 def condition_text(source: str, test: ast.expr) -> str:
