@@ -172,6 +172,40 @@ def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
 @pytest.mark.parametrize(
     ("old", "new", "expected"),
     [
+        ("a < b", "b > a", {"b > a gives the same answer as a < b"}),
+        ("a < b and x", "x and b > a", {"b > a gives the same answer as a < b"}),
+        ("b > a", "b > a or c", set()),
+        ("a < b", "a<b and (a < b)", set()),
+        (
+            "x + y > 10",
+            "10 < x + y",
+            {"x + y > 10 gives the same answer as 10 < x + y"},
+        ),
+        ("x < None", "None > x", {"x < None gives the same answer as None > x"}),
+        (
+            "f(a) == g(b)",
+            "g(b) == f(a)",
+            {"g(b) == f(a) gives the same answer as f(a) == g(b)"},
+        ),
+        (
+            "x is SENTINEL",
+            "SENTINEL is x",
+            {"x is SENTINEL gives the same answer as SENTINEL is x"},
+        ),
+        ("is_valid(x)", "is_valid(x) and y", set()),
+        ("0 < x in (1, 2)", "x in (1, 2) > 0", set()),
+        ("x > 1", "1 < x", set()),
+    ],
+)
+def test_mirrored_parts_follow_section_3_1(
+    old: str, new: str, expected: set[str]
+) -> None:
+    assert oracle.mirrored_parts(old, new) == expected
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
         ("x.a > 1", "x['a'] > 1", {"attr and key"}),
         ("u.x.a", "u.x['a']", {"attr and key"}),
         ("len(x) > 0 and x[0] > 1", "x[0] > 1", {"len and key"}),

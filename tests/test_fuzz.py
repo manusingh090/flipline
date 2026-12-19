@@ -82,6 +82,7 @@ def judge(old: str, new: str, max_witnesses: int = 1):
     elif verdict.kind == "SAME":
         assert verdict.cases_checked
         assert bool(verdict.assumptions) or not unknown
+        assert mirrored(verdict) == oracle.mirrored_parts(old, new), verdict
         found = oracle.find_disagreement(old, new)
         assert found is None, f"SAME, but real Python disagrees: {found}"
     elif verdict.kind == "DIFFERENT":
@@ -91,11 +92,25 @@ def judge(old: str, new: str, max_witnesses: int = 1):
         check_report(old, new, verdict, max_witnesses)
     elif verdict.kind == "MAYBE":
         assert unknown, "MAYBE although nothing in the pair is unknown"
+        assert mirrored(verdict) <= oracle.mirrored_parts(old, new), verdict
         check_report(old, new, verdict, max_witnesses)
     else:
         assert verdict.kind == "UNKNOWN", f"{verdict.kind}: {verdict.reason}"
         assert "over budget" in verdict.reason
     return verdict
+
+
+def mirrored(verdict) -> set[str]:
+    """The assumptions of section 3.1 for parts written both ways.
+
+    Whether a verdict that is `MAYBE` depends on such a part is left open, so it
+    may leave one out, but it may not print one that does not exist.
+    """
+    return {
+        re.sub("^assumes ", "", assumption)
+        for assumption in verdict.assumptions
+        if " gives the same answer as " in assumption
+    }
 
 
 def check_witness(old: str, new: str, witness) -> None:
