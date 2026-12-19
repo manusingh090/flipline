@@ -7,88 +7,89 @@ permissions:
 
 jobs:
   checks:
- Kept out of the default test run: it adds over a minute.runs-on: ubuntu-latest
- Kept out of the default test run: it adds over a minute.timeout-minutes: 15
- Kept out of the default test run: it adds over a minute.strategy:
- Kept out of the default test run: it adds over a minute.  fail-fast: false
- Kept out of the default test run: it adds over a minute.  matrix:
- Kept out of the default test run: it adds over a minute.    python-version: ["3.11", "3.12", "3.13", "3.14"]
- Kept out of the default test run: it adds over a minute.steps:
- Kept out of the default test run: it adds over a minute.  - uses: actions/checkout@v7
- Kept out of the default test run: it adds over a minute.  - uses: actions/setup-python@v7
- Kept out of the default test run: it adds over a minute.    with:
- Kept out of the default test run: it adds over a minute.      python-version: ${{ matrix.python-version }}
- Kept out of the default test run: it adds over a minute.      cache: pip
- Kept out of the default test run: it adds over a minute.      cache-dependency-path: pyproject.toml
- Kept out of the default test run: it adds over a minute.  - run: pip install -e ".[dev]"
- Kept out of the default test run: it adds over a minute.  - run: ruff check .
- Kept out of the default test run: it adds over a minute.  - run: ruff format --check .
- Kept out of the default test run: it adds over a minute.  - run: mypy --strict src
- Kept out of the default test run: it adds over a minute.  - run: python -m pytest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy --strict src
+      - run: python -m pytest
 
   coverage:
- Kept out of the default test run: it adds over a minute.# Fails under the limit in pyproject.toml. Tracing makes the code slower, so
- Kept out of the default test run: it adds over a minute.# the one test with a time limit of a second runs only in the other jobs.
- Kept out of the default test run: it adds over a minute.runs-on: ubuntu-latest
- Kept out of the default test run: it adds over a minute.timeout-minutes: 15
- Kept out of the default test run: it adds over a minute.steps:
- Kept out of the default test run: it adds over a minute.  - uses: actions/checkout@v7
- Kept out of the default test run: it adds over a minute.  - uses: actions/setup-python@v7
- Kept out of the default test run: it adds over a minute.    with:
- Kept out of the default test run: it adds over a minute.      python-version: "3.11"
- Kept out of the default test run: it adds over a minute.      cache: pip
- Kept out of the default test run: it adds over a minute.      cache-dependency-path: pyproject.toml
- Kept out of the default test run: it adds over a minute.  - run: pip install -e ".[dev]"
- Kept out of the default test run: it adds over a minute.  - run: >-
- Kept out of the default test run: it adds over a minute.      coverage run -m pytest
- Kept out of the default test run: it adds over a minute.      --deselect tests/test_hostile.py::TestScale::test_too_many_cases_is_unknown_at_once
- Kept out of the default test run: it adds over a minute.  - run: coverage report
+    # Fails under the limit in pyproject.toml. Tracing makes the code slower, so
+    # the one test with a time limit of a second runs only in the other jobs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: >-
+          coverage run -m pytest
+          --deselect tests/test_hostile.py::TestScale::test_too_many_cases_is_unknown_at_once
+      - run: coverage report
 
   macos:
- Kept out of the default test run: it adds over a minute.# macOS minutes count ten times on a private repository, so only on main.
- Kept out of the default test run: it adds over a minute.if: github.ref == 'refs/heads/main'
- Kept out of the default test run: it adds over a minute.runs-on: macos-latest
- Kept out of the default test run: it adds over a minute.timeout-minutes: 15
- Kept out of the default test run: it adds over a minute.steps:
- Kept out of the default test run: it adds over a minute.  - uses: actions/checkout@v7
- Kept out of the default test run: it adds over a minute.  - uses: actions/setup-python@v7
- Kept out of the default test run: it adds over a minute.    with:
- Kept out of the default test run: it adds over a minute.      python-version: "3.14"
- Kept out of the default test run: it adds over a minute.  - run: pip install -e ".[test]"
- Kept out of the default test run: it adds over a minute.  - run: python -m pytest
+    # macOS minutes count ten times on a private repository, so only on main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install -e ".[test]"
+      - run: python -m pytest
 
   planted-bugs:
- Kept out of the default test run: it adds over a minute.# Kept out of the default test run: it adds over a minute.
- Kept out of the default test run: it adds over a minute.runs-on: ubuntu-latest
- Kept out of the default test run: it adds over a minute.timeout-minutes: 15
- Kept out of the default test run: it adds over a minute.steps:
- Kept out of the default test run: it adds over a minute.  - uses: actions/checkout@v7
- Kept out of the default test run: it adds over a minute.  - uses: actions/setup-python@v7
- Kept out of the default test run: it adds over a minute.    with:
- Kept out of the default test run: it adds over a minute.      python-version: "3.11"
- Kept out of the default test run: it adds over a minute.      cache: pip
- Kept out of the default test run: it adds over a minute.      cache-dependency-path: pyproject.toml
- Kept out of the default test run: it adds over a minute.  - run: pip install -e ".[test]"
- Kept out of the default test run: it adds over a minute.  - run: python scripts/planted_bugs.py --jobs 2
+    # Kept out of the default test run: it adds over a minute. One run per core,
+    # so the test with a time limit of a second is not slowed by the others.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[test]"
+      - run: python scripts/planted_bugs.py --jobs 2
 
   ubuntu-24-04:
- Kept out of the default test run: it adds over a minute.# Ubuntu's own Git (2.43), older than the one on GitHub's runners.
- Kept out of the default test run: it adds over a minute.runs-on: ubuntu-latest
- Kept out of the default test run: it adds over a minute.container: ubuntu:24.04
- Kept out of the default test run: it adds over a minute.timeout-minutes: 15
- Kept out of the default test run: it adds over a minute.steps:
- Kept out of the default test run: it adds over a minute.  - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv
- Kept out of the default test run: it adds over a minute.  - uses: actions/checkout@v7
- Kept out of the default test run: it adds over a minute.  - run: python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -e ".[test]"
- Kept out of the default test run: it adds over a minute.  - run: git --version
- Kept out of the default test run: it adds over a minute.  - run: /tmp/venv/bin/python -m pytest
+    # Ubuntu's own Git (2.43), older than the one on GitHub's runners.
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    timeout-minutes: 15
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv
+      - uses: actions/checkout@v7
+      - run: python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -e ".[test]"
+      - run: git --version
+      - run: /tmp/venv/bin/python -m pytest
 
   fresh-clone:
- Kept out of the default test run: it adds over a minute.runs-on: ubuntu-latest
- Kept out of the default test run: it adds over a minute.timeout-minutes: 10
- Kept out of the default test run: it adds over a minute.steps:
- Kept out of the default test run: it adds over a minute.  - uses: actions/checkout@v7
- Kept out of the default test run: it adds over a minute.  - uses: actions/setup-python@v7
- Kept out of the default test run: it adds over a minute.    with:
- Kept out of the default test run: it adds over a minute.      python-version: "3.11"
- Kept out of the default test run: it adds over a minute.  - run: bash scripts/acceptance.sh --quick
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: bash scripts/acceptance.sh --quick
