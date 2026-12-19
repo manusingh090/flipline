@@ -57,12 +57,12 @@ def read(data: bytes) -> Source:
 
 def _decode(data: bytes) -> str:
     # The coding cookie or BOM decides, as when Python itself reads the file.
+    # Python 3.14 already decodes the first lines while it looks for the encoding.
     try:
         encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
+        return data.decode(encoding)
     except SyntaxError as error:
         raise DoesNotParse(error.lineno or 1) from None
-    try:
-        return data.decode(encoding)
     except UnicodeDecodeError as error:
         raise DoesNotParse(data.count(b"\n", 0, error.start) + 1) from None
     except (LookupError, UnicodeError):
