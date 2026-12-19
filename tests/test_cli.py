@@ -1,5 +1,6 @@
 """Exit codes, error handling, JSON shape and repeatability of the three commands."""
 
+import json
 import re
 from pathlib import Path
 
@@ -16,8 +17,10 @@ from git_support import (
 from support import (
     EXIT_CODES,
     JSON_KEYS,
+    NUMBER_NOTE,
     WITNESS_KEYS,
     Result,
+    check,
     run_cli,
     run_twice,
 )
@@ -162,6 +165,38 @@ def test_check_json_keys(tmp_path: Path, verdict: str) -> None:
     assert counted == (verdict in ("SAME", "DIFFERENT", "MAYBE"))
 
 
+# SPEC 5.4: only a SAME verdict for a pair that orders a name against a number has
+# the note. `len(x) > 1` orders a length, not the name.
+@pytest.mark.parametrize(
+    ("old", "new", "verdict", "noted"),
+    [
+        ("x == 1 or x > 1", "x >= 1", "SAME", True),
+        ("0 < x < 1", "x > 0 and x < 1", "SAME", True),
+        ("not (a or b)", "not a and not b", "SAME", False),
+        ("x == 1", "x in (1,)", "SAME", False),
+        ("len(x) > 1", "len(x) >= 2", "SAME", False),
+        ("x > 18", "x >= 18", "DIFFERENT", False),
+        ("is_valid(x) and x > 1", "x > 1", "MAYBE", False),
+    ],
+    ids=[
+        "ordered",
+        "chain",
+        "truth_only",
+        "equal_only",
+        "length",
+        "different",
+        "maybe",
+    ],
+)
+def test_check_note_for_a_name_ordered_against_a_number(
+    tmp_path: Path, old: str, new: str, verdict: str, noted: bool
+) -> None:
+    result = check(old, new, cwd=tmp_path, verdict=verdict)
+    assert (NUMBER_NOTE in result.data["notes"]) == noted, result.data["notes"]
+    assert (f"note: {NUMBER_NOTE}" in result.text.out) == noted, result.text.out
+    assert (NUMBER_NOTE in result.text.out) == noted
+
+
 # --- no raw traceback, repeatable output ------------------------------------------
 
 HOSTILE = [
@@ -192,6 +227,38 @@ def test_hostile_condition_never_crashes(tmp_path: Path, condition: str) -> None
     for pair in ((condition, "x"), ("x", condition)):
         result = run_cli("check", *pair, cwd=tmp_path, via_stdin=True)
         assert result.code in (0, 1, 2, 3, 4, 64), result.text
+
+
+# SPEC 3.2: a number of more than 4,300 digits is UNSUPPORTED; at 100,000 digits the
+# 10,000-character limit comes first. A Windows command line holds at most 32,767
+# characters, so that one reaches cli.main through stdin.
+@pytest.mark.parametrize(
+    ("digits", "verdict", "reason"),
+    [
+        (4_300, "DIFFERENT", None),
+        (4_301, "UNSUPPORTED", "number too long (over 4,300 digits)"),
+        (100_000, "UNSUPPORTED", "input too long"),
+    ],
+)
+def test_check_number_of_many_digits(
+    tmp_path: Path, digits: int, verdict: str, reason: str | None
+) -> None:
+    number = "1" + "0" * (digits - 1)
+    # Row 113 with the longest number Python turns into text by default. SPEC 6.3
+    # doesn't say how the replay spells it, so the witness is compared by value.
+    expected = {"x": 10 ** (digits - 1)} if reason is None else None
+    result = check(
+        f"x < {number}",
+        f"x <= {number}",
+        cwd=tmp_path,
+        verdict=verdict,
+        label="boundary" if reason is None else None,
+        witness=expected,
+        via_stdin=digits > 10_000,
+    )
+    if reason is not None:
+        assert reason in result.data["reason"]
+        assert reason in result.text.out
 
 
 @pytest.mark.parametrize("options", [[], ["--json"]], ids=["text", "json"])
@@ -530,3 +597,61 @@ def test_diff_and_blame_are_repeatable(repo: Repo, options: list[str]) -> None:
         where = ["--repo", str(repo.path)]
         result = run_twice(*command, *where, *options, cwd=repo.path.parent)
         assert result.code == 1
+
+
+# --- errors with --json (6.4) -----------------------------------------------------
+
+
+def assert_error_object(out: str, err: str, code: int) -> None:
+    data = json.loads(out)
+    assert set(data) == {"verdict", "error", "exit_code"}, data
+    assert data["verdict"] == "ERROR"
+    assert data["exit_code"] == code
+    assert isinstance(data["error"], str)
+    assert data["error"]
+    # The same message as on standard error, which for a bad argument also holds
+    # the usage line.
+    assert data["error"] in err, (data["error"], err)
+
+
+def test_errors_with_json(tmp_path: Path, repo: Repo) -> None:
+    # Line 1 of a.py is `def f(x):`, which holds no condition (section 8).
+    repo.commit({"a.py": module(f="x > 18")})
+    where = ["--repo", str(repo.path)]
+    errors = [
+        (["check", "x <", "x"], 64),
+        (["check", "x", "y", "--budget", "abc"], 64),
+        (["check", "x > 18", "x >= 18", "--emit-test", "missing/out.py"], 73),
+        (["diff", "a..b..c", *where], 64),
+        (["diff", "HEAD", "--repo", str(tmp_path / "missing")], 66),
+        (["blame", "a.py:1", "--case", "x=1", *where], 64),
+        (["blame", "a.py:2", "--case", "x=1", *where, "--rev", "nosuchrev"], 66),
+    ]
+    for args, code in errors:
+        plain = run_cli(*args, cwd=tmp_path)
+        as_json = run_cli(*args, "--json", cwd=tmp_path)
+        assert (plain.code, as_json.code) == (code, code), (args, as_json.text)
+        # The message on standard error doesn't change.
+        assert as_json.err == plain.err, args
+        assert_error_object(as_json.out, as_json.err, code)
+
+
+def test_internal_error_with_json(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Exit 70 can't be caused from outside, so check is replaced, as in row 56.
+    from flipline import cli, compare
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise ZeroDivisionError("broken on purpose")
+
+    repo.commit({"a.py": module(f="x > 18")})
+    repo.commit({"a.py": module(f="x >= 18")})
+    monkeypatch.setattr(compare, "check", broken)
+    for command in (["check", "x", "y"], ["diff", "HEAD", "--repo", str(repo.path)]):
+        assert cli.main(command) == 70
+        plain = capsys.readouterr()
+        assert cli.main([*command, "--json"]) == 70
+        as_json = capsys.readouterr()
+        assert as_json.err == plain.err, command
+        assert_error_object(as_json.out, as_json.err, 70)
