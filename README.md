@@ -219,7 +219,7 @@ Realistic conditions with several variables, such as an access guard that loses 
 | Short-circuit crashes: `KeyError` | `data["a"] and data["b"]` against the reverse order | `test_case_40_missing_key` |
 | Short-circuit crashes: `TypeError` | `0 < x < 1` with text, `x < 5 or x is None` with `None`, `len(x)` of `False` or `True` | `test_case_4_text_before_fraction`, `test_case_87_none_check_after_use`, `test_case_78_length_of_bool`, `test_case_93_truthy_without_length` |
 | Unhashable values in sets | `x in {1, 2}` raises `TypeError` for `[]`, `x in (1, 2)` does not | `test_case_41_unhashable_in_set`, `test_case_52_not_in_set`, `test_case_105_length_and_set`, `test_case_111_set_and_key` |
-| Objects that count as false | `x.a and x` against `x.a` differs for an object with `a=True` that is false | `test_case_114_object_that_counts_as_false`, `test_an_object_used_alone_also_counts_as_false`, `test_replay_defines_the_false_class_when_used` |
+| Objects that count as false | `x.a and x` against `x.a` differs for an object with `a=True` that is false; `len(s)` raises for a false object without a length | `test_case_114_object_that_counts_as_false`, `test_case_121_false_object_without_length`, `test_an_object_used_alone_also_counts_as_false`, `test_replay_defines_the_false_class_when_used` |
 | Numbers and text with attributes | `x > 0 and x.real == 5` is `UNSUPPORTED`, since no stand-in object is also a number | `test_case_115_number_or_text_with_steps`, `test_numbers_compared_with_keyed_values_are_unsupported` |
 | Nested paths | `self.user.age`, `self.user["x"]`, objects and dicts with each child missing in turn | `test_case_32_attribute_path`, `test_case_92_attribute_then_key`, `test_case_36_two_attributes`, `test_case_83_int_key`, `test_case_98_attribute_and_key`, `test_five_children_give_all_present_and_each_one_missing` |
 | Hostile input | a million characters, `not` 5,000 times, null bytes, random text, too many cases, a length of 10^10 | `test_case_50_huge_condition`, `test_case_22_deep_nesting`, `test_case_23_bad_input`, `test_case_20_over_budget`, `test_case_33_length_too_large`, `test_hostile_condition_never_crashes`, `test_random_text_never_crashes` |
@@ -252,7 +252,6 @@ Realistic conditions with several variables, such as an access guard that loses 
 - Whether code ever reaches a condition (earlier `elif`s, reassigned variables).
 - Comparing two variables, arithmetic, text ordering, substring `in` and similar parts in `check` and `diff`. They are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE`. `blame` evaluates them for real.
 - Custom objects with their own `==`, and values outside the value model.
-- An object that counts as false and has no length, when the pair uses `len()` on it and rules out `None`, `0` and `False`. `s not in (0, None) and not s and len(s) == 0` against `s not in (0, None) and not s` gives `SAME`, although such an object makes the first raise `TypeError`.
 - A value compared with a number or text that also has attributes or keys in the same pair (`x > 0 and x.real == 5`) is `UNSUPPORTED`, because no value in the model is both.
 - Unknown calls that raise, have side effects, or return different answers on repeated calls.
 - Conditions moved between functions, or between files beyond what `git log --follow` tracks.
@@ -277,7 +276,7 @@ Realistic conditions with several variables, such as an access guard that loses 
 
 Measured on 19 December 2026 with Python 3.11 on one Windows laptop.
 
-- **Random pairs:** the slow fuzz run found one wrong answer: a `SAME` that misses an object which counts as false and has no length. It is listed under [Not handled](#not-handled) until it is fixed.
+- **Random pairs:** the slow fuzz run found one wrong answer: a `SAME` that missed an object which counts as false and has no length. It is fixed and is row 121 of the matrix. After the fix, all 20 parts passed: 120,000 pairs with no wrong answer.
 - **Performance:** a file of 20,000 lines with 10,000 `if`s takes 3 s for `diff` of a commit that changes one of them, and 4 s for `blame` on that line (`test_ten_thousand_conditions_in_one_file`).
 - **Coverage:** 98% of the lines and branches in `src/`, measured in CI, which fails under 95%.
 - **Planted bugs:** 18 of 18 caught. They include `>=` evaluated as `>`, `NaN` never tried, every object counted as true, a literal treated as unknown, and a missing assumption.
@@ -348,6 +347,7 @@ Flipline was built with Claude Code. The rules the sessions followed are in [doc
 - The test writer and oracle sessions worked from `SPEC.md` in folders without `src/`. One exception: a two-line fix in `tests/oracle.py` was made by a session that had read the code.
 - `--verify`, the playground and their tests, and the hostile-input and realistic tests, were written by one session that had read the code.
 - Claude also coordinated the sessions, reviewed their changes and merged them, following the human's instructions. The human approved the changes made to `SPEC.md` during the build.
+- Commits tagged `[human]` record the human's own decisions, such as a `SPEC.md` change they approved. Claude drafted the wording of some of them. The other tags name the session role that made the change.
 
 ## Team
 
