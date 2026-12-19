@@ -342,6 +342,11 @@ REPLAYED = [
     ("x > 18", "x >= 18"),
     *SET_WITNESSES,
 ]
+# Only the last name True with every other one False tells these apart. The text
+# line shortens a witness of more than 12 names (SPEC.md 6.2); `--json` and the
+# replay hold them all, so every name is checked there.
+MANY_NAMES = [f"x{i}" for i in range(40)]
+MANY = (" or ".join(MANY_NAMES), " or ".join(MANY_NAMES[:-1]))
 DEFINES_F = re.compile(r"\bF = type\(")
 
 
@@ -398,6 +403,17 @@ def test_replays_run_with_python3_c(old: str, new: str) -> None:
     assert report["witnesses"]
     for shown in report["witnesses"]:
         check_replay(old, new, shown)
+
+
+def test_a_witness_of_many_names_keeps_every_name() -> None:
+    """The report checks, the JSON and the replay see every name."""
+    verdict = judge(*MANY, max_witnesses=3)
+    assert verdict.kind == "DIFFERENT"
+    assert set(verdict.witness.values) == set(MANY_NAMES)
+    (shown,) = check_json(*MANY)["witnesses"]
+    expected = dict.fromkeys(MANY_NAMES, "False") | {MANY_NAMES[-1]: "True"}
+    assert shown["witness"] == expected
+    check_replay(*MANY, shown)
 
 
 HEADER = (
