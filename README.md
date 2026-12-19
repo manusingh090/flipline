@@ -35,9 +35,24 @@ Run all tests:
 python -m pytest
 ```
 
+## Try it without cloning anything else
+
+You don't need Celery or Django to try Flipline. This repository contains the four real versions of the Celery file from the story above. One script turns them into a small Git repository with the original dates, without using the network:
+
+```
+$ python scripts/celery_history.py ../celery-demo
+$ flipline blame celery/app/amqp.py:524 --repo ../celery-demo --case 'exchange="", routing_key="xyz", exchange_type="fanout"'
+2017-07-18  40b83dd0d  False   <- answer flipped
+2016-09-07  1412c5796  True    <- answer flipped
+2015-12-14  54183c59e  False
+2015-11-27  35be6a4d4  False   introduced
+```
+
+`flipline diff HEAD --repo ../celery-demo` shows what the last of these commits changed. The commit names differ from Celery's own because this small repository holds only the one file.
+
 ## The three commands
 
-The examples use a POSIX shell. Every command also takes `--json`.
+The examples use a POSIX shell. Every command also takes `--json`. The `diff` example uses a full clone of Django, and the Celery story a full clone of Celery. Both are optional.
 
 ### `check`: do two conditions always agree?
 
@@ -112,6 +127,7 @@ Every further decision is in [NOTES.md](NOTES.md), and the full rules are in [SP
 | Guarantee | Test |
 |---|---|
 | `DIFFERENT` comes with an input that gives different answers in real Python | `test_verdicts_hold_in_real_python`, `test_case_55_replay` |
+| Labels, the order of the inputs shown and the `only if` notes follow `SPEC.md` | `test_verdicts_hold_in_real_python`, `test_reported_outcomes_are_pythons_own` |
 | The evaluator gives the same answers and errors as Python's `eval` | `test_model_mode_agrees_with_eval`, `test_concrete_mode_agrees_with_eval` |
 | The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_no_source_file_can_run_text_as_code` |
 | A `git` program inside the analysed project is never run | `test_a_git_program_in_the_analysed_folder_never_runs` |
@@ -140,9 +156,9 @@ Every further decision is in [NOTES.md](NOTES.md), and the full rules are in [SP
 
 Measured on 19 December 2026 with Python 3.11 on one Windows laptop.
 
-- **Tests:** 1,088 tests pass, on Python 3.11 and 3.14 in CI.
-- **Slow fuzz run:** `python -m pytest -m slow` compares 120,000 random condition pairs with real Python. It found no wrong answer.
-- **Acceptance:** `bash scripts/acceptance.sh` makes a fresh clone and environment, runs all tests and then each command for real: `ACCEPTANCE PASSED in 512 s`.
+- **Tests:** 1,171 tests pass, on Python 3.11 and 3.14 in CI, where `python -m pytest` takes about 70 seconds.
+- **Slow fuzz run:** `python -m pytest -m slow` compares 120,000 random condition pairs with real Python, including the label, order and notes of the inputs shown. It found no wrong answer.
+- **Acceptance:** `bash scripts/acceptance.sh` makes a fresh clone and environment, runs all tests and then each command for real: `ACCEPTANCE PASSED in 512 s` on this laptop, with the 1,088 tests there were at the time.
 - **Real commits:** `python scripts/real_world.py --commits 500 --jobs 8 django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. It needs a clone of each project in the current folder, made with `git clone --no-checkout`.
 
 | Changed conditions | `SAME` | `DIFFERENT` | `MAYBE` | `UNKNOWN` | `UNSUPPORTED` |
