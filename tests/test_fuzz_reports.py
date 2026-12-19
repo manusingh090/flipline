@@ -598,6 +598,10 @@ def check_order(
 
 ONLY_NAN = re.compile(r"only if (.+) (is|are) NaN")
 ONLY_FRACTIONS = "only for fractions"
+# SPEC.md 5.4, on `SAME` only: see `oracle.orders_a_name` for when it is due.
+HOLDS_FOR_NUMBERS = (
+    "holds for int, float and bool, not checked for complex, Decimal or Fraction"
+)
 
 
 def check_notes(

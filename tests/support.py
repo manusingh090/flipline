@@ -37,6 +37,11 @@ JSON_KEYS = [
 
 WITNESS_KEYS = ["label", "witness", "old", "new", "replay"]
 
+# SPEC 5.4: the note of a SAME verdict for a pair that orders a name against a number.
+NUMBER_NOTE = (
+    "holds for int, float and bool, not checked for complex, Decimal or Fraction"
+)
+
 # A command line cannot carry a null byte, nor 1,000,000 characters on Windows or
 # Linux, so such arguments reach cli.main through stdin instead.
 STDIN_DRIVER = (

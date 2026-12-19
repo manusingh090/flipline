@@ -325,6 +325,7 @@ class Pair:
         self.unknowns: dict[str, str] = {}
         self.spellings: dict[str, set[str]] = {}  # per unknown key
         self.uses: dict[str, dict[str, CodeType]] = {}  # per root name
+        self.orders_a_name = False  # a reference ordered against a number (5.4)
         parsed = [ast.parse(text.strip(), mode="eval").body for text in (old, new)]
         self.empty_set_calls = not any(map(names_set, parsed))
         self.trees = (self._condition(parsed[0]), self._condition(parsed[1]))
@@ -356,7 +357,10 @@ class Pair:
                 if not step:  # Python evaluates nothing after a false step
                     reached = place + 2
                     break
-            elif _is_term(left) and _is_term(right) and not membership:
+                continue
+            if isinstance(op, ORDERING) and path(left if _is_term(left) else right):
+                self.orders_a_name = True
+            if _is_term(left) and _is_term(right) and not membership:
                 self._test(left, lambda term, op=op: _compare(term, op, term))
             elif _is_term(left):
                 self._test(
@@ -726,6 +730,64 @@ def find_disagreement(old: str, new: str) -> Disagreement | None:
 def unknown_parts(old: str, new: str) -> set[str]:
     """The unknown calls and opaque parts of a pair, by normalised text."""
     return set(Pair(old, new).unknowns)
+
+
+def orders_a_name(old: str, new: str) -> bool | None:
+    """Whether a `SAME` for the pair carries the note on numbers of SPEC.md 5.4.
+
+    It is due where a name, attribute or key is ordered against a number in a
+    comparison that is modelled, up to a false step between literals, after which
+    Python evaluates nothing (as for the uses of 3.2). None where the spec leaves
+    it open: an unknown call ordered against a number, or a reference ordered
+    inside an opaque part.
+    """
+    if Pair(old, new).orders_a_name:
+        return True
+    trees = [ast.parse(text.strip(), mode="eval") for text in (old, new)]
+    compares = (
+        n for tree in trees for n in ast.walk(tree) if isinstance(n, ast.Compare)
+    )
+    return None if any(map(_may_order, compares)) else False
+
+
+def _may_order(node: ast.Compare) -> bool:
+    terms = [node.left, *node.comparators]
+    for left, op, right in zip(terms, node.ops, terms[1:], strict=False):
+        try:
+            step = _literal_step(left, op, right)
+        except TypeError:
+            step = False  # Python stops there too, with the error
+        if step is False:
+            return False
+        if isinstance(op, ORDERING) and (
+            _ordered(left, right) or _ordered(right, left)
+        ):
+            return True
+    return False
+
+
+def _ordered(term: ast.expr, other: ast.expr) -> bool:
+    """A name, step or call against a number as written, even one that section 3
+    can't compute (`1 / 0`, `True + 1`, `1j`); a bare `True` is not one."""
+    named = isinstance(term, (ast.Name, ast.Attribute, ast.Subscript, ast.Call))
+    bare_bool = isinstance(other, ast.Constant) and isinstance(other.value, bool)
+    return (
+        named
+        and not measured(term)
+        and not literal(term)[0]
+        and not bare_bool
+        and _arithmetic(other)
+    )
+
+
+def _arithmetic(node: ast.expr) -> bool:
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (int, float, complex))
+    if isinstance(node, ast.UnaryOp):
+        return not isinstance(node.op, ast.Not) and _arithmetic(node.operand)
+    if isinstance(node, ast.BinOp):
+        return _arithmetic(node.left) and _arithmetic(node.right)
+    return is_float_call(node)
 
 
 def mirrored_parts(old: str, new: str) -> set[str]:

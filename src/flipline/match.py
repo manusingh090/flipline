@@ -12,11 +12,16 @@ from fractions import Fraction
 from functools import cache, partial
 from typing import Final, Literal
 
+from flipline.limits import MAX_DIGITS, without_long_numbers
+
 MODULE: Final = "<module>"
 MIN_RATIO: Final = Fraction(6, 10)
 MARGIN: Final = Fraction(1, 10)
+MAX_COMPARISONS: Final = 250_000
 # Keeps an upper limit above the exact ratio although floats are rounded.
 _ROUNDING: Final = 1e-9
+# What `read` puts in place of a number Python refuses.
+_LONG_NUMBER: Final = "_" * (MAX_DIGITS + 1)
 
 
 @dataclass(frozen=True)
@@ -45,14 +50,27 @@ def read(data: bytes) -> Source:
     """Collect every condition of a file; raise DoesNotParse if Python can't read it."""
     text = _decode(data)
     try:
+        tree = _module(text)
+    except SyntaxError as error:
+        if not error.msg.startswith("Exceeds the limit"):
+            raise DoesNotParse(error.lineno or 1) from None
+        # Python refuses whole numbers of over 4,300 digits. A name of the same length
+        # keeps every position, so each condition still shows its own text, which
+        # `check` then reports as UNSUPPORTED (SPEC.md 3.2).
+        try:
+            tree = _module(without_long_numbers(text, "_"))
+        except SyntaxError as again:
+            raise DoesNotParse(again.lineno or 1) from None
+    return _collect(text, tree)
+
+
+def _module(text: str) -> ast.Module:
+    try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            tree = ast.parse(text)
-    except SyntaxError as error:
-        raise DoesNotParse(error.lineno or 1) from None
+            return ast.parse(text)
     except (ValueError, MemoryError, RecursionError):
         raise DoesNotParse(1) from None
-    return _collect(text, tree)
 
 
 def _decode(data: bytes) -> str:
@@ -93,12 +111,15 @@ def _collect(source: str, tree: ast.AST) -> Source:
 def condition_text(source: str, test: ast.expr) -> str:
     """The normalised text of a condition, which `check` can read on its own."""
     try:
-        return ast.unparse(test)
+        text = ast.unparse(test)
     except (ValueError, RecursionError):
         # unparse can't write ints of over 4,300 digits; the source is just as exact.
+        text = _LONG_NUMBER
+    if _LONG_NUMBER in text:
         segment = ast.get_source_segment(source, test)
         assert segment is not None
         return f"({segment})"
+    return text
 
 
 def by_function(conditions: tuple[Found, ...]) -> dict[str, list[Found]]:
@@ -221,7 +242,14 @@ def _last_pair(old: list[Found], new: list[Found]) -> list[tuple[Found, Found]]:
 def _tree(text: str) -> ast.expr | None:
     try:
         return ast.parse(text, mode="eval").body
-    except (SyntaxError, ValueError, MemoryError, RecursionError):
+    except SyntaxError as error:
+        if not error.msg.startswith("Exceeds the limit"):
+            return None
+        # A row of zeros of any length is a number Python reads: still a literal
+        # for the shape rule, and every other part stays as written.
+        readable = without_long_numbers(text, "0")
+        return None if readable == text else _tree(readable)
+    except (ValueError, MemoryError, RecursionError):
         return None
 
 
@@ -277,6 +305,10 @@ def _whole_parts(text: str) -> set[str]:
 
 
 def _similar_pairs(old: list[Found], new: list[Found]) -> list[tuple[Found, Found]]:
+    # Thousands of conditions on one name, all edited, take minutes to compare
+    # and still pair nothing: so many look alike that none is 0.1 ahead (SPEC.md 7).
+    if len(old) * len(new) > MAX_COMPARISONS:
+        return []
     # Comparing two texts is slow, so most pairs are ruled out by a cheap upper limit.
     old_letters = [Counter(found.text) for found in old]
     new_letters = [Counter(found.text) for found in new]

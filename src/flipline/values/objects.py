@@ -11,6 +11,7 @@ from flipline.parse import Attribute, Key, Reference, Use
 from flipline.values.ranking import (
     Built,
     FalseObject,
+    holds_false,
     ranked,
     ranked_with_built,
     replay,
@@ -139,7 +140,8 @@ def _built(
     rank = sum(child.rank for child in children.values())
     inner = [child for child in children.values() if isinstance(child, Built)]
     missing += sum(child.missing for child in inner)
-    has_false = false or any(child.has_false for child in inner)
+    # A plain F() child counts too: SPEC.md 6.1 says "anywhere in them".
+    has_false = false or any(holds_false(child) for child in children.values())
     if has_keys:
         keys = {s.value: v for s, v in children.items() if isinstance(s, Key)}
         items = ", ".join(f"{replay(key)}: {v.replay}" for key, v in keys.items())
