@@ -5,9 +5,11 @@ Labels (SPEC.md 5.5), the choice of witnesses (6.1), their order (5.6) and the
 Where the spec leaves a question open, every reading of it is accepted.
 """
 
+import ast
+import functools
 import itertools
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from types import SimpleNamespace
 
@@ -197,6 +199,171 @@ def _is_plain(text: str) -> bool:
     return text.isascii() and text.isalnum()
 
 
+# --- candidates that the spec fixes (4.1 to 4.9) -----------------------------
+
+
+@functools.cache
+def use(text: str) -> tuple[type[ast.cmpop] | None, bool, ast.expr | None]:
+    """The operator of a test, whether it is of `len()`, and the other side."""
+    node = ast.parse(text, mode="eval").body
+    if not isinstance(node, ast.Compare):
+        return None, isinstance(node, ast.Call), None
+    left, right = node.left, node.comparators[0]
+    terms = [term for term in (left, right) if isinstance(term, (ast.Name, ast.Call))]
+    others = [term for term in (left, right) if term not in terms]
+    measured = isinstance(terms[0], ast.Call)
+    return type(node.ops[0]), measured, others[0] if others else None
+
+
+def fixed_values(variable: oracle.Variable, is_call: bool = False) -> list[object]:
+    """Candidates that every reading of section 4 gives, simplest first.
+
+    Left out: a value inside a gap, the text that equals no literal, the dict with
+    none of the keys, and `True` and `False` for a name used alone that also has
+    attributes or keys. The spec does not say which ones they are.
+    """
+    if variable.yes_no_only:
+        return [False, True]
+    uses = [use(text) for text in variable.tests]
+    alone = any(op is None and not measured for op, measured, _ in uses)
+    if not all(op is None and not measured for op, measured, _ in uses):
+        found = _fixed_for_uses(variable, uses, alone, is_call)
+    else:
+        found = [] if variable.children else [False, True]
+    if variable.children:
+        found += [None, *_fixed_objects(variable)]
+    return _simplest_first({shape(value): value for value in found}.values())
+
+
+def _simplest_first(values: Iterable[object]) -> list[object]:
+    def key(value: object) -> tuple[float, float]:
+        place = kind(value)
+        size: float = 0
+        if isinstance(value, str):
+            size = len(value)
+        elif isinstance(value, (int, float)) and abs(value) < 1e300:
+            size = abs(value)
+        return 4.5 if place is None else place, size
+
+    return sorted(values, key=key)
+
+
+def _fixed_for_uses(
+    variable: oracle.Variable, uses: list, alone: bool, is_call: bool
+) -> list[object]:
+    plain = [(op, other) for op, measured, other in uses if not measured]
+    ops = {op for op, _ in plain}
+    equality = bool(ops & set(oracle.EQUALITY))
+    compared = [
+        value
+        for op, other in plain
+        if op not in (ast.Is, ast.IsNot)
+        for value in oracle.literals_of(other)
+    ]
+    texts = [value for value in compared if isinstance(value, str)]
+    literals = {shape(value) for value in compared}
+    empty = any(op in (ast.In, ast.NotIn) and not other.elts for op, other in plain)
+    singletons = not is_call and literals & {"None", "True", "False"}
+    found: list[object] = []
+    if variable.numbers:  # 4.1
+        found += [-math.inf, math.inf, 0, math.nan]
+    for number in variable.numbers:
+        found.append(number)
+        if isinstance(number, int):
+            found += [number - 1, number + 1]
+        else:
+            found += [math.nextafter(number, side) for side in (-math.inf, math.inf)]
+    if texts:  # 4.2
+        found += [*texts, ""]
+    identity = [other for op, other in plain if op in (ast.Is, ast.IsNot)]
+    if alone or equality or identity or singletons or (empty and not is_call):  # 4.3
+        found += [None, True, False, 0, ""]
+    if equality:
+        found.append(math.nan)
+    ordering = bool(ops & set(oracle.ORDERING))
+    if ordering:  # 4.4
+        found.append("a")
+    if any(oracle.literal(other)[1] is not None for other in identity):
+        found.append(1)
+    if variable.in_set:
+        found.append([])
+    sizes = set()
+    if variable.measured:  # 4.5
+        for length in variable.lengths:
+            if abs(length) <= oracle.MAX_LENGTH:
+                near = math.floor(length)
+                sizes |= {size for size in (near - 1, near, near + 1) if size >= 0}
+        found += [None, 1, "", *(some_text(variable, size) for size in sorted(sizes))]
+    if is_call:
+        return found
+    if "True" in literals:  # 4.9
+        found.append(2)
+    if variable.in_set and alone:
+        found.append([0])
+    if variable.in_set and variable.measured:
+        found += [SimpleNamespace(), *([0] * size for size in sorted(sizes))]
+    if variable.measured and ordering:
+        found.append(object())
+    if "" in texts and (alone or variable.measured):
+        found.append(())
+    return found
+
+
+def some_text(variable: oracle.Variable, size: int) -> str:
+    """A text of this length that stands for the one Flipline made.
+
+    Its letters are not the same, but nothing here may depend on them: they are
+    never plain, so `compare` does not use them, and `is_made_up` finds them.
+    """
+    texts = (letter * size for letter in UNUSUAL)
+    return next(text for text in texts if not text or text not in variable.texts)
+
+
+def is_made_up(value: object) -> bool:
+    return isinstance(value, str) and value != "" and set(value) <= set(UNUSUAL)
+
+
+def _fixed_objects(variable: oracle.Variable) -> list[object]:
+    found: list[object] = []
+    (is_key,) = {step[0] == "key" for step in variable.children}
+    choices = [
+        [(step[1], value) for value in fixed_values(child)]
+        for step, child in variable.children.items()
+    ]
+    for absent in oracle.missing_patterns(len(choices)):
+        kept = [options for i, options in enumerate(choices) if i not in absent]
+        for items in simplest_combinations(kept, MAX_FIXED_OBJECTS):
+            named = {name: value for name, value in items}
+            found.append(
+                named
+                if is_key
+                else SimpleNamespace(**{str(name): v for name, v in named.items()})
+            )
+    return [*found, {}] if is_key else found
+
+
+def simplest_combinations(choices: list[list], limit: int) -> Iterator[tuple]:
+    """All combinations, leaving out the last options if there are too many."""
+    choices = [list(options) for options in choices]
+    while math.prod(len(options) for options in choices) > limit:
+        max(choices, key=len).pop()
+    return itertools.product(*choices)
+
+
+def fixed_cases(pair: oracle.Pair) -> list[Case]:
+    """Disagreements that Flipline must find too, whatever else it tries."""
+    calls = set(pair.unknowns.values())
+    choices = [
+        fixed_values(variable, is_call=name in calls)
+        for name, variable in pair.variables.items()
+    ]
+    cases = (
+        run_both(pair, dict(zip(pair.variables, chosen, strict=True)))
+        for chosen in simplest_combinations(choices, MAX_FIXED)
+    )
+    return [case for case in cases if case.old != case.new]
+
+
 # --- each check catches a mistake --------------------------------------------
 
 
@@ -251,3 +418,24 @@ def test_objects_are_compared_by_their_children(
     pair = oracle.Pair("x.a", "x.b > 1")
     values = [{"x": oracle.rebuild(text)} for text in (simple, other)]
     assert compare(pair, *values) == (-1 if decided else None)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("x", "False, True"),
+        ("x is None", "False, True, 0, '', None"),
+        ("x is True", "False, True, 0, 1, '', None"),
+        ("x > 5", "0, 4, 5, 6, 'a', -inf, inf, nan"),
+        ("x in {'b'}", "'', 'b', []"),
+        ("x == True", "False, True, 0, 2, '', None, nan"),
+        ("x in ()", "False, True, 0, '', None"),
+        ("len(x) and x in {'b'} ", "1, '', 'b', None, [], N{}"),
+        ("x.a", "None, N{'a': False}, N{'a': True}, N{}"),
+        ("x['a']", "None, {'a': False}, {'a': True}, {}"),
+    ],
+)
+def test_fixed_values_follow_section_4(text: str, expected: str) -> None:
+    variable = oracle.Pair(text, "True").variables["x"]
+    found = ", ".join(shape(value) for value in fixed_values(variable))
+    assert found == expected
