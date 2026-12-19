@@ -61,4 +61,12 @@ def _unhashable_values(uses: Sequence[Use], lengths: Sequence[int]) -> list[obje
         values.append(SimpleNamespace())  # true, but with no length and no hash
     if any(use.kind == "truth" for use in uses):
         values.append([0])
+    if any(use.in_dict for use in uses) and not all(
+        use.in_dict for use in uses if use.in_set
+    ):
+        # A set can't be hashed for `{}`, but a set looks it up as a frozenset:
+        # `set() in {}` raises TypeError where `set() in {1}` is False.
+        values += [set(range(length)) for length in {0, *lengths}]
+        if any(use.kind == "truth" for use in uses):
+            values.append({0})
     return values

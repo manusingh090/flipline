@@ -7,7 +7,9 @@ from typing import Final
 from flipline.verdicts import Err, Outcome, Witness
 from flipline.witness import FALSE_CLASS, evaluation, holds_false_object
 
-_TAKEN: Final = frozenset({"types", "N", "pytest", "bool", "float", "object"})
+_TAKEN: Final = frozenset(
+    {"types", "N", "pytest", "bool", "float", "object", "set", "range"}
+)
 
 _HEADER: Final = '''"""Regression tests written by `flipline check`, one per witness it showed."""
 

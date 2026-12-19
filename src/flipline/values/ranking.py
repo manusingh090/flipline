@@ -92,6 +92,8 @@ def replay(value: object) -> str:
         return quoted(value)
     if isinstance(value, list) and len(value) > _SHOWN_LENGTH:
         return f"[0] * {len(value)}"
+    if isinstance(value, set) and len(value) > _SHOWN_LENGTH:
+        return f"set(range({len(value)}))"
     if isinstance(value, float) and not math.isfinite(value):
         return f'float("{value}")'
     if isinstance(value, int) and value.bit_length() > 10_000:
@@ -135,4 +137,4 @@ def _size(value: object) -> float:
         return 0
     if isinstance(value, (int, float)):
         return abs(value)  # an int too large for a float still compares exactly
-    return len(value) if isinstance(value, (str, list)) else 0
+    return len(value) if isinstance(value, (str, list, set)) else 0

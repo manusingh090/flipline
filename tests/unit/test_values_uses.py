@@ -7,7 +7,7 @@ import pytest
 from flipline.evaluate import evaluate_model
 from flipline.parse import Use, parse, parse_pair
 from flipline.values.uses import values_for_uses
-from flipline.verdicts import Value
+from flipline.verdicts import Err, Ok, Value
 
 
 def uses_in(*sources: str) -> list[Use]:
@@ -86,6 +86,40 @@ def test_set_membership_with_truthiness_adds_a_truthy_unhashable_value() -> None
 def test_set_membership_with_len_adds_unhashable_values_of_each_length() -> None:
     assert {"[]", "[0, 0]", "[0, 0, 0]", "[0, 0, 0, 0]", "N()"} <= set(
         texts("len(x) > 3 and x in {1, 2}")
+    )
+
+
+@pytest.mark.parametrize(
+    ("sources", "wanted"),
+    [
+        (("x in {}", "x in set()"), {"set()"}),
+        (("x in {}", "x in {1}"), {"set()"}),
+        (("x not in {}", "x and x in {None}"), {"set()", "{0}"}),
+        (("len(x) == 2 and x in {}", "x in {1}"), {"set()", "{0, 1}"}),
+        (("len(x) == 30 and x in {}", "x in {1}"), {"set(range(30))"}),
+    ],
+)
+def test_an_empty_dict_beside_a_set_adds_sets(
+    sources: tuple[str, ...], wanted: set[str]
+) -> None:
+    assert wanted <= set(texts(*sources))
+
+
+@pytest.mark.parametrize(
+    "sources", [("x in {}",), ("x in {}", "x not in {}"), ("x in set()", "x in {1}")]
+)
+def test_no_sets_without_both_an_empty_dict_and_a_set(sources: tuple[str, ...]) -> None:
+    assert not any("set" in text or "{" in text for text in texts(*sources))
+
+
+def test_sets_tell_an_empty_dict_from_an_empty_set_as_python_does() -> None:
+    old, new = parse("not x and x in {}"), parse("not x and x in set()")
+    assert (
+        evaluate_model(old, {"x": set()}, {}),
+        evaluate_model(new, {"x": set()}, {}),
+    ) == (
+        Err("TypeError"),
+        Ok(False),
     )
 
 

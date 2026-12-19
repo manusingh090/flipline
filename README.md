@@ -274,7 +274,7 @@ The tests cover `NaN`, crashes from short-circuiting, huge numbers, hostile inpu
 - Arithmetic on literals (`1 / 0`, `2**64`) and chains with a comparison of two literals (`x < 1 < 2`) are treated as a fixed yes/no without error, although `1 / 0` always fails. Test: `test_not_handled_arithmetic_on_literals`.
 - Conditions rewritten so much that their texts are less than 0.6 alike, unless they have the same parts in another order or are the only ones left and share a part: `diff` lists them as removed and added, and `blame` says `possibly rewritten`. Tests: `test_not_handled_conditions_rewritten_beyond_pairing`, `test_a_rewritten_condition_names_what_it_may_come_from`.
 - Over the budget, nothing is tried if one name alone has more than 50,000 values, such as an object with 15 attributes: the answer is `UNKNOWN`. Test: `test_over_budget_nothing_is_tried_for_a_very_long_list`.
-- `b if a else c`, `x > float("nan")`, and membership in a dict, an empty collection, a text or a list of lists (`x in {"a": 1}`, `x in {}`, `x in set()`, `x in ""`, `x in [[]]`), and `x == []`: each is treated as one fixed yes/no answer, so the result is `SAME` with that assumption printed, or `MAYBE`. Test: `test_not_handled_parts_treated_as_a_fixed_answer`.
+- `b if a else c`, `x > float("nan")`, and membership in a dict, a text or a list of lists (`x in {"a": 1}`, `x in ""`, `x in [[]]`), and `x == []`: each is treated as one fixed yes/no answer, so the result is `SAME` with that assumption printed, or `MAYBE`. Test: `test_not_handled_parts_treated_as_a_fixed_answer`.
 
 What Flipline prints for each of the last ones is in [docs/TESTS.md](docs/TESTS.md#not-handled-the-real-output-of-each).
 

@@ -28,7 +28,10 @@ _FALSE_TEXTS: Final = frozenset({"None", "0", '""', "False"})
 
 # Names the replay program itself uses.
 REPLAY_NAMES: Final = frozenset(
-    {"types", "N", "r", "print", "bool", "type", "Exception", "float", "object"}
+    {
+        *("types", "N", "r", "print", "bool", "type", "Exception", "float"),
+        *("object", "set", "range"),
+    }
 )
 
 _PRELUDE: Final = (
