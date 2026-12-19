@@ -63,7 +63,13 @@ def test_every_file_the_page_loads_exists() -> None:
         *re.findall(r'new Worker\("([^"]+)"', script),
         *re.findall(r'load\("([^"]+)"', worker),
     ]
-    assert len(loaded) == 4
+    assert sorted(loaded) == [
+        "flipline_bundle.json",
+        "playground.js",
+        "playground.py",
+        "timeline_examples.json",
+        "worker.js",
+    ]
     assert [name for name in loaded if not (DOCS / name).is_file()] == []
     ids = set(re.findall(r'\bid="([^"]+)"', page))
     assert set(re.findall(r'\bel\("([^"]+)"\)', script)) <= ids
