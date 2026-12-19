@@ -183,3 +183,13 @@ def test_line_numbers_that_are_not_plain_digits(
     argv = ["blame", f"a.py:{line}", "--case", "x=1", "--repo", str(tmp_path)]
     assert cli.main(argv) == 64
     assert "expected FILE:LINE" in capsys.readouterr().err
+
+
+def test_a_test_file_that_cannot_be_written_exits_73(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "missing" / "test_x.py"
+    argv = ["check", "x > 18", "x >= 18", "--emit-test", str(target)]
+    assert cli.main(argv) == 73
+    err = capsys.readouterr().err
+    assert err.startswith(f"error: cannot write {target}: ")
