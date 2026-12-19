@@ -263,8 +263,10 @@ In both forms, for each changed `.py` file (max 5 MB), read both versions with `
 **Pairing, per function:**
 
 1. Pair conditions whose normalised text (`ast.unparse`) is identical. If one text occurs several times, pair by order only when old and new have the same count; otherwise `UNKNOWN: duplicate conditions`.
-2. Pair the rest by `difflib.SequenceMatcher(None, a, b).ratio()` on normalised text: a pair is accepted only if its ratio is ≥ 0.6 and beats every other candidate for either side by ≥ 0.1.
-3. Unpaired conditions are listed as `removed` / `added`. If both sides of a function have unpaired conditions, add `UNKNOWN: ambiguous condition match`.
+2. Pair conditions that have the same parts in another order: the operands of every `and` and `or`, flattened and sorted by text, are equal. Only if that form occurs once among the unpaired conditions on each side.
+3. Pair the rest by `difflib.SequenceMatcher(None, a, b).ratio()` on normalised text: a pair is accepted only if its ratio is ≥ 0.6 and beats every other candidate for either side by ≥ 0.1.
+4. If one unpaired condition is left on each side of the function and both contain the same comparison or operand, pair them.
+5. Unpaired conditions are listed as `removed` / `added`. If both sides of a function have unpaired conditions, add `UNKNOWN: ambiguous condition match`.
 
 Each pair with different text is run through `check` and reported with file, new line number, old text, new text and the verdict. An `UNSUPPORTED` or `UNKNOWN` pair is reported the same way, with its reason line in place of a witness. Identical pairs are not reported. A file over 5 MB is reported as `skipped: file too large`; a file that does not parse as `skipped: does not parse at line <l>`; other files are still processed.
 
@@ -293,7 +295,7 @@ The line refers to the file at `--rev` (default `HEAD`). The line must be the li
 
 1. If the repo is shallow (`git rev-parse --is-shallow-repository`), return `UNKNOWN: history truncated, run git fetch --unshallow`.
 2. List commits that touched the file, newest first, following first parents and renames (`git log --first-parent --follow --format=%H %cs -- <file>`), max 2,000.
-3. At each commit, find the same condition: same enclosing function qualified name, then the same pairing rule as `diff` (identical text first, then ratio ≥ 0.6 with a 0.1 margin) against the condition tracked from the newer commit.
+3. At each commit, find the same condition: same enclosing function qualified name, then the same pairing rules as `diff` (section 7: identical text, the same parts, ratio ≥ 0.6 with a 0.1 margin, the only one left) against the condition tracked from the newer commit.
 4. Evaluate the case on it. An outcome different from the next newer commit's is a flip.
 5. A condition at some commit that contains an unknown call is evaluated with the answer given in `--case` by exact call text (`'is_valid(x)=True'`). If the case gives no answer for it, the walk stops there with `UNKNOWN: needs an answer for is_valid(x) at <commit>`, naming every missing call, so the user can rerun with it. If a condition at an older commit needs a name that the case does not give, the walk stops there with `UNKNOWN: needs a value for limit at <commit>` (row 112). A condition that is `UNSUPPORTED` at a commit stops the walk there with reason `unsupported at <commit>: <what>`.
 6. Stop with a reason when: the condition was introduced (found in no older commit — `introduced`), the function is gone (`UNKNOWN: condition moved`), the file is missing (`file not present`), the match is ambiguous (`UNKNOWN: ambiguous condition match`), or the limit is reached.
@@ -518,6 +520,8 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 119 | `1 < "a"` | `False` | DIFFERENT crash, old `ERROR(TypeError)`, new `False` |
 | 120 | `v0 or v1 or ... or v19` (20 names) | `v0` | DIFFERENT, not `UNKNOWN`, with no `only if` note |
 | 121 | `s not in (0, None) and not s and len(s) == 0` | `s not in (0, None) and not s` | DIFFERENT crash, witness s=F() |
+| 122 | diff: a commit changes `x is not None and x.flag` to `x.flag and x is not None` | — | paired by the same parts: DIFFERENT crash, witness x=None, exit 1 |
+| 123 | blame across that commit with `--case 'x=None'` | — | `answer flipped` at that commit, exit 1 |
 
 Any bug found later (by fuzzing or review) becomes a new numbered row and test.
 
