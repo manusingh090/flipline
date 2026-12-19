@@ -29,7 +29,7 @@ addopts = "--strict-markers -m 'not slow'"
 markers = ["slow: long fuzz runs, excluded by default; run with -m slow"]
 
 [tool.ruff]
-extend-exclude = ["*.md"]
+extend-exclude = ["*.md", "tests/fixtures"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["flipline"]

@@ -8,7 +8,7 @@ import traceback
 from pathlib import Path
 from typing import NoReturn
 
-from flipline import compare
+from flipline import blame, compare, diff
 from flipline.emit import regression_tests
 from flipline.errors import (
     EXIT_INTERNAL,
@@ -85,14 +85,27 @@ def _emit(path: Path, verdict: Verdict, old: str, new: str) -> None:
     print(f"wrote {count} test{'s' * (count > 1)} to {path}", file=sys.stderr)
 
 
+def _run_diff(args: argparse.Namespace) -> int:
+    result = diff.diff(args.repo, args.revisions)
+    if args.json:
+        print_json(diff.diff_json(result))
+    else:
+        print("\n".join(diff.diff_lines(result)))
+    return result.exit_code
+
+
+def _run_blame(args: argparse.Namespace) -> int:
+    result = blame.blame(args.repo, args.location, args.case, args.rev)
+    if args.json:
+        print_json(blame.blame_json(result))
+    else:
+        print("\n".join(blame.blame_lines(result)))
+    return result.exit_code
+
+
 def print_json(data: object) -> None:
     """Print JSON the same way for every command."""
     print(json.dumps(data, indent=2, ensure_ascii=False))
-
-
-def _not_implemented(args: argparse.Namespace) -> int:
-    print("not implemented", file=sys.stderr)
-    return EXIT_INTERNAL
 
 
 def _common_options() -> _Parser:
@@ -152,46 +165,46 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     check.set_defaults(run=_run_check)
 
-    diff = commands.add_parser(
+    diff_command = commands.add_parser(
         "diff",
         parents=[common],
         allow_abbrev=False,
         help="what did a commit change in its conditions?",
         description="Show how conditions changed in a commit or between two revisions.",
     )
-    diff.add_argument(
+    diff_command.add_argument(
         "revisions",
         metavar="COMMIT|REV1..REV2",
         help="a commit, compared with its first parent, or two revisions",
     )
-    _add_repo_option(diff)
-    diff.set_defaults(run=_not_implemented)
+    _add_repo_option(diff_command)
+    diff_command.set_defaults(run=_run_diff)
 
-    blame = commands.add_parser(
+    blame_command = commands.add_parser(
         "blame",
         parents=[common],
         allow_abbrev=False,
         help="at which commits did the answer for one case flip?",
         description="Show the commits where a condition's answer for one case flipped.",
     )
-    blame.add_argument(
+    blame_command.add_argument(
         "location",
         metavar="FILE:LINE",
         help="the line of an if, elif or while keyword",
     )
-    blame.add_argument(
+    blame_command.add_argument(
         "--case",
         required=True,
         metavar="ASSIGNMENTS",
         help="the case to follow, as comma-separated name=value",
     )
-    _add_repo_option(blame)
-    blame.add_argument(
+    _add_repo_option(blame_command)
+    blame_command.add_argument(
         "--rev",
         default="HEAD",
         help="revision FILE:LINE refers to (default: %(default)s)",
     )
-    blame.set_defaults(run=_not_implemented)
+    blame_command.set_defaults(run=_run_blame)
     return parser
 
 
