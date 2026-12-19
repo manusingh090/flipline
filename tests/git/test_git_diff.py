@@ -399,3 +399,73 @@ def test_similarity_pairs_up_to_250000_comparisons(
         assert (code, verdicts) == (1, {"DIFFERENT": count})
     else:
         assert (code, verdicts) == (3, {"None": 2 * count, "UNKNOWN": 1})
+
+
+def test_format_github_writes_a_command_for_each_condition_to_look_at(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # g is SAME, so it gets no line.
+    repo.commit({"a.py": module(f="x > 5", g="x > 1", h="ok(x) and y", k="x < 0")})
+    repo.commit(
+        {
+            "a.py": module(
+                f="x >= 5", g="x > 1 or x > 2", h="ok(x) or y", k="x < 0 and (y := 1)"
+            )
+        }
+    )
+    code, out = run(capsys, repo, "HEAD", "--format", "github")
+    assert code == 1
+    assert out.splitlines() == [
+        "::warning file=a.py,line=2,title=Flipline%3A DIFFERENT::"
+        + "x > 5 -> x >= 5 differs for x=5 (False -> True)",
+        "::notice file=a.py,line=12,title=Flipline%3A MAYBE::"
+        + "ok(x) and y -> ok(x) or y may differ for y=True, ok(x)=False"
+        + " (False -> True)",
+        "::notice file=a.py,line=17,title=Flipline%3A UNSUPPORTED::"
+        + "x < 0 -> x < 0 and (y := 1): :=: y := 1 at line 1, column 12",
+    ]
+
+
+def test_format_github_cannot_be_written_into_by_the_analysed_code(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A file name and a condition that try to end the command and start their own.
+    name = "a\n::error::x,line=1.py"
+    big = "9" * 4301
+    sources = [
+        module(f='x == "::error::y"'),
+        module(f=f'x == "::error::y" or (x ==\n        {big})'),
+    ]
+    for source in sources:
+        blob = repo.git_with_input(source.encode(), "hash-object", "-w", "--stdin")
+        entry = f"100644,{blob},{name}"
+        repo.git(
+            "-c",
+            "core.protectNTFS=false",
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            entry,
+        )
+        # Not `repo.commit`: its `git add --all` would remove the file again.
+        repo.git("commit", "--quiet", "-m", "change")
+    code, out = run(capsys, repo, "HEAD", "--format", "github")
+    assert code == 4
+    (line,) = out.splitlines()
+    assert line.startswith(
+        "::notice file=a%0A%3A%3Aerror%3A%3Ax%2Cline=1.py,line=2,"
+        "title=Flipline%3A UNSUPPORTED::"
+    )
+    assert "%0A        999" in line and "\n" not in line
+
+
+@pytest.mark.parametrize("options", [["--json"], ["--format", "github", "--json"]])
+def test_format_github_and_json_together_are_refused(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str], options: list[str]
+) -> None:
+    repo.commit({"a.py": module(f="x > 5")})
+    if options == ["--json"]:
+        options = ["--json", "--format", "github"]
+    code, out = run(capsys, repo, "HEAD", *options)
+    assert code == 64
+    assert "--format github can't be combined with --json" in out
