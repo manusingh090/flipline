@@ -445,3 +445,7 @@ Flipline was built with Claude Code. The rules the sessions followed are in [doc
 ## Team
 
 [manusingh090](https://github.com/manusingh090)
+
+## Licence
+
+Flipline is under the [MIT licence](LICENSE). The files in `tests/fixtures` come from Celery and Django and keep their own licences, which are next to them.
