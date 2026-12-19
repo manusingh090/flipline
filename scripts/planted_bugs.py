@@ -106,9 +106,23 @@ BUGS = [
     Bug(
         "a pair over the budget counts as the same",
         "compare.py",
-        'return Verdict("UNKNOWN", None, (), f"over budget ({total} cases)")',
-        'return Verdict("SAME", None, (), None, cases_checked=0)',
+        'over_budget = Verdict("UNKNOWN", None, (), f"over budget ({total} cases)")',
+        'over_budget = Verdict("SAME", None, (), None, cases_checked=0)',
         (HOSTILE,),
+    ),
+    Bug(
+        "a pair over the budget is not searched at all",
+        "compare.py",
+        "        if max(lengths) > limit:\n            return over_budget",
+        "        return over_budget",
+        (f"{MATRIX}120_short_search_over_budget",),
+    ),
+    Bug(
+        "an operand made only of literals is treated as unknown",
+        "parse.py",
+        "            case _ if _is_fixed_literal(node):",
+        "            case ast.Constant(value=bool()):",
+        (f"{MATRIX}116_constant", f"{MATRIX}119_constant_comparison_raises"),
     ),
     Bug(
         "the assumption about an unknown call is not printed",
