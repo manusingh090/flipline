@@ -2,6 +2,7 @@ import pytest
 
 from flipline.compare import check
 from flipline.errors import InputError
+from flipline.types import Err, Ok
 from flipline.witness import assignments
 
 
@@ -176,3 +177,24 @@ def test_a_comparison_written_both_ways_is_an_assumption(
     assert verdict.kind == "SAME"
     found = [text for text in verdict.assumptions if "gives the same answer" in text]
     assert found == mirrored
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("0", "False"), ("x and 0", "False"), ("1 < 2", "True"), ("-1", "True")],
+)
+def test_literals_are_answered_exactly(old: str, new: str) -> None:
+    verdict = check(old, new)
+    assert (verdict.kind, verdict.assumptions) == ("SAME", ())
+
+
+@pytest.mark.parametrize("old", ["1 < 'a'", "[] in {1}", "{[]}"])
+def test_a_literal_that_raises_is_a_crash(old: str) -> None:
+    verdict = check(old, "False")
+    assert verdict.kind == "DIFFERENT"
+    assert verdict.witness is not None
+    assert (verdict.witness.old, verdict.witness.new) == (
+        Err("TypeError"),
+        Ok(False),
+    )
+    assert verdict.witness.label == "crash"
