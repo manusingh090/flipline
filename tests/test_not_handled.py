@@ -6,6 +6,8 @@ Items that a matrix row already shows are not repeated here.
 """
 
 import ast
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -178,3 +180,74 @@ def test_not_handled_parts_treated_as_a_fixed_answer(tmp_path: Path, part: str) 
     if part == "x in {}":
         # Why it is not simply False.
         assert real(part, x=[]) == "TypeError"
+
+
+# Exact values strictly between 1.0 and the next float, where no float lies (4.1).
+BETWEEN_FLOATS = ("x > 1.0", "x >= 1.0000000000000002")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "value"),
+    [
+        ("x == 1 or x > 1", "x >= 1", 1 + 0j),
+        ("x == x and x >= 1", "x >= 1", Decimal("NaN")),
+        (*BETWEEN_FLOATS, Fraction(1) + Fraction(1, 2**60)),
+        (*BETWEEN_FLOATS, Decimal("1.0000000000000001")),
+    ],
+    ids=["complex", "decimal_nan", "fraction", "decimal"],
+)
+def test_not_handled_other_number_types(
+    tmp_path: Path, old: str, new: str, value: object
+) -> None:
+    result = check(old, new, cwd=tmp_path, verdict="SAME")
+    assert result.data["assumptions"] == []
+    assert real(old, x=value) != real(new, x=value)
+
+
+OUTSIDE_IF = {
+    "assert": "def f(x):\n    assert x {} 3\n    return x\n",
+    "comprehension": "def f(y):\n    return [i for i in y if i {} 3]\n",
+    "conditional_value": "def f(x):\n    return 1 if x {} 3 else 0\n",
+    "match_guard": (
+        "def f(x):\n    match x:\n        case int() if x {} 3:\n"
+        "            return 1\n    return 0\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("source", OUTSIDE_IF.values(), ids=OUTSIDE_IF.keys())
+def test_not_handled_conditions_outside_if_elif_while(repo: Repo, source: str) -> None:
+    repo.commit({"a.py": source.format(">")})
+    repo.commit({"a.py": source.format(">=")})
+    result = repo.diff("HEAD")
+    assert (result.code, result.out) == (0, "no if, elif or while condition changed\n")
+
+
+# Section 3.1: arithmetic makes an operand opaque even when it has only literals,
+# and a chain that compares two literals breaks the one-reference rule of section
+# 3, so the whole chain is one opaque part. `2 ** 64 > x` is already in the order
+# of 3.1, so its key is its own text. The verdicts follow the MAYBE rule of 5.4.
+@pytest.mark.parametrize(
+    ("old", "new", "part", "verdict", "values"),
+    [
+        ("x and 1 / 0 > 0", "x", "1 / 0 > 0", "MAYBE", {"x": True}),
+        ("1 / 0 and x", "x and 1 / 0", "1 / 0", "SAME", {"x": False}),
+        ("2 ** 64 > x", "x < 18446744073709551616", "2 ** 64 > x", "MAYBE", None),
+        ("x < 1 < 2", "x < 1", "x < 1 < 2", "MAYBE", None),
+    ],
+    ids=["division_by_zero", "division_reordered", "power", "chain_of_literals"],
+)
+def test_not_handled_arithmetic_on_literals(
+    tmp_path: Path,
+    old: str,
+    new: str,
+    part: str,
+    verdict: str,
+    values: dict[str, object] | None,
+) -> None:
+    result = check(old, new, cwd=tmp_path, verdict=verdict)
+    assert_assumes(result, part)
+    if values is not None:
+        # The assumption is wrong here: real Python raises on one side only.
+        assert real(old, **values) != real(new, **values)
+        assert "ZeroDivisionError" in (real(old, **values), real(new, **values))

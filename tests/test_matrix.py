@@ -29,7 +29,9 @@ from support import (
     is_nan,
     json_program,
     outcome,
+    python_outcome,
     run_cli,
+    run_replay,
     run_twice,
     same_value,
 )
@@ -1147,6 +1149,36 @@ def test_case_99_unsupported_pair(repo: Repo) -> None:
     assert ":=" in pair.verdict_line
 
 
+GUARD_FIRST = "x is not None and x.flag"
+GUARD_LAST = "x.flag and x is not None"
+
+
+def test_case_122_same_parts_in_another_order(repo: Repo) -> None:
+    # Section 7, rule 2: the `and` operands sorted by text are equal, so the two
+    # conditions pair up. With x=None the guard now runs after `x.flag`.
+    repo.commit({"a.py": module(f=GUARD_FIRST)})
+    repo.commit({"a.py": module(f=GUARD_LAST)})
+    result = repo.diff("HEAD")
+    assert result.code == 1, result.text
+    (pair,) = reported_pairs(result.out)
+    assert (pair.file, pair.line, pair.function) == ("a.py", 2, "f")
+    assert (pair.old, pair.new) == (GUARD_FIRST, GUARD_LAST)
+    assert pair.verdict_line.startswith("DIFFERENT (crash)")
+    assert "ambiguous" not in result.out
+
+    as_json = repo.diff("HEAD", "--json")
+    assert as_json.code == 1
+    (item,) = json_items(as_json.json)
+    assert (item["verdict"], item["label"]) == ("DIFFERENT", "crash")
+    assert set(item["witness"]) == {"x"}
+    assert same_value(item["witness"]["x"], None)
+    reported = outcome(item["old"]), outcome(item["new"])
+    assert reported == ("False", "AttributeError")
+    assert run_replay(json_program(item["replay"]), repo.path.parent) == reported
+    assert python_outcome(GUARD_FIRST, item["witness"]) == reported[0]
+    assert python_outcome(GUARD_LAST, item["witness"]) == reported[1]
+
+
 # --- blame (section 8) ------------------------------------------------------------
 
 
@@ -1421,3 +1453,13 @@ def test_case_112_name_only_in_older_version(repo: Repo) -> None:
     given = repo.blame("a.py:2", "x=1, limit=1")
     assert given.code == 1
     assert_timeline(repo, given, [(second, "True"), (first, "False")])
+
+
+def test_case_123_blame_across_same_parts(repo: Repo) -> None:
+    # The walk pairs the versions by the same rules as row 122. With x=None the old
+    # guard gives False and the new order raises on `None.flag`.
+    first = repo.commit({"a.py": module(f=GUARD_FIRST)})
+    second = repo.commit({"a.py": module(f=GUARD_LAST)})
+    result = repo.blame("a.py:2", "x=None")
+    assert result.code == 1, result.text
+    assert_timeline(repo, result, [(second, "AttributeError"), (first, "False")])
