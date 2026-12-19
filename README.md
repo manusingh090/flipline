@@ -166,7 +166,7 @@ See the Celery example above. `--case` gives the input, and `--rev` the revision
 
 **`UNKNOWN` instead of a guess.** If two old conditions could both be the one you asked about, Flipline stops and says so.
 
-Every further decision is in [NOTES.md](NOTES.md), and the full rules are in [SPEC.md](SPEC.md).
+Every further decision is in [docs/NOTES.md](docs/NOTES.md), and the full rules are in [SPEC.md](SPEC.md).
 
 ## Guarantees and the tests behind them
 

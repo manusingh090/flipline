@@ -1,6 +1,6 @@
 # Working on Flipline
 
-Read `SPEC.md` before doing anything. It is the contract. This file says how to work.
+The rules that people and AI sessions follow when they change this repository. Read `SPEC.md` before doing anything. It is the contract. This file says how to work.
 
 ## Ground rules
 
@@ -24,7 +24,7 @@ You are in exactly one role per session. The human tells you which.
 | Test writer | `tests/` (except `oracle.py`, `test_fuzz*.py`) | Read `src/` (it is not on disk in this worktree) |
 | Oracle | `tests/oracle.py`, `tests/test_fuzz*.py` | Read `src/`; import from `flipline.values` |
 | Reviewer | Nothing; writes findings in chat | Add features |
-| Docs | `README.md`, `NOTES.md` | Write any claim without a test or a measured command behind it |
+| Docs | `README.md`, `docs/` | Write any claim without a test or a measured command behind it |
 
 Tests derive expected results from `SPEC.md` and plain Python reasoning, never from what the program prints.
 
@@ -41,7 +41,7 @@ Tests derive expected results from `SPEC.md` and plain Python reasoning, never f
 ruff check . && ruff format --check . && mypy --strict src && python -m pytest
 ```
 
-All four must pass.
+All four must pass. After a change in `src/`, run `python3 scripts/build_playground.py` first, so the browser playground gets it too (a test checks this).
 
 ## Commit rhythm
 
@@ -57,7 +57,7 @@ The competition rules require the commit history to show the build. Never do a w
 Author and trailers:
 
 - Every commit is authored as the human's Git identity (`manusingh090`), set once in the repository's Git config. Never change `user.name`, `user.email` or the author of a commit, and never pass `--author`.
-- No `Co-Authored-By`, `Claude-Session` or any other trailer, and no "Generated with" line. The message is only the format below. (`.claude/settings.json` also turns these off.)
+- No `Co-Authored-By`, `Claude-Session` or any other trailer, and no "Generated with" line. The message is only the format below.
 - AI use is disclosed in the README instead, as the competition rules require.
 
 Message format:
@@ -68,7 +68,7 @@ Message format:
 
 Example: `witness ranking and labels [builder]`. Never put a step number in a commit message.
 
-Add one line to `NOTES.md` for any decision not already in `SPEC.md`.
+Add one line to `docs/NOTES.md` for any decision not already in `SPEC.md`.
 
 ## Never commit
 

@@ -318,9 +318,12 @@ $ flipline blame celery/app/amqp.py:587 --repo ./celery \
 pyproject.toml
 README.md
 SPEC.md
-CLAUDE.md
-NOTES.md                    decision log
+docs/NOTES.md               decision log
+docs/WORKING_RULES.md       how the project is worked on
+docs/BUILD_STEPS.md         the plan it was built from
+docs/index.html, ...        browser playground, runs the packed copy of src/
 scripts/acceptance.sh       fresh-clone end-to-end run, prints total time
+scripts/build_playground.py packs src/ for the playground
 scripts/fetch_fixtures.sh   one-time copy of the real Celery/Django files
 src/flipline/
   types.py      frozen interfaces, written first

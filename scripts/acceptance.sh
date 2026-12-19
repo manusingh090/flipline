@@ -2,13 +2,19 @@
 # Tries Flipline as a new user would: fresh clone, fresh environment, every test,
 # then one real run of each command. Stops at the first failure with exit code 1.
 #
-# Usage: bash scripts/acceptance.sh [REPOSITORY]
+# Usage: bash scripts/acceptance.sh [--quick] [REPOSITORY]
+# --quick runs only the hostile-input, --verify and realistic tests, not every test.
 # REPOSITORY is what to clone, a folder or a URL; by default the one with this script.
 # It tests what is committed there, not files that have only been edited.
 # Set PYTHON to choose the interpreter, for example PYTHON=python3.14. Otherwise it
 # is `python3` if that runs Python, else `python`.
 set -euo pipefail
 
+tests=()
+if [ "${1:-}" = --quick ]; then
+    tests=(tests/test_hostile.py tests/test_verify.py tests/test_real_bugs.py)
+    shift
+fi
 source=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 if [ -n "${PYTHON:-}" ]; then
     python=$PYTHON
@@ -49,14 +55,17 @@ cd "$work/flipline"
 "$python" -m venv "$work/venv" || fail "python -m venv"
 if [ -d "$work/venv/Scripts" ]; then
     export PATH="$work/venv/Scripts:$PATH"
+    python="$work/venv/Scripts/python.exe"
 else
     export PATH="$work/venv/bin:$PATH"
+    python="$work/venv/bin/python3"
 fi
-python -m pip install --quiet --disable-pip-version-check -e ".[dev]" ||
+"$python" -m pip install --quiet --disable-pip-version-check -e ".[dev]" ||
     fail "pip install"
 
 echo "== tests"
-python -m pytest -q || fail "tests"
+# An empty list means every test; older versions of Bash call that unset.
+"$python" -m pytest -q ${tests[@]+"${tests[@]}"} || fail "tests"
 
 echo "== check"
 expect 1 "DIFFERENT (boundary)
@@ -65,8 +74,17 @@ expect 1 "DIFFERENT (boundary)
   new: False" \
     check "not (age < 18 or banned)" "age > 18 and not banned"
 
+echo "== check, confirmed by plain Python, and the test it writes"
+expect 1 "  verified: OK, Python gives False and ERROR(AttributeError)" \
+    check "x is not None and x.flag" "x.flag and x is not None" \
+    --verify --emit-test "$work/test_guard.py"
+"$python" -m pytest -q "$work/test_guard.py" || fail "the test written by --emit-test"
+
+echo "== browser playground"
+"$python" scripts/build_playground.py --check || fail "the playground is out of date"
+
 echo "== diff and blame on the real Celery history"
-python scripts/celery_history.py "$work/celery" || fail "Celery history"
+"$python" scripts/celery_history.py "$work/celery" || fail "Celery history"
 file=celery/app/amqp.py
 expect 1 "$file:524  AMQP._create_task_sender.send_task_message
   old: not exchange or (not routing_key and exchange_type == 'direct')
@@ -79,13 +97,13 @@ expect 1 "$file:524  AMQP._create_task_sender.send_task_message
 
 names=$(git -C "$work/celery" log --format=%h --abbrev=9)
 read -r fourth third second first <<< "${names//$'\n'/ }"
-before=$(python -c 'import time; print(time.time())')
+before=$("$python" -c 'import time; print(time.time())')
 expect 1 "2017-07-18  $fourth  False   <- answer flipped
 2016-09-07  $third  True    <- answer flipped
 2015-12-14  $second  False
 2015-11-27  $first  False   introduced" \
     blame "$file:524" --repo "$work/celery" \
     --case 'exchange="", routing_key="xyz", exchange_type="fanout"'
-python -c "import time; print(f'blame took {time.time() - $before:.1f} s')"
+"$python" -c "import time; print(f'blame took {time.time() - $before:.1f} s')"
 
 echo "ACCEPTANCE PASSED in $((SECONDS - started)) s"
