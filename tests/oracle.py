@@ -236,11 +236,11 @@ class Pair:
         else:
             reference = inside or path(term)
             variable = self._find(reference)
-            if not inside and isinstance(other, ast.Set):
-                variable.in_set = True
             use = build(term)
             uses = self.uses.setdefault(reference[0], {})
             uses.setdefault(ast.unparse(use), compiled(use))
+        if isinstance(other, ast.Set) and not inside:
+            variable.in_set = True
         if inside:
             variable.measured = True
             local = ast.Call(ast.Name("len", ast.Load()), [local], [])
