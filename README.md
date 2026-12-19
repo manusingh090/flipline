@@ -286,7 +286,7 @@ Measured on 19 December 2026; each number's command, and the tables, are in [doc
 
 ## Using it in CI
 
-This GitHub Actions workflow fails a pull request if a condition gives a different answer for some input:
+This GitHub Actions workflow fails a pull request if a condition gives a different answer for some input, and with `--format github` each such condition shows up next to its line in the pull request:
 
 ```yaml
 name: conditions
@@ -304,7 +304,7 @@ jobs:
       - run: pip install git+https://github.com/manusingh090/flipline
       - run: |
           code=0
-          flipline diff "origin/${{ github.base_ref }}..HEAD" || code=$?
+          flipline diff "origin/${{ github.base_ref }}..HEAD" --format github || code=$?
           # 2, 3 and 4 mean "cannot tell"; 64 and above are errors.
           [ "$code" -ne 1 ] && [ "$code" -lt 64 ]
 ```
