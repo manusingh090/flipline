@@ -74,6 +74,20 @@ FALSE_OBJECTS = (
         "x is not None and not x and x.a",
     ),
 )
+# Pairs whose every disagreement holds a fraction or a NaN, so that the notes of
+# SPEC.md 5.5 come up. Random edits rarely give these, and section 3.2 now rejects
+# numbers compared on a node that also has steps, so they are on leaves and names.
+NOTED = (
+    ("x < 5", "x <= 4"),
+    ("x > 18", "x >= 19"),
+    ("n < -5", "n <= -6"),
+    ("user.age > 1", "user.age >= 2"),
+    ("0 < x < 3", "1 <= x <= 2"),
+    ("data['n'] >= 10", "data['n'] > 9"),
+    ("x < 5", "not x >= 5"),
+    ("user.age > 18", "not user.age <= 18"),
+    ("x == x and y", "y"),
+)
 CONSTRUCTS = (
     "chained comparison",
     "dict",
@@ -320,6 +334,9 @@ def pairs(draw: st.DrawFn) -> tuple[str, str]:
     elif special == 2:
         old, new = draw(st.sampled_from(FALSE_OBJECTS))
         return old, edited(draw, new, meaning=False)
+    elif special <= 4:
+        old, new = draw(st.sampled_from(NOTED))
+        return old, edited(draw, new, meaning=False)
     else:
         old = draw(conditions(terms))
         if draw(st.integers(0, 9)) == 0:
@@ -356,6 +373,17 @@ def constructs(*texts: str) -> set[str]:
 
 
 # --- checks of the generator -------------------------------------------------
+
+
+def test_noted_pairs_disagree_only_on_fractions_or_nan() -> None:
+    for old, new in NOTED:
+        search = oracle.Search(old, new)
+        found = list(search)
+        assert search.complete
+        assert found, (old, new)
+        fractions = [contains(d.values, oracle.is_fraction) for d in found]
+        nans = [contains(d.values, oracle.is_nan) for d in found]
+        assert all(fractions) or all(nans), (old, new, found)
 
 
 def test_false_object_pairs_need_one() -> None:

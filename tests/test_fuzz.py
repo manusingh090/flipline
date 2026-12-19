@@ -300,13 +300,13 @@ def check_json(old: str, new: str) -> dict:
     return json.loads(printed)
 
 
-def printed_lines(text: str, values: dict[str, object]) -> set[str]:
-    """What printing `r(lambda: <text>)` may show for these values in real Python."""
-    try:
-        result = eval(text, {"__builtins__": {}, "len": len}, values)
-    except (TypeError, AttributeError, LookupError, ArithmeticError) as error:
-        return {f"ERROR({type(error).__name__})"}
-    return {str(result), repr(result)}
+def printed_line(text: str, values: dict[str, object]) -> str:
+    """The outcome a replay prints: `True`, `False` or `ERROR(<TypeName>)`.
+
+    A result that is not a bool is converted with `bool()` (SPEC.md 5.1).
+    """
+    outcome = oracle.real_outcome(text, values)
+    return f"ERROR({outcome.error})" if outcome.error else str(outcome.value)
 
 
 def check_replay(old: str, new: str, shown: dict) -> None:
@@ -330,8 +330,7 @@ def check_replay(old: str, new: str, shown: dict) -> None:
     assert ran.returncode == 0, ran.stderr
     lines = ran.stdout.splitlines()
     assert len(lines) == 2, ran.stdout
-    assert lines[0] in printed_lines(old, values), (lines, program)
-    assert lines[1] in printed_lines(new, values), (lines, program)
+    assert lines == [printed_line(old, values), printed_line(new, values)], program
     assert lines[0] != lines[1], f"the replay shows no difference: {lines}"
 
 
@@ -345,7 +344,7 @@ def test_replays_run_with_python3_c(old: str, new: str) -> None:
 
 HEADER = (
     "import types\nN = types.SimpleNamespace\n"
-    "def r(f):\n    try:\n        return f()\n"
+    "def r(f):\n    try:\n        return bool(f())\n"
     "    except Exception as e:\n        return f'ERROR({type(e).__name__})'\n"
 )
 FALSE_CLASS = 'F = type("F", (N,), {"__bool__": lambda s: False})\n'
@@ -366,6 +365,14 @@ def made_replay(old: str, new: str, witness: dict[str, str], header: str) -> dic
         ("x.a and x", "x.a", {"x": "F(a=True)"}, HEADER, "F defined"),
         ("x > 18", "x >= 18", {"x": "18"}, HEADER + FALSE_CLASS, "F defined"),
         ("x > 18", "x >= 18", {"x": "19"}, HEADER, "no difference"),
+        # Prints the value itself, `F(a=True)`, instead of the outcome `False`.
+        (
+            "x.a and x",
+            "x.a",
+            {"x": "F(a=True)"},
+            HEADER.replace("bool(f())", "f()") + FALSE_CLASS,
+            r"print\(r\(",
+        ),
     ],
 )
 def test_a_wrong_replay_is_caught(
