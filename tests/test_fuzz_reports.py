@@ -66,9 +66,13 @@ def shape(value: object, spelled: bool = True) -> str:
     if isinstance(value, (dict, SimpleNamespace)):
         items = value if isinstance(value, dict) else vars(value)
         inside = sorted(f"{key!r}: {shape(v, spelled)}" for key, v in items.items())
-        name = "" if isinstance(value, dict) else "N"
+        name = "" if isinstance(value, dict) else "F" if is_false_object(value) else "N"
         return f"{name}{{{', '.join(inside)}}}"
     return "object()" if type(value) is object else repr(value)
+
+
+def is_false_object(value: object) -> bool:
+    return isinstance(value, SimpleNamespace) and not value
 
 
 def children(variable: oracle.Variable, value: object) -> Values | None:
@@ -136,6 +140,10 @@ def compare_values(variable: oracle.Variable, one: object, other: object) -> int
         return sign(len(one), len(other))
     if isinstance(one, (int, float)) and isinstance(other, (int, float)):
         return sign(abs(one), abs(other))
+    if all(isinstance(value, (dict, SimpleNamespace)) for value in (one, other)):
+        falsity = [contains({"": value}, is_false_object) for value in (one, other)]
+        if falsity[0] != falsity[1]:
+            return sign(*falsity)
     held = children(variable, one), children(variable, other)
     if held[0] is None or held[1] is None:
         return None
@@ -336,7 +344,11 @@ def _fixed_objects(variable: oracle.Variable) -> list[object]:
                 if is_key
                 else SimpleNamespace(**{str(name): v for name, v in named.items()})
             )
-    return [*found, {}] if is_key else found
+    if is_key:
+        return [*found, {}]
+    if "_value" in variable.tests:  # 4.9: the node is also used alone
+        found += [oracle.F(**vars(value)) for value in found]
+    return found
 
 
 def simplest_combinations(choices: list[list], limit: int) -> Iterator[tuple]:
@@ -723,6 +735,14 @@ FIRST, SECOND = (BOUNDARY, {"x": "False"}), (BOUNDARY, {"x": "0"})
 THIRD, LAST = (BOUNDARY, {"x": "18"}), (NAN, {"x": "float('nan')"})
 USER = ("user.age > 18 and user.active", "user.active and user.age >= 18")
 ROW_12 = ("a and b or c", "a and (b or c)")
+ROW_114 = ("x.a and x", "x.a")
+GUARDED = (
+    "x is not None and not x and x.a and (x.b or True)",
+    "x is not None and not x and x.a",
+)
+FALSE_LAST = ("x.a and x", "x.a and not x.b")
+TWINS = ("x.a", "x.a and x is None")
+TWINS_FOUND = [(BOUNDARY, {"x": "N(a=True)"}), (BOUNDARY, {"x": "F(a=True)"})]
 
 
 @pytest.mark.parametrize(
@@ -735,6 +755,10 @@ ROW_12 = ("a and b or c", "a and (b or c)")
         (FOUR, 3, [FIRST, LAST, SECOND]),
         (USER, 1, [(BOUNDARY, {"user": "N(age=18, active=True)"})]),
         (ROW_12, 1, [(BOUNDARY, {"a": "False", "b": "False", "c": "True"})]),
+        (ROW_114, 1, [(BOUNDARY, {"x": "F(a=True)"})]),
+        (GUARDED, 1, [(CRASH, {"x": "F(a=True)"})]),
+        (FALSE_LAST, 1, [(BOUNDARY, {"x": "N(a=True, b=True)"})]),
+        (TWINS, 2, TWINS_FOUND),
     ],
 )
 def test_the_right_choice_of_witnesses_passes(
@@ -763,6 +787,10 @@ def test_the_right_choice_of_witnesses_passes(
             [(BOUNDARY, {"a": "False", "b": "True", "c": "True"})],
             "simpler than",
         ),
+        # Its children are simpler, but it holds an object that counts as false.
+        (FALSE_LAST, 1, [(BOUNDARY, {"x": "F(a=True, b=False)"})], "simpler than"),
+        (ROW_114, 2, [(BOUNDARY, {"x": "F(a=True)"})] * 2, "shown twice"),
+        (TWINS, 2, [TWINS_FOUND[1], TWINS_FOUND[0]], "shown before it"),
     ],
 )
 def test_a_wrong_choice_of_witnesses_is_caught(
@@ -809,6 +837,10 @@ def test_a_wrong_or_missing_note_is_caught(
         ("-7", "''"),
         ("'abc'", "None"),
         ("None", "N()"),
+        ("N()", "F()"),
+        ("{'a': 1}", "F()"),
+        ("N(a=N())", "N(a=F())"),
+        ("{'k': N(a=1)}", "{'k': F()}"),
         ("[0]", "0.5"),
         ("0.5", "float('-inf')"),
         ("float('inf')", "float('nan')"),
@@ -845,6 +877,10 @@ def test_simplicity_is_left_open_where_the_spec_is(one: str, other: str) -> None
         ("N(a=1, b=0)", "N(a=2, b=0)", True),
         ("N(a=1, b=2)", "N(a=3, b=0)", False),  # places depend on the lists
         ("N(a=1)", "N(b=1)", False),
+        ("N(a=None)", "F(a=True, b=0)", True),  # no false object, though missing b
+        ("F(a=0, b=0)", "F(a=True, b=None)", True),
+        ("F(a=True, b=0)", "F(a=True)", True),
+        ("F(a=1, b=2)", "F(a=3, b=0)", False),
     ],
 )
 def test_objects_are_compared_by_their_children(
@@ -873,6 +909,19 @@ def test_objects_are_compared_by_their_children(
         ),
         ("x.a", "None, N{'a': False}, N{'a': True}, N{}"),
         ("x['a']", "None, {'a': False}, {'a': True}, {}"),
+        (
+            "x.a and not x",
+            "None, N{'a': False}, N{'a': True}, N{}, F{'a': False}, F{'a': True}, F{}",
+        ),
+        ("x['a'] and x", "None, {'a': False}, {'a': True}, {}"),
+        (
+            "x.u.a or x.u",
+            (
+                "None, N{'u': None}, N{'u': N{'a': False}}, N{'u': N{'a': True}}, "
+                "N{'u': N{}}, N{'u': F{'a': False}}, N{'u': F{'a': True}}, "
+                "N{'u': F{}}, N{}"
+            ),
+        ),
     ],
 )
 def test_fixed_values_follow_section_4(text: str, expected: str) -> None:
