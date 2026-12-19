@@ -6,11 +6,88 @@ import pytest
 from conftest import GitRepo
 
 from flipline.cli import main
+from flipline.match import read
+
+FIXTURES = Path(__file__).parent.parent / "fixtures"
+
+
+def commit_fixtures(repo: GitRepo, project: str, path: str) -> dict[str, str]:
+    """Commit each fixture version with its real date; map our hashes to theirs."""
+    names = {}
+    for line in (FIXTURES / project / "versions.txt").read_text().splitlines():
+        name, _, _, committed = line.split()
+        data = (FIXTURES / project / f"{name}.py").read_bytes()
+        names[repo.commit({path: data}, date=committed)] = name
+    return names
+
+
+def line_of(data: bytes, text: str) -> int:
+    (line,) = [f.line for f in read(data).conditions if f.text == text]
+    return line
 
 
 def run(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str]:
     code = main(list(args))
     return code, capsys.readouterr().out
+
+
+def with_names(out: str, names: dict[str, str]) -> str:
+    def name(found: re.Match[str]) -> str:
+        (full,) = [full for full in names if full.startswith(found[0])]
+        return names[full]
+
+    return re.sub(r"(?<=  )[0-9a-f]{9,40}(?=  )", name, out)
+
+
+def test_celery_timeline_is_exactly_the_one_in_the_spec(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = "celery/app/amqp.py"
+    names = commit_fixtures(repo, "celery", path)
+    newest = (FIXTURES / "celery" / "767e6b994.py").read_bytes()
+    line = line_of(
+        newest, "(not exchange or not routing_key) and exchange_type == 'direct'"
+    )
+    case = 'exchange="", routing_key="xyz", exchange_type="fanout"'
+    code, out = run(
+        capsys, "blame", f"{path}:{line}", "--repo", str(repo.path), "--case", case
+    )
+    assert code == 1
+    assert with_names(out, names) == (
+        "2017-07-18  767e6b994  False   <- answer flipped\n"
+        "2016-09-07  791a39d87  True    <- answer flipped\n"
+        "2015-12-14  6946fb74b  False\n"
+        "2015-11-27  37afd26c3  False   introduced\n"
+    )
+
+
+def test_django_batch_size_flips_once(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = "django/db/models/query.py"
+    names = commit_fixtures(repo, "django", path)
+    after = (FIXTURES / "django" / "after.py").read_bytes()
+    conditions = read(after).conditions
+    (line,) = [
+        f.line
+        for f in conditions
+        if f.function == "QuerySet.bulk_update"
+        and f.text == "batch_size is not None and batch_size <= 0"
+    ]
+    code, out = run(
+        capsys,
+        "blame",
+        f"{path}:{line}",
+        "--repo",
+        str(repo.path),
+        "--case",
+        "batch_size=0",
+    )
+    assert code == 1
+    assert with_names(out, names) == (
+        "2022-06-13  after  True    <- answer flipped\n"
+        "2022-06-09  before  False   introduced\n"
+    )
 
 
 def module(**conditions: str) -> str:
