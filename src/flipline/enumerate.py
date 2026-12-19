@@ -22,13 +22,7 @@ def cases(lists: Sequence[Sequence[Value]]) -> Iterator[tuple[Value, ...]]:
     """
     if any(not values for values in lists):
         return
-    # Comparing the replay texts variable by variable is the same as comparing
-    # one number whose digits are each value's place among its list's texts.
-    places = [_places_by_replay(values) for values in lists]
-    weights = [
-        prod(len(values) for values in lists[place + 1 :])
-        for place in range(len(lists))
-    ]
+    places, weights = _tie_digits(lists)
     rank = sum(values[0].rank for values in lists)
     tie = sum(found[0] * weight for found, weight in zip(places, weights))
     # A waiting combination is kept as the one it came from and the place that
@@ -57,6 +51,21 @@ def cases(lists: Sequence[Sequence[Value]]) -> Iterator[tuple[Value, ...]]:
                         place,
                     ),
                 )
+
+
+def _tie_digits(
+    lists: Sequence[Sequence[Value]],
+) -> tuple[list[list[int]], list[int]]:
+    """Return each value's place among its list's replay texts, and each list's weight.
+
+    Comparing the replay texts variable by variable is the same as comparing one
+    number whose digits are those places, the first list's being worth the most.
+    """
+    places = [_places_by_replay(values) for values in lists]
+    weights = [
+        prod(len(values) for values in lists[i + 1 :]) for i in range(len(lists))
+    ]
+    return places, weights
 
 
 def _places_by_replay(values: Sequence[Value]) -> list[int]:
