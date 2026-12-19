@@ -7,6 +7,7 @@ import pytest
 
 from flipline.errors import InputError, Unsupported, exit_code
 from flipline.evaluate import unknown_calls
+from flipline.limits import TOO_LONG_NUMBER
 from flipline.parse import Attribute, Key, Reference, Use, parse, parse_pair
 
 
@@ -26,7 +27,6 @@ from flipline.parse import Attribute, Key, Reference, Use, parse, parse_pair
         ("x < 1\ny < 2", 2, 1),
         ("# only a comment", 1, 1),
         ("x == '\ud800'", 1, 7),
-        ("9" * 5_000, 1, 1),
     ],
 )
 def test_input_errors_give_a_position(source: str, line: int, column: int) -> None:
@@ -681,3 +681,28 @@ def test_nan_stands_for_its_value(source: str) -> None:
     (literal,) = use.literals
     assert isinstance(literal, float)
     assert math.isnan(literal)
+
+
+@pytest.mark.parametrize(
+    ("source", "text", "column"),
+    [
+        ("9" * 4301, "9" * 4301, 1),
+        (f"x > 1 and (y ==\n  {'1_' * 4300}1)", f"{'1_' * 4300}1", 3),
+        (f"  x == {'9' * 5000} + {'8' * 4400}", "9" * 5000, 8),
+    ],
+)
+def test_numbers_of_over_4300_digits_are_unsupported(
+    source: str, text: str, column: int
+) -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse(source)
+    error = caught.value
+    assert (error.kind, error.text, error.column) == (TOO_LONG_NUMBER, text, column)
+    assert error.line == source.count("\n", 0, source.index(text)) + 1
+
+
+@pytest.mark.parametrize(
+    "source", ["9" * 4300, "0" * 5000, "0x" + "f" * 5000, "9" * 5000 + ".0"]
+)
+def test_numbers_python_reads_are_not_too_long(source: str) -> None:
+    parse(f"x == {source}")

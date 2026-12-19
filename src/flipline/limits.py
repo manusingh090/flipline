@@ -1,7 +1,9 @@
 """The limits and refusals of SPEC.md section 3: length, characters, syntax, depth."""
 
 import ast
+import io
 import re
+import tokenize
 import warnings
 from typing import Final
 
@@ -10,6 +12,11 @@ from flipline.errors import InputError, Unsupported
 MAX_LENGTH: Final = 10_000
 MAX_DEPTH: Final = 200
 TOO_DEEP: Final = "too deeply nested"
+MAX_DIGITS: Final = 4_300
+TOO_LONG_NUMBER: Final = "number too long (over 4,300 digits)"
+# The number Python refuses is a whole decimal one; hex and floats have no limit.
+_DECIMAL: Final = re.compile(r"[1-9](?:_?[0-9])*")
+_DIGIT_RUN: Final = re.compile(rf"[0-9][0-9_]{{{MAX_DIGITS},}}")
 
 _ALLOWED_NODES: Final = (
     *(ast.BoolOp, ast.UnaryOp, ast.BinOp, ast.Compare, ast.IfExp),
@@ -85,9 +92,44 @@ def _syntax_tree(source: str) -> ast.expr:
         column = max(error.offset or 1, 1) + (indent if line == 1 else 0)
         if error.msg == "too many nested parentheses":
             raise Unsupported(TOO_DEEP, source, line, column) from None
+        if error.msg.startswith("Exceeds the limit"):
+            # Python names neither the number nor its column.
+            for line, column, text in long_numbers(source)[:1]:
+                raise Unsupported(TOO_LONG_NUMBER, text, line, column + 1) from None
+            raise Unsupported(TOO_LONG_NUMBER, source, line, 1) from None
         raise InputError(error.msg, line, column) from None
     _shift_first_line(tree, indent)
     return tree
+
+
+def long_numbers(source: str) -> list[tuple[int, int, str]]:
+    """Find the whole numbers of more than 4,300 digits: line, column from 0, text."""
+    if not _DIGIT_RUN.search(source):
+        return []
+    found = []
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            text = token.string
+            long = len(text.replace("_", "")) > MAX_DIGITS
+            if token.type == tokenize.NUMBER and long and _DECIMAL.fullmatch(text):
+                found.append((*token.start, text))
+    except (tokenize.TokenError, SyntaxError):
+        pass  # Python's own error is shown instead
+    return found
+
+
+def without_long_numbers(source: str, fill: str) -> str:
+    """Put `fill` characters in place of each number of over 4,300 digits.
+
+    The text keeps its length and every position, so a tree read from it points
+    into `source`.
+    """
+    lines = io.StringIO(source).readlines()  # split as tokenize splits them
+    for line, column, number in long_numbers(source):
+        old = lines[line - 1]
+        end = column + len(number)
+        lines[line - 1] = old[:column] + fill * len(number) + old[end:]
+    return "".join(lines)
 
 
 def _shift_first_line(tree: ast.expr, indent: int) -> None:

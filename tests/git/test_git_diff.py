@@ -329,3 +329,33 @@ def test_de_morgan_with_nan_in_a_real_commit(
     code, out = run(capsys, repo, "HEAD")
     assert code == 1
     assert f"  DIFFERENT (NaN), only if {name} is NaN\n" in out
+
+
+def test_a_number_python_refuses_makes_its_condition_unsupported(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    big = "9" * 4301
+    repo.commit({"a.py": module(f="x > 1", g="x == 1", h="x < 0")})
+    repo.commit({"a.py": module(f=f"x > 1 and x != {big}", g="x == 1", h=f"x < {big}")})
+    code, out = run(capsys, repo, "HEAD", "--json")
+    assert code == 4
+    items = json.loads(out)
+    assert [item["line"] for item in items] == [2, 12]
+    for item, column in zip(items, (17, 6), strict=True):
+        assert item["verdict"] == "UNSUPPORTED"
+        assert item["reason"].startswith("number too long (over 4,300 digits): 999")
+        assert item["reason"].endswith(f"... at line 1, column {column}")
+    _, out = run(capsys, repo, "HEAD")
+    assert f"  new: (x > 1 and x != {big})\n" in out
+    assert f"  new: (x < {big})\n" in out
+
+
+def test_hex_and_zero_numbers_of_any_length_stay_readable(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    long_hex, zeros = "0x" + "f" * 5000, "0" * 5000
+    repo.commit({"a.py": module(f="x > 1", g=f"x == {zeros}")})
+    repo.commit({"a.py": module(f=f"x > {long_hex}", g=f"x == {zeros} + 1")})
+    code, out = run(capsys, repo, "HEAD", "--json")
+    assert [item["verdict"] for item in json.loads(out)] == ["DIFFERENT", "DIFFERENT"]
+    assert code == 1
