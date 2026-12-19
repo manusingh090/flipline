@@ -53,6 +53,8 @@ _CONFLICTS: Final = {
     ("attribute", "key"): "reached both by attribute and by key",
     ("len", "key"): "used both with len() and with a key",
     ("len", "attribute"): "used both with len() and with an attribute",
+    ("set", "key"): "used with both a set and a key",
+    ("set", "attribute"): "used with both a set and an attribute",
 }
 
 # Python allows no assignment to this name or attribute, so no witness can set it.
@@ -171,6 +173,7 @@ def parse_pair(old: str, new: str) -> Pair:
 
 def _check_shapes(*conditions: Condition) -> None:
     # A candidate is a text (which has a length), an object or a dict, never two of them.
+    # The stand-in objects and dicts can't be hashed to look them up in a set.
     seen: set[tuple[Reference, str]] = set()
     for condition in conditions:
         for reference, uses in condition.references.items():
@@ -191,7 +194,11 @@ def _shapes(reference: Reference, use: Use) -> list[tuple[Reference, str]]:
         )
         for index, step in enumerate(reference.steps)
     ]
-    return [*shapes, (reference, "len")] if use.with_len else shapes
+    if use.with_len:
+        shapes.append((reference, "len"))
+    elif use.in_set:
+        shapes.append((reference, "set"))
+    return shapes
 
 
 def parse(source: str, len_is_a_name: bool = False) -> Condition:
