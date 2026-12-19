@@ -469,6 +469,8 @@ def reached(
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             outcome = walk(node.operand)
             return outcome if outcome.error else oracle.Outcome(not outcome.value)
+        if oracle.is_bool_call(node):  # left in the tree only as a yes/no (3)
+            return walk(node.args[0])  # type: ignore[attr-defined]
         outcome = oracle.run(_code(node), values)
         seen.append((node, outcome))
         return outcome
