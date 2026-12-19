@@ -4,6 +4,9 @@ Both follow the rule for set literals, with no elements. So the reference gets t
 unhashable probe `[]` (4.4) and the values of 4.3 (4.9, an empty collection). Real
 Python hashes the value before it looks inside, so `[]` raises `TypeError` although
 nothing is there, and every value that can be hashed gives False.
+
+A set is the exception (4.4): it can't be hashed for `{}`, but a set looks a set up
+as a frozenset. So a name looked up both in `{}` and in a set also gets set values.
 """
 
 from pathlib import Path
@@ -56,12 +59,70 @@ def test_empty_non_membership_crashes_only_for_a_value_that_cannot_be_hashed(
     )
 
 
-def test_empty_set_and_empty_dict_agree(tmp_path: Path) -> None:
-    # Both raise TypeError for `[]` and give False for the rest. Neither is an opaque
-    # part any more, so nothing is assumed.
-    result = check("x in set()", "x in {}", cwd=tmp_path, verdict="SAME")
-    assert result.data["assumptions"] == []
-    assert "assumes" not in result.text.out
+# In each pair the set value is the only candidate on which the two sides disagree:
+# lists raise on both sides and every other candidate can be hashed. `{0}` is the
+# set that passes a truthiness test (4.4).
+@pytest.mark.parametrize(
+    ("old", "new", "value", "outcomes"),
+    [
+        ("x in set()", "x in {}", set(), ("False", "TypeError")),
+        ("x in {}", "x in {1} and x != 1", set(), ("TypeError", "False")),
+        ("not x and x in {}", "not x and x in set()", set(), ("TypeError", "False")),
+        ("x and x in {}", "x and x in set()", {0}, ("TypeError", "False")),
+    ],
+    ids=["empty_set_and_empty_dict", "set_literal", "false_set", "true_set"],
+)
+def test_set_value_looked_up_in_empty_dict_and_in_a_set(
+    tmp_path: Path, old: str, new: str, value: object, outcomes: tuple[str, str]
+) -> None:
+    names = {"x": repr(value)}
+    assert (python_outcome(old, names), python_outcome(new, names)) == outcomes
+
+    result = check(
+        old, new, cwd=tmp_path, verdict="DIFFERENT", label="crash", witness={"x": value}
+    )
+    assert (outcome(result.data["old"]), outcome(result.data["new"])) == outcomes
+
+
+def test_set_of_a_needed_length_looked_up_in_empty_dict_and_in_a_set(
+    tmp_path: Path,
+) -> None:
+    # 4.4 adds a set of each length that 4.9 adds a list for. Only a set longer than
+    # 1 reaches the lookup and gets different answers; its exact elements are open.
+    old, new = "len(x) > 1 and x in {}", "len(x) > 1 and x in set()"
+    assert python_outcome(old, {"x": "{0, 1}"}) == "TypeError"
+    assert python_outcome(new, {"x": "{0, 1}"}) == "False"
+
+    result = check(old, new, cwd=tmp_path, verdict="DIFFERENT", label="crash")
+    value = result.witness["x"]
+    assert isinstance(value, set), value
+    assert len(value) > 1
+    assert (outcome(result.data["old"]), outcome(result.data["new"])) == (
+        "TypeError",
+        "False",
+    )
+
+
+def test_empty_dict_against_its_negation(tmp_path: Path) -> None:
+    # Every value that can be hashed differs, so the simplest (6.1) is False. A list
+    # or a set raises on both sides, and no set is added: only `{}` is used.
+    old, new = "x in {}", "x not in {}"
+    for unhashable in ("[]", "set()"):
+        assert python_outcome(old, {"x": unhashable}) == "TypeError"
+        assert python_outcome(new, {"x": unhashable}) == "TypeError"
+
+    result = check(
+        old,
+        new,
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="membership",
+        witness={"x": False},
+    )
+    assert (outcome(result.data["old"]), outcome(result.data["new"])) == (
+        "False",
+        "True",
+    )
 
 
 def test_empty_membership_reached_after_or(tmp_path: Path) -> None:
