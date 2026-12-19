@@ -1,6 +1,7 @@
 import pytest
 
-from flipline import cli, compare
+from flipline import blame, cli, compare
+from flipline.case import parse_case
 from flipline.types import Verdict
 
 
@@ -43,12 +44,44 @@ def test_check_arguments(
 
 
 @pytest.mark.parametrize(
+    ("argv", "passed"),
+    [
+        (["blame", "a.py:1", "--case", "x=1"], (".", "a.py:1", "x=1", "HEAD")),
+        (
+            [
+                "blame",
+                "a.py:1",
+                "--case",
+                "x=1",
+                "--repo",
+                "r",
+                "--rev",
+                "v1",
+                "--json",
+            ],
+            ("r", "a.py:1", "x=1", "v1"),
+        ),
+    ],
+)
+def test_blame_arguments(
+    argv: list[str], passed: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = []
+
+    def truncated(*args: str) -> blame.Blame:
+        seen.append(args)
+        return blame.Blame("a.py", 1, parse_case("x=1"), blame.Stop("UNKNOWN", "cut"))
+
+    monkeypatch.setattr(blame, "blame", truncated)
+    assert cli.main(argv) == 3
+    assert seen == [passed]
+
+
+@pytest.mark.parametrize(
     "argv",
     [
         ["diff", "767e6b994"],
         ["diff", "main..feature", "--repo", "celery", "--json", "--debug"],
-        ["blame", "a.py:1", "--case", "x=1"],
-        ["blame", "a.py:1", "--case", "x=1", "--repo", "r", "--rev", "v1", "--json"],
     ],
 )
 def test_accepted_arguments(

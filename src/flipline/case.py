@@ -188,13 +188,16 @@ def check_names(case: Case, tree: ast.expr) -> None:
     for name in case.values:
         if name not in mentioned:
             raise InputError(f"--case names {name}, which the condition does not use")
-    missing = [name for name in _needed(tree) if name not in case.values]
+    missing = missing_names(case, tree)
     if missing:
         raise InputError(f"--case needs a value for {', '.join(missing)}")
 
 
-def _needed(tree: ast.expr) -> list[str]:
-    """Names evaluated for real, in order: those inside an unknown call are not."""
+def missing_names(case: Case, tree: ast.expr) -> list[str]:
+    """Names evaluated for real that the case lacks, in order of appearance.
+
+    A name inside an unknown call is not evaluated: the call's answer is used.
+    """
     needed: list[str] = []
     waiting: list[ast.AST] = [tree]
     while waiting:
@@ -207,4 +210,4 @@ def _needed(tree: ast.expr) -> list[str]:
         if isinstance(node, ast.Call):
             children.remove(node.func)
         waiting.extend(reversed(children))
-    return needed
+    return [name for name in needed if name not in case.values]

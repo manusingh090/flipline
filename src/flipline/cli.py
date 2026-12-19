@@ -8,7 +8,7 @@ import traceback
 from pathlib import Path
 from typing import NoReturn
 
-from flipline import compare
+from flipline import blame, compare
 from flipline.emit import regression_tests
 from flipline.errors import (
     EXIT_INTERNAL,
@@ -83,6 +83,15 @@ def _emit(path: Path, verdict: Verdict, old: str, new: str) -> None:
         raise GitError(f"cannot write {path}: {error.strerror}") from None
     count = len(verdict.witnesses)
     print(f"wrote {count} test{'s' * (count > 1)} to {path}", file=sys.stderr)
+
+
+def _run_blame(args: argparse.Namespace) -> int:
+    result = blame.blame(args.repo, args.location, args.case, args.rev)
+    if args.json:
+        print_json(blame.blame_json(result))
+    else:
+        print("\n".join(blame.blame_lines(result)))
+    return result.exit_code
 
 
 def print_json(data: object) -> None:
@@ -167,31 +176,31 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_repo_option(diff)
     diff.set_defaults(run=_not_implemented)
 
-    blame = commands.add_parser(
+    blame_command = commands.add_parser(
         "blame",
         parents=[common],
         allow_abbrev=False,
         help="at which commits did the answer for one case flip?",
         description="Show the commits where a condition's answer for one case flipped.",
     )
-    blame.add_argument(
+    blame_command.add_argument(
         "location",
         metavar="FILE:LINE",
         help="the line of an if, elif or while keyword",
     )
-    blame.add_argument(
+    blame_command.add_argument(
         "--case",
         required=True,
         metavar="ASSIGNMENTS",
         help="the case to follow, as comma-separated name=value",
     )
-    _add_repo_option(blame)
-    blame.add_argument(
+    _add_repo_option(blame_command)
+    blame_command.add_argument(
         "--rev",
         default="HEAD",
         help="revision FILE:LINE refers to (default: %(default)s)",
     )
-    blame.set_defaults(run=_not_implemented)
+    blame_command.set_defaults(run=_run_blame)
     return parser
 
 
