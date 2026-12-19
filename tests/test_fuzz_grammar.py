@@ -6,6 +6,7 @@ conditions are almost always different and would say little about `SAME`.
 
 import ast
 import copy
+import itertools
 import math
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -56,6 +57,9 @@ OPAQUE = (
     "f'{x}' == 'a'",
     "(x if y else s) == 1",
     "x + 1",
+    "x > 1 / 0",  # literal arithmetic that raises stays opaque (section 13)
+    "x <= True + 1",
+    "x < 1 < 'a'",  # so does a chain with a literal step that raises
 )
 CROWDED = (
     "cfg.a and cfg.b or cfg.c and cfg.d or cfg.e",
@@ -100,6 +104,30 @@ TRUTHY = (
     ("x or y", "x is not None or y is not None"),
     ("not x or y", "x is None or y"),
 )
+# Number literals written another way, and chains with a step between two literals
+# (SPEC.md section 3). A NaN literal is a new object each time Python makes it, so
+# no outside value is ever in `[float('nan')]`.
+LITERAL_FORMS = (
+    ("x > 2 ** 64", "x > 18446744073709551616"),
+    ("x < float('inf')", "x <= 1.7976931348623157e308"),
+    ("x > -float('inf')", "x > float('-inf')"),
+    ("x >= 60 * 60", "x >= 3600"),
+    ("x <= 7 // 2 + 0.5", "x <= 3.5"),
+    ("x != 1 << 3", "x != 8"),
+    ("x == -(2 ** 3)", "x == -8"),
+    ("x < 1 < 2", "x < 1"),
+    ("1 < 2 < x", "2 < x"),
+    ("x < 1 < 0", "x < 1"),
+    ("2 < 1 < x", "1 < x"),
+    ("x == 1 == 1.0", "x == 1"),
+    ("x == float('nan')", "False"),
+    ("x != float('nan')", "True"),
+    ("x < float('nan')", "False"),
+    ("x in [float('nan')]", "False"),
+    ("x in {float('nan'), 1}", "x in {1}"),
+    ("x in (float('nan'), 1)", "x == 1"),
+    ("data['n'] >= float('inf') - float('inf')", "False"),
+)
 CONSTRUCTS = (
     "chained comparison",
     "dict",
@@ -107,13 +135,21 @@ CONSTRUCTS = (
     "unknown call",
     "opaque part",
     "membership",
+    "empty set",
     "len",
     "literal operand",
+    "arithmetic literal",
+    "NaN literal",
+    "literal step",
 )
+# Section 3 reads both as a set literal with no elements, though `{}` is a dict.
+EMPTY_SETS = ("{}", "set()")
+EMPTY_CONTAINERS = ("()", "[]", *EMPTY_SETS)
 # Parts of operands without names or calls, which Python evaluates (SPEC.md 3.1).
 CONSTANTS = ("0", "1", "-1", "0.0", "''", "'a'", "None", "True", "False")
 NEGATED_CONSTANTS = ("-0.0", "-True", "-2", "-1.5", "-'a'")
-NOT_CONTAINERS = {*CONSTANTS, *NEGATED_CONSTANTS} - {"''", "'a'"}
+WRITTEN_NUMBERS = ("2 ** 64", "7 // 2 + 0.5", "-float('inf')", "float('nan')")
+NOT_CONTAINERS = {*CONSTANTS, *NEGATED_CONSTANTS, *WRITTEN_NUMBERS} - {"''", "'a'"}
 # Each raises TypeError while Python builds or compares it.
 RAISING = (
     "1 < 'a'",
@@ -121,6 +157,7 @@ RAISING = (
     "(1,) < ('a',)",
     "{1: 0} < {1: 0}",
     "[] in {1}",
+    "{0} in {}",
     "'a' in 1",
     "1 in 'a'",
     "{[]}",
@@ -165,6 +202,41 @@ NUMBERS = st.one_of(
     st.integers(),
     st.floats(allow_nan=False),
 ).map(_number_text)
+# Number literals written as arithmetic or as `float(...)` stand for their value
+# (SPEC.md section 3), and those that raise stay opaque (section 13). Operands are
+# small, so nothing comes near "too large to compute", for which no limit is set.
+SMALL = st.one_of(st.integers(-3, 20).map(str), st.sampled_from(("0.5", "1.5", "2.0")))
+ARITHMETIC = st.one_of(
+    st.sampled_from(
+        (
+            *("60 * 60", "2 ** 64", "2 ** 64 - 1", "7 // 2 + 0.5", "1 << 3"),
+            *("-(2 ** 3)", "2 ** 53 + 1", "10 ** 400", "0.1 + 0.2", "1 / 3"),
+            *("2 ** -1", "1e308 * 10", "-2 ** 1100", "float('inf') - float('inf')"),
+        )
+    ),
+    st.builds(
+        "{} {} {}".format,
+        SMALL,
+        st.sampled_from(("+", "-", "*", "/", "//", "%", "**", "<<")),
+        SMALL,
+    ),
+)
+FLOAT_CALLS = st.sampled_from(("float('inf')", "float('-inf')", "-float('inf')"))
+
+
+@st.composite
+def number_literals(draw: st.DrawFn) -> str:
+    """Mostly plain numbers; now and then arithmetic, infinity or NaN."""
+    shape = draw(st.integers(0, 23))
+    if shape == 0:
+        return draw(ARITHMETIC)
+    if shape == 1:
+        return draw(FLOAT_CALLS)
+    if shape == 2:
+        return "float('nan')"
+    return draw(NUMBERS)
+
+
 LENGTHS = st.one_of(st.integers(-1, 6), st.sampled_from((2.5, 3.0, 40, True))).map(repr)
 TEXTS = st.one_of(
     st.sampled_from(("", "a", "push", "é", "'")),
@@ -185,7 +257,7 @@ def literal_values(draw: st.DrawFn, depth: int = 2) -> str:
     if shape <= 3:
         return draw(st.sampled_from(CONSTANTS))
     if shape == 4:
-        return draw(st.sampled_from(NEGATED_CONSTANTS))
+        return draw(st.sampled_from((*NEGATED_CONSTANTS, *WRITTEN_NUMBERS)))
     if shape == 5:
         return f"({draw(literal_comparisons(depth - 1))})"
     inner = draw(st.lists(literal_values(depth - 1), max_size=3))
@@ -252,7 +324,7 @@ def literal_conditions(draw: st.DrawFn) -> str:
 @st.composite
 def atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
     term = draw(st.sampled_from(terms))
-    numbers = LENGTHS if term.startswith("len(") else NUMBERS
+    numbers = LENGTHS if term.startswith("len(") else number_literals()
     anything = st.one_of(numbers, numbers, TEXTS, SINGLETONS)
     shape = draw(st.integers(0, 16))
     if shape == 16:
@@ -264,15 +336,23 @@ def atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
         return f"{term} {draw(st.sampled_from(EQUAL))} {draw(anything)}"
     if shape <= 8:
         left, right = (draw(st.sampled_from(ORDER + EQUAL)) for _ in range(2))
-        return f"{draw(numbers)} {left} {term} {right} {draw(numbers)}"
+        one, two = draw(numbers), draw(numbers)
+        if draw(st.integers(0, 3)) == 0:  # a step between two literals
+            two = one if draw(st.booleans()) else two
+            if draw(st.booleans()):
+                return f"{term} {left} {one} {right} {two}"
+            return f"{one} {left} {two} {right} {term}"
+        return f"{one} {left} {term} {right} {two}"
     if shape <= 10:
+        op = draw(st.sampled_from(("in", "not in")))
+        if draw(st.integers(0, 5)) == 0:
+            return f"{term} {op} {draw(st.sampled_from(EMPTY_SETS))}"
         plain = draw(st.integers(0, 3)) == 0
         items = draw(
             st.lists(SINGLETONS if plain else anything, min_size=1, max_size=4)
         )
         inside = ", ".join(items)
         opening = draw(st.sampled_from(("({},)", "[{}]", "{{{}}}")))
-        op = draw(st.sampled_from(("in", "not in")))
         return f"{term} {op} {opening.format(inside)}"
     if shape == 11:
         return f"{term} {draw(st.sampled_from(('is', 'is not')))} {draw(SINGLETONS)}"
@@ -346,6 +426,14 @@ def _compare(left: ast.expr, op: ast.cmpop, right: ast.expr) -> ast.expr:
     return ast.Compare(left, [op], [right])
 
 
+def _is_written_out(node: ast.expr) -> bool:
+    """A number literal written as arithmetic or as `float(...)`."""
+    plain = isinstance(node, ast.Constant) or (
+        isinstance(node, ast.UnaryOp) and isinstance(node.operand, ast.Constant)
+    )
+    return not plain and oracle.literal(node)[0]
+
+
 def _rewrites(node: ast.expr) -> Iterator[ast.expr]:
     """Other ways to write a condition; most of them mean the same."""
     yield _not(_not(node))
@@ -357,9 +445,20 @@ def _rewrites(node: ast.expr) -> Iterator[ast.expr]:
     if not isinstance(node, ast.Compare):
         return
     terms = [node.left, *node.comparators]
+    for place, term in enumerate(terms):
+        if _is_written_out(term):  # `2 ** 64` becomes `18446744073709551616`
+            value = oracle.literal(term)[1]
+            if not oracle.is_nan(value):
+                folded = [*terms[:place], ast.Constant(value), *terms[place + 1 :]]
+                yield ast.Compare(folded[0], node.ops, folded[1:])
     if len(node.ops) > 1:
-        links = zip(terms, node.ops, terms[1:], strict=False)
+        links = list(zip(terms, node.ops, terms[1:], strict=False))
         yield ast.BoolOp(ast.And(), [_compare(*link) for link in links])
+        for end, kept in ((0, slice(1, None)), (-1, slice(None, -1))):
+            left, _, right = links[end]
+            if oracle.literal(left)[0] and oracle.literal(right)[0]:
+                rest = terms[kept]  # the chain without its step between literals
+                yield ast.Compare(rest[0], node.ops[kept], rest[1:])
         return
     op, (left, right) = node.ops[0], terms
     yield _not(_compare(left, NEGATED[type(op)](), right))
@@ -370,6 +469,12 @@ def _rewrites(node: ast.expr) -> Iterator[ast.expr]:
         link, join = (ast.Eq(), ast.Or()) if inside else (ast.NotEq(), ast.And())
         yield ast.BoolOp(join, [_compare(left, link, item) for item in right.elts])
         yield _compare(left, op, ast.Tuple(right.elts, ast.Load()))
+    empty_lookup = isinstance(op, (ast.In, ast.NotIn)) and oracle.elements(right) == []
+    if empty_lookup and not oracle.is_literal_operand(left):  # `[] in set()` is opaque
+        for text in EMPTY_CONTAINERS:
+            empty = ast.parse(text, mode="eval").body
+            if ast.dump(empty) != ast.dump(right):
+                yield _compare(left, type(op)(), empty)
 
 
 def _changes(tree: ast.Expression) -> Iterator[Callable[[], None]]:
@@ -455,6 +560,9 @@ def pairs(draw: st.DrawFn) -> tuple[str, str]:
         old = draw(literal_conditions())
         if draw(st.booleans()):  # edits of literals seldom change an answer
             return old, draw(st.one_of(literal_conditions(), SINGLETONS))
+    elif special == 9:
+        old, new = draw(st.sampled_from(LITERAL_FORMS))
+        return old, edited(draw, new, meaning=draw(st.integers(0, 2)) == 0)
     else:
         old = draw(conditions(terms))
         if draw(st.integers(0, 9)) == 0:
@@ -484,11 +592,22 @@ def constructs(*texts: str) -> set[str]:
         for node in ast.walk(tree):
             if id(node) in inside_literals:
                 continue  # counted as a literal operand, not as what it holds
+            if isinstance(node, (ast.BinOp, ast.Call)) and oracle.literal(node)[0]:
+                nan = oracle.is_nan(oracle.literal(node)[1])
+                found.add("NaN literal" if nan else "arithmetic literal")
             if isinstance(node, ast.Compare):
+                terms = [node.left, *node.comparators]
                 if len(node.ops) > 1:
                     found.add("chained comparison")
+                    if any(
+                        oracle.literal(left)[0] and oracle.literal(right)[0]
+                        for left, right in itertools.pairwise(terms)
+                    ):
+                        found.add("literal step")
                 if isinstance(node.ops[0], (ast.In, ast.NotIn)):
                     found.add("membership")
+                    if oracle.is_empty_set(node.comparators[0]):
+                        found.add("empty set")
             elif isinstance(node, ast.Subscript):
                 found.add("dict")
             elif isinstance(node, ast.Attribute) and oracle.path(node):

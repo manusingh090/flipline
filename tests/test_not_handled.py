@@ -202,10 +202,7 @@ def test_not_handled_list_indexing_is_a_dict_key(tmp_path: Path) -> None:
     "part",
     [
         "b if a else c",
-        'x > float("nan")',
         'x in {"a": 1}',
-        "x in {}",
-        "x in set()",
         'x in ""',
         "x in [[]]",
         "x == []",
@@ -218,9 +215,6 @@ def test_not_handled_parts_treated_as_a_fixed_answer(tmp_path: Path, part: str) 
     normalised = ast.unparse(ast.parse(part))
     assert f"  assumes {normalised} gives a fixed yes/no without error" in result.out
     assert "replay" not in result.out
-    if part == "x in {}":
-        # Why it is not simply False.
-        assert real(part, x=[]) == "TypeError"
 
 
 # Exact values strictly between 1.0 and the next float, where no float lies (4.1).
@@ -264,19 +258,36 @@ def test_not_handled_conditions_outside_if_elif_while(repo: Repo, source: str) -
     assert (result.code, result.out) == (0, "no if, elif or while condition changed\n")
 
 
-# Section 3.1: arithmetic makes an operand opaque even when it has only literals,
-# and a chain that compares two literals breaks the one-reference rule of section
-# 3, so the whole chain is one opaque part. `2 ** 64 > x` is already in the order
-# of 3.1, so its key is its own text. The verdicts follow the MAYBE rule of 5.4.
+# Section 3: arithmetic on number literals stands for its value, and a step between
+# two literals in a chain is decided at once (tests/test_literal_values.py). Section
+# 13 lists what is left: arithmetic that raises or is too large to compute, and a
+# literal step that raises. Each stays an opaque part (3.1), a fixed yes/no without
+# error keyed by its text. `9 ** 9 ** 9 > x` is already in the order of 3.1, so its
+# key is its own text. The verdicts follow the MAYBE rule of 5.4.
 @pytest.mark.parametrize(
-    ("old", "new", "part", "verdict", "values"),
+    ("old", "new", "part", "verdict", "values", "error"),
     [
-        ("x and 1 / 0 > 0", "x", "1 / 0 > 0", "MAYBE", {"x": True}),
-        ("1 / 0 and x", "x and 1 / 0", "1 / 0", "SAME", {"x": False}),
-        ("2 ** 64 > x", "x < 18446744073709551616", "2 ** 64 > x", "MAYBE", None),
-        ("x < 1 < 2", "x < 1", "x < 1 < 2", "MAYBE", None),
+        (
+            "x and 1 / 0 > 0",
+            "x",
+            "1 / 0 > 0",
+            "MAYBE",
+            {"x": True},
+            "ZeroDivisionError",
+        ),
+        (
+            "1 / 0 and x",
+            "x and 1 / 0",
+            "1 / 0",
+            "SAME",
+            {"x": False},
+            "ZeroDivisionError",
+        ),
+        # 9 ** 9 ** 9 has 369,693,100 digits, so the test doesn't compute it either.
+        ("9 ** 9 ** 9 > x", "x > 1", "9 ** 9 ** 9 > x", "MAYBE", None, None),
+        ('x < 1 < "a"', "x < 1", 'x < 1 < "a"', "MAYBE", {"x": 0}, "TypeError"),
     ],
-    ids=["division_by_zero", "division_reordered", "power", "chain_of_literals"],
+    ids=["division_by_zero", "division_reordered", "too_large", "chain_that_raises"],
 )
 def test_not_handled_arithmetic_on_literals(
     tmp_path: Path,
@@ -285,10 +296,11 @@ def test_not_handled_arithmetic_on_literals(
     part: str,
     verdict: str,
     values: dict[str, object] | None,
+    error: str | None,
 ) -> None:
     result = check(old, new, cwd=tmp_path, verdict=verdict)
     assert_assumes(result, part)
     if values is not None:
         # The assumption is wrong here: real Python raises on one side only.
         assert real(old, **values) != real(new, **values)
-        assert "ZeroDivisionError" in (real(old, **values), real(new, **values))
+        assert error in (real(old, **values), real(new, **values))

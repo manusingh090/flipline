@@ -85,3 +85,10 @@ def test_every_number_behaves_like_a_candidate(literals: list[int | float]) -> N
                 tries += [(low + high) / 2, (low + high) // 2]
     for value in tries:
         assert behaviour(value, literals) in candidates, value
+
+
+def test_nan_is_no_border_and_never_the_literal_itself() -> None:
+    nan = float("nan")
+    values = number_values([1, nan])
+    assert values == number_values([1])
+    assert all(value is not nan for value in values)

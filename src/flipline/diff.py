@@ -144,7 +144,8 @@ def _function_items(
             if one_each
             else "ambiguous condition match"
         )
-        items.append(Item("unknown", path, function, reason=reason))
+        first = min((found.line for found in pairing.added), default=None)
+        items.append(Item("unknown", path, function, first, reason=reason))
     return items
 
 
@@ -202,7 +203,7 @@ def diff_json(result: Diff) -> list[dict[str, object]]:
             keys = _no_verdict(verdict, item.reason)
             if item.checks is not None:
                 keys |= verified_json(None)
-        line = None if item.kind in ("removed", "unknown", "skipped") else item.line
+        line = None if item.kind in ("removed", "skipped") else item.line
         items.append(
             {
                 **keys,

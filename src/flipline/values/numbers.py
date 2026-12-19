@@ -13,10 +13,22 @@ def number_values(literals: Iterable[Number]) -> list[object]:
     The literals cut the number line into pieces. Two numbers in one piece compare
     alike with every literal, so one number from each piece is enough.
     """
+    # NaN can't be ordered among the other numbers, so it is no border; and the
+    # literal itself must not be a candidate: `x in [nan]` would be true by identity
+    # here, but false in the replay, where `float("nan")` is another object.
+    literals = [
+        literal
+        for literal in literals
+        if not (isinstance(literal, float) and math.isnan(literal))
+    ]
     points = sorted(set(literals))
+    # Always: both ends of the number line, the one number that is false, and NaN,
+    # which every ordering calls false (SPEC.md 4.1).
     values: list[object] = [-math.inf, math.inf, 0, math.nan]
     for literal in literals:
         values.append(literal)
+        # The ints next to an int border; the floats between two ints come from the
+        # gaps below (SPEC.md 4.1).
         if isinstance(literal, int):
             values += [literal - 1, literal + 1]
         else:

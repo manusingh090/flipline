@@ -130,6 +130,8 @@ class Repository:
     ) -> "subprocess.CompletedProcess[bytes]":
         command = [self.program, "-C", folder or self.path, *_SETTINGS, *args]
         env = {k: v for k, v in os.environ.items() if k not in _OTHER_REPOSITORY}
+        # No password prompt that would wait until the time limit, and no lock on the
+        # index: Flipline only reads (SPEC.md 8).
         env |= {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
         pipe = subprocess.PIPE
         try:
@@ -154,6 +156,8 @@ class Repository:
 
     def commit(self, revision: str) -> Commit:
         """Resolve a commit, branch, tag or other revision; unknown ones exit 66."""
+        # An annotated tag becomes its commit; a tree or blob name fails here and
+        # exits 66 like any unknown revision (SPEC.md 10, row 48).
         target = revision + "^{commit}"
         found = self._try(
             "rev-parse", "--verify", "--quiet", "--end-of-options", target
@@ -224,10 +228,14 @@ class Repository:
 
     def show(self, blob: str) -> bytes:
         """The bytes of one file version."""
+        # A textconv filter in the user's Git settings could change the bytes, or run
+        # a program of the analysed project.
         return self.run("show", "--no-textconv", blob)
 
     def file_history(self, start: str, path: str, limit: int) -> list[Version]:
         """Commits that touched the file, newest first (SPEC.md section 8, step 2)."""
+        # First parents only, so a flip made on a merged branch shows at the merge, and
+        # renames followed (SPEC.md 8, step 2).
         walk = ("log", "--first-parent", "--follow", f"-n{limit}")
         where = (start, "--", path)
         # Full blob ids and short commit names need two runs: --abbrev sets both.
@@ -256,6 +264,7 @@ class Repository:
             changed = next(fields)
             if status[0] in "RC":
                 changed = next(fields)
+            # A deleted file ends the walk with `file not present` (SPEC.md 8, step 6).
             gone = status[0] == "D" or set(blob) <= _NO_BLOB
             versions.append(Version(commit, changed, None if gone else blob))
             commit = None

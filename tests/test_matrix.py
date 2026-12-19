@@ -16,6 +16,7 @@ from git_support import (
     Repo,
     assert_skipped,
     assert_timeline,
+    json_items,
     module,
     reported_pairs,
 )
@@ -24,13 +25,13 @@ from support import (
     JSON_KEYS,
     Checked,
     F,
-    base_env,
     check,
     is_nan,
     json_program,
     outcome,
     python_outcome,
     run_cli,
+    run_emitted_test,
     run_replay,
     run_twice,
     same_value,
@@ -531,23 +532,6 @@ def test_case_72_witnesses_in_simplicity_order(tmp_path: Path) -> None:
         assert data[key] == value
 
 
-def run_emitted_test(path: Path) -> subprocess.CompletedProcess[str]:
-    # Importing flipline fails here, as it would on a machine without it.
-    blocker = "import sys\n\nsys.modules['flipline'] = None\n"
-    (path.parent / "conftest.py").write_text(blocker, encoding="utf-8")
-    env = base_env(path.parent)
-    env.pop("PYTEST_ADDOPTS", None)
-    return subprocess.run(
-        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", str(path)],
-        check=False,
-        capture_output=True,
-        text=True,
-        cwd=path.parent,
-        env=env,
-        timeout=60,
-    )
-
-
 def test_case_75_emit_test(tmp_path: Path) -> None:
     emitted = tmp_path / "out.py"
     args = ["check", "x > 18", "x >= 18", "--emit-test", "out.py"]
@@ -903,21 +887,16 @@ def test_case_118_comparison_of_constants(tmp_path: Path, old: str, new: str) ->
     assert_exact(check(old, new, cwd=tmp_path, verdict="SAME"))
 
 
+# Section 3: arithmetic on number literals stands for its value, so `1 + 1 == 2` is a
+# comparison of constants like `1 < 2`. Arithmetic that raises stays opaque; the
+# not-handled tests show that.
 @pytest.mark.parametrize(
-    ("old", "new", "verdict"),
-    [
-        # As an unknown answer the part may be False, which disagrees with True.
-        ("1 + 1 == 2", "True", "MAYBE"),
-        ("1 + 1 == 2 and x", "x and 1 + 1 == 2", "SAME"),
-    ],
+    ("old", "new"),
+    [("1 + 1 == 2", "True"), ("1 + 1 == 2 and x", "x and 1 + 1 == 2")],
     ids=["against_true", "reordered"],
 )
-def test_case_118_arithmetic_stays_opaque(
-    tmp_path: Path, old: str, new: str, verdict: str
-) -> None:
-    result = check(old, new, cwd=tmp_path, verdict=verdict)
-    assert_assumes(result, "1 + 1 == 2")
-    assert len(result.data["assumptions"]) == 1
+def test_case_118_arithmetic_on_literals(tmp_path: Path, old: str, new: str) -> None:
+    assert_exact(check(old, new, cwd=tmp_path, verdict="SAME"))
 
 
 @pytest.mark.parametrize(
@@ -1216,13 +1195,6 @@ def test_case_49_moved_condition(repo: Repo) -> None:
     result = repo.blame("a.py:6", "x=18")
     assert result.code == 3
     assert "UNKNOWN: condition moved" in result.out
-
-
-def json_items(data: Any) -> list[dict[str, Any]]:
-    """SPEC 6.4 leaves the outer shape open: a list, or an object around one list."""
-    if isinstance(data, dict):
-        (data,) = [v for v in data.values() if isinstance(v, list)]
-    return data
 
 
 def test_case_54_diff_and_blame_json(repo: Repo) -> None:

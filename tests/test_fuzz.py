@@ -24,6 +24,7 @@ from hypothesis import HealthCheck, given, seed, settings
 from hypothesis import strategies as st
 from test_fuzz_grammar import (
     CONSTRUCTS,
+    LITERAL_FORMS,
     conditions,
     constructs,
     literal_conditions,
@@ -48,7 +49,28 @@ CONCRETE = (
     *("a is b", "a is not None", "(a if x else b) == 1", "0 < a in (1, 2)"),
     *("x[0] == a", "x['a']", "x.a > b", "len(x) > 1", "0 < x < 1", "x in {1, 2}"),
     *("1 < 'a'", "[] in {1}", "not (0, None)", "{'a': [1]} == {'a': [1]}", "{[]}"),
+    "a in {}",
+    *("x < 2 ** 64", "a < float('inf')", "x < 1 < 0", "2 < 1 < b"),
+    *("b == float('nan')", "a in [float('nan')]", "x <= float('inf') - 1"),
 )
+# SPEC.md section 3 reads `{}` and `set()` as set literals with no elements.
+EMPTY_SETS = [
+    ("x in {}", "x in ()"),
+    ("x not in set()", "True"),
+    ("x in set()", "x in {1} and False"),
+    ("x in {} or x", "x"),
+    ("len(s) in set()", "False"),
+    ("user.name in {} or user.age > 1", "user.age > 1"),
+    ("x in {} and x.a", "False"),
+]
+# Only a set tells these apart: it can't be hashed for `{}`, but a set looks it up
+# as a frozenset (SPEC.md 4.4).
+SET_WITNESSES = [
+    ("x in {}", "x in set()"),
+    ("x in {} or x", "x in {1} and False or x"),  # `set()` and `{0}`
+    ("len(x) == 30 and x in {}", "len(x) == 30 and x in {1}"),  # 30 elements
+    ("set or x in {}", "set or x in {1} and False"),  # `set` is a name too
+]
 ANSWERED = ("SAME", "DIFFERENT", "MAYBE")
 SAID = (*(f"label {label}" for label in LABELS), "only if NaN", ONLY_FRACTIONS)
 
@@ -279,6 +301,18 @@ def test_concrete_mode_agrees_with_eval(left: str, right: str, both: bool) -> No
         assert same_outcome(real, reported), (real, reported, values)
 
 
+@pytest.mark.parametrize(("old", "new"), EMPTY_SETS + SET_WITNESSES)
+def test_empty_sets_are_judged_by_python(old: str, new: str) -> None:
+    judge(old, new, max_witnesses=3)
+
+
+@pytest.mark.parametrize(("old", "new"), LITERAL_FORMS)
+def test_numbers_written_out_and_literal_steps_are_judged_by_python(
+    old: str, new: str
+) -> None:
+    judge(old, new, max_witnesses=3)
+
+
 @searching(LITERAL_EXAMPLES)
 @given(literal_conditions(), st.sampled_from(("True", "False", "x", "not x")))
 def test_literal_operands_are_pythons_own(text: str, other: str) -> None:
@@ -306,7 +340,13 @@ REPLAYED = [
     ("data['a'] and data['b']", "data['b'] and data['a']"),
     ("x < 5", "not x >= 5"),
     ("x > 18", "x >= 18"),
+    *SET_WITNESSES,
 ]
+# Only the last name True with every other one False tells these apart. The text
+# line shortens a witness of more than 12 names (SPEC.md 6.2); `--json` and the
+# replay hold them all, so every name is checked there.
+MANY_NAMES = [f"x{i}" for i in range(40)]
+MANY = (" or ".join(MANY_NAMES), " or ".join(MANY_NAMES[:-1]))
 DEFINES_F = re.compile(r"\bF = type\(")
 
 
@@ -365,6 +405,17 @@ def test_replays_run_with_python3_c(old: str, new: str) -> None:
         check_replay(old, new, shown)
 
 
+def test_a_witness_of_many_names_keeps_every_name() -> None:
+    """The report checks, the JSON and the replay see every name."""
+    verdict = judge(*MANY, max_witnesses=3)
+    assert verdict.kind == "DIFFERENT"
+    assert set(verdict.witness.values) == set(MANY_NAMES)
+    (shown,) = check_json(*MANY)["witnesses"]
+    expected = dict.fromkeys(MANY_NAMES, "False") | {MANY_NAMES[-1]: "True"}
+    assert shown["witness"] == expected
+    check_replay(*MANY, shown)
+
+
 HEADER = (
     "import types\nN = types.SimpleNamespace\n"
     "def r(f):\n    try:\n        return bool(f())\n"
@@ -403,6 +454,26 @@ def test_a_wrong_replay_is_caught(
 ) -> None:
     """Replays written by hand as section 6.3 describes them, right and wrong."""
     shown = made_replay(old, new, witness, header)
+    if error is None:
+        check_replay(old, new, shown)
+    else:
+        with pytest.raises(AssertionError, match=error):
+            check_replay(old, new, shown)
+
+
+@pytest.mark.parametrize(("bound", "error"), [(True, None), (False, "not callable")])
+def test_a_variable_called_set_is_bound_by_lambda_parameters(
+    bound: bool, error: str | None
+) -> None:
+    """Assigned in turn, `set = False` would come before `x = set()` (NOTES.md)."""
+    old, new = SET_WITNESSES[-1]
+    witness = {"set": "False", "x": "set()"}
+    shown = made_replay(old, new, witness, HEADER)
+    if bound:
+        params = ", ".join(f"{name}={text}" for name, text in witness.items())
+        body = f"(print(r(lambda: {old})), print(r(lambda: {new})))"
+        program = f"{HEADER}(lambda {params}: {body})()\n"
+        shown["replay"] = f"python3 -c {shlex.quote(program)}"
     if error is None:
         check_replay(old, new, shown)
     else:

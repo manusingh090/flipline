@@ -6,6 +6,7 @@ judge the program.
 
 import math
 import random
+import sys
 from types import SimpleNamespace
 
 import oracle
@@ -35,6 +36,21 @@ ALWAYS_AGREE = [
     ("not ()", "[None] and {0: 0}"),
     ("[] in [1] or 'a' in ''", "None"),
     ("{1, True} == {1}", "(1, 'a') < (2,)"),
+    ("x not in {}", "not x in {}"),
+    ("x in set()", "x in {1} and False"),  # a set is looked up as a frozenset
+    ("x > 2 ** 64", "x > 18446744073709551616"),
+    ("x >= 7 // 2 + 0.5", "x >= 3.5"),
+    ("x < float('inf')", "x < 1e999"),
+    ("-float('inf') < x", "x > float('-inf')"),
+    ("x < 1 < 2", "x < 1"),
+    ("1 < 2 < x", "2 < x"),
+    ("x == 1 == 1.0", "x == 1"),
+    ("2 < 1 < x", "False"),
+    ("x == float('nan')", "False"),
+    ("x != float('inf') - float('inf')", "True"),
+    ("x in [float('nan')]", "False"),  # a new NaN, never one from outside
+    ("x in (float('nan'), 1)", "x == 1"),
+    ("float('nan') == float('nan')", "False"),
 ]
 
 CAN_DISAGREE = [
@@ -78,6 +94,16 @@ CAN_DISAGREE = [
     ("[] in {1}", "[] in [1]"),
     ("x and 1 < 'a'", "x and False"),
     ("x or {[]: 1}", "x"),
+    ("x not in set()", "True"),  # only an unhashable value raises
+    ("x in {}", "x in ()"),
+    ("x in {}", "x in set()"),  # only a set: unhashable in a dict, not in a set
+    ("set or x in {}", "set or x in {1} and False"),
+    ("x < float('inf')", "x <= 1.7976931348623157e308"),  # ints past the floats
+    ("x > float('-inf')", "x >= -1.7976931348623157e308"),
+    ("x > 2 ** 64", "x > 2 ** 64 + 1"),
+    ("x < 1 < 0", "False"),  # `x < 1` is still evaluated, and may raise
+    ("x < float('nan')", "False"),
+    ("x in {float('nan')}", "False"),
 ]
 # Only an object that counts as false shows the difference (SPEC.md row 114).
 NEEDS_FALSE_OBJECT = [
@@ -129,6 +155,17 @@ def test_the_judge_repeats_itself() -> None:
         ("x.a", {"x": None}, oracle.Outcome(None, "AttributeError")),
         ("x['a']", {"x": {}}, oracle.Outcome(None, "KeyError")),
         ("x in {1}", {"x": []}, oracle.Outcome(None, "TypeError")),
+        ("x in {}", {"x": []}, oracle.Outcome(None, "TypeError")),
+        ("x in set()", {"x": []}, oracle.Outcome(None, "TypeError")),
+        ("x in {}", {"x": {1}}, oracle.Outcome(None, "TypeError")),
+        ("x in set()", {"x": {1}}, oracle.Outcome(False)),
+        ("x not in {}", {"x": None}, oracle.Outcome(True)),
+        ("x < float('inf')", {"x": 10**309}, oracle.Outcome(True)),
+        ("x > 1e308", {"x": 10**309}, oracle.Outcome(True)),
+        ("2 < 1 < x", {}, oracle.Outcome(False)),  # `x` is never looked at
+        ("x < 1 < 0", {"x": "a"}, oracle.Outcome(None, "TypeError")),
+        ("x in [float('nan')]", {"x": math.nan}, oracle.Outcome(False)),
+        ("x < float('nan')", {"x": 1}, oracle.Outcome(False)),
         ("len(x) == 2", {"x": "ab"}, oracle.Outcome(True)),
         ("1 < 'a'", {}, oracle.Outcome(None, "TypeError")),
         ("{[]}", {}, oracle.Outcome(None, "TypeError")),
@@ -158,6 +195,9 @@ def test_objects_that_count_as_false_are_drawn(old: str, new: str, only: str) ->
 
 def test_replay_texts_become_values() -> None:
     assert oracle.rebuild("N(user={'x': 1.5})") == SimpleNamespace(user={"x": 1.5})
+    assert oracle.rebuild("set()") == set()
+    assert oracle.rebuild("{0}") == {0}
+    assert oracle.rebuild("set(range(30))") == set(range(30))
     assert oracle.rebuild('float("-inf")') == -math.inf
     assert type(oracle.rebuild("object()")) is object
     false = oracle.rebuild("F(a=True)")
@@ -183,9 +223,21 @@ def test_replay_texts_become_values() -> None:
         ("0 or None or 'a' or -1.5 or -'a'", set()),
         ("1 < 2 < 'a' and (1, [not 0]) and {(): {None}} != {}", set()),
         ("[] in {1} or not {[]}", set()),
-        ("1 + 1 == 2", {"1 + 1 == 2"}),  # arithmetic is not included
+        ("1 + 1 == 2", set()),  # arithmetic on number literals stands for its value
+        ("x > 2 ** 64 or float('-inf') < y or z == float('nan')", set()),
+        ("x < 1 < 2 and 2 < 1 < y", set()),
+        ("x > 1 / 0", {"1 / 0 < x"}),  # raises, so it stays opaque (section 13)
+        ("x < 9 ** 9 ** 9", {"9 ** 9 ** 9 > x"}),  # too large to compute
+        ("x == (-8) ** 0.5", {"(-8) ** 0.5 == x"}),  # complex
+        ("x <= True + 1", {"True + 1 >= x"}),
+        ("x < 1 < 'a'", {"x < 1 < 'a'"}),
         ("(x,) == (1,)", {"(1,) == (x,)"}),
         ("x in {'a': 1}", {"x in {'a': 1}"}),
+        ("x in {} or y.a not in set()", set()),
+        ("f(x) in set() and x in {}", {"f(x)"}),
+        ("x in set(()) or x in frozenset()", {"x in set(())", "x in frozenset()"}),
+        ("set or x in set()", {"x in set()"}),  # `set()` calls the name `set`
+        ("set.a and x in {}", set()),
     ],
 )
 def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
@@ -257,12 +309,41 @@ def test_mirrored_parts_follow_section_3_1(
         ("x is True or x.a", "x in (None, False) or x[0] in {1}", {"attr and key"}),
         ("len(x) == 2", "x == x and x.a", {"len and attr"}),
         ("x < y and x.a", "x is 5 or x in 'abc' or f(x) > 1", set()),
+        ("x > 2 ** 3 and x.a", "True", {"number and attr"}),
+        ("x == float('nan')", "x[0]", {"number and key"}),
+        ("2 < 1 < x", "x.a", set()),  # `x` is never compared there
+        ("x.a == x.a", "x in {}", {"set and attr"}),
+        ("x[0] is None", "x not in set()", {"set and key"}),
+        ("len(x.a) in set() and x.a in {}", "x.b", set()),
     ],
 )
 def test_conflicting_uses_follow_section_3_2(
     old: str, new: str, expected: set[str]
 ) -> None:
     assert oracle.conflicts(old, new) == expected
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+def test_an_infinite_border_gets_ints_past_the_largest_float(sign: int) -> None:
+    """`10**309 > 1e308`, but `10**309 < float("inf")`."""
+    text = f"x < {'-' if sign < 0 else ''}float('inf')"
+    variable = oracle.Pair(text, "True").variables["x"]
+    values = oracle.plain_values(variable, random.Random(0))
+    largest = sys.float_info.max
+    assert any(
+        type(value) is int and largest < sign * value < math.inf for value in values
+    )
+
+
+def test_values_looked_up_in_empty_sets_include_unhashable_ones() -> None:
+    """Hashable, unhashable, and a set, which only `{}` finds unhashable."""
+    pair = oracle.Pair("x in {}", "x not in set()")
+    values = oracle.distinct_values(pair.variables["x"], random.Random(0))
+    errors = {
+        tuple(oracle.real_outcome(text, {"x": value}).error for text in pair.uses["x"])
+        for value in values
+    }
+    assert errors == {(None, None), ("TypeError", "TypeError"), ("TypeError", None)}
 
 
 @pytest.mark.parametrize(("names", "fewest"), [("abcd", 0), ("abcde", 4)])

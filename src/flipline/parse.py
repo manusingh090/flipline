@@ -1,39 +1,15 @@
-"""Read one condition: allowed syntax, limits and input errors (SPEC.md section 3)."""
+"""Read one condition: what it uses of each reference (SPEC.md section 3)."""
 
 import ast
-import re
-import warnings
+import operator
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
-from flipline.errors import InputError, Unsupported
+from flipline.limits import checked_tree, unsupported
+from flipline.literals import as_written, fold, is_empty_set_call, uses_as_a_name
 
-MAX_LENGTH: Final = 10_000
-MAX_DEPTH: Final = 200
 MAX_ELEMENTS: Final = 1_000
-TOO_DEEP: Final = "too deeply nested"
-
-_ALLOWED_NODES: Final = (
-    *(ast.BoolOp, ast.UnaryOp, ast.BinOp, ast.Compare, ast.IfExp),
-    *(ast.Name, ast.Attribute, ast.Subscript, ast.Slice, ast.Call, ast.keyword),
-    *(ast.Constant, ast.JoinedStr, ast.FormattedValue),
-    *(ast.List, ast.Tuple, ast.Set, ast.Dict),
-    *(ast.boolop, ast.unaryop, ast.operator, ast.cmpop, ast.expr_context),
-)
-
-_NODE_KINDS: Final[dict[type[ast.AST], str]] = {
-    ast.NamedExpr: ":=",
-    ast.Lambda: "lambda",
-    ast.Await: "await",
-    ast.Yield: "yield",
-    ast.YieldFrom: "yield from",
-    ast.ListComp: "list comprehension",
-    ast.SetComp: "set comprehension",
-    ast.DictComp: "dict comprehension",
-    ast.GeneratorExp: "generator expression",
-    ast.Starred: "starred expression",
-}
-
 _ORDER: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 _EQUALITY: Final = (ast.Eq, ast.NotEq)
 
@@ -120,6 +96,7 @@ class Use:
     literals: tuple[LiteralValue, ...] = ()
     with_len: bool = False
     in_set: bool = False
+    in_dict: bool = False
 
 
 @dataclass(frozen=True)
@@ -158,9 +135,20 @@ class Pair:
 def parse_pair(old: str, new: str) -> Pair:
     """Parse two conditions to compare; raise as `parse` does, or if they conflict."""
     conditions = parse(old), parse(new)
-    if any(ref.root == "len" for found in conditions for ref in found.references):
-        # With a variable called len, `len(x)` no longer asks for a length.
-        conditions = parse(old, len_is_a_name=True), parse(new, len_is_a_name=True)
+    # With a variable called len, `len(x)` no longer asks for a length, and with one
+    # called set or float, `set()` or `float("inf")` has no known value.
+    len_name = any(
+        ref.root == "len" for found in conditions for ref in found.references
+    )
+    set_name, float_name = (
+        any(uses_as_a_name(found.tree, name) for found in conditions)
+        for name in ("set", "float")
+    )
+    if len_name or set_name or float_name:
+        conditions = (
+            parse(old, len_name, set_name, float_name),
+            parse(new, len_name, set_name, float_name),
+        )
     _check_shapes(*conditions)
     references: dict[Reference, tuple[Use, ...]] = {}
     unknowns: dict[str, Unknown] = {}
@@ -185,7 +173,7 @@ def _check_shapes(*conditions: Condition) -> None:
                     for (one, other), conflict in _CONFLICTS.items():
                         if {(node, one), (node, other)} <= seen:
                             kind = f"{node} {conflict}"
-                            raise _unsupported(kind, condition.source, use.node)
+                            raise unsupported(kind, condition.source, use.node)
 
 
 def _shapes(reference: Reference, use: Use) -> list[tuple[Reference, str]]:
@@ -207,18 +195,22 @@ def _shapes(reference: Reference, use: Use) -> list[tuple[Reference, str]]:
     return shapes
 
 
-def parse(source: str, len_is_a_name: bool = False) -> Condition:
+def parse(
+    source: str,
+    len_is_a_name: bool = False,
+    set_is_a_name: bool = False,
+    float_is_a_name: bool = False,
+) -> Condition:
     """Parse one condition; raise InputError or Unsupported if it can't be used.
 
-    With `len_is_a_name`, `len(x)` is an unknown call like any other.
+    With `len_is_a_name`, `len(x)` is an unknown call like any other, and so are
+    `set()` with `set_is_a_name` and `float("inf")` with `float_is_a_name`.
     """
-    if len(source) > MAX_LENGTH:
-        raise Unsupported("input too long", source, 1, 1)
-    _check_characters(source)
-    tree = _syntax_tree(source)
-    _check_depth(source, tree)
-    _check_nodes(source, tree)
-    collector = _Collector(source, len_is_a_name)
+    tree = checked_tree(source)
+    set_is_a_name = set_is_a_name or uses_as_a_name(tree, "set")
+    float_is_a_name = float_is_a_name or uses_as_a_name(tree, "float")
+    tree = fold(tree, float_is_a_name)
+    collector = _Collector(source, len_is_a_name, set_is_a_name)
     collector.visit(tree)
     return Condition(
         source,
@@ -229,93 +221,11 @@ def parse(source: str, len_is_a_name: bool = False) -> Condition:
     )
 
 
-def _check_characters(source: str) -> None:
-    if "\0" in source:
-        raise InputError("null byte", *_line_and_column(source, source.index("\0")))
-    try:
-        source.encode()
-    except UnicodeEncodeError as error:
-        position = _line_and_column(source, error.start)
-        raise InputError("invalid character", *position) from None
-    if not source.strip():
-        raise InputError("empty condition", 1, 1)
-
-
-def _line_and_column(source: str, index: int) -> tuple[int, int]:
-    lines = _lines(source[:index])
-    return len(lines), len(lines[-1]) + 1
-
-
-def _lines(source: str) -> list[str]:
-    # str.splitlines also splits on characters that don't end a line in Python.
-    return re.split(r"\r\n|\r|\n", source)
-
-
-def _syntax_tree(source: str) -> ast.expr:
-    stripped = source.lstrip(" \t")
-    indent = len(source) - len(stripped)
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            # Without the newline, "x <" is reported at column 0.
-            tree = ast.parse(stripped + "\n", mode="eval").body
-    except (MemoryError, RecursionError):
-        # Python's own parser gives up on very deep input, without a position.
-        raise Unsupported(TOO_DEEP, source, 1, 1) from None
-    except SystemError:
-        # Python 3.11 fails to report some syntax errors in multi-line f-strings.
-        raise InputError("invalid syntax", 1, 1) from None
-    except SyntaxError as error:
-        line = error.lineno or 1
-        column = max(error.offset or 1, 1) + (indent if line == 1 else 0)
-        if error.msg == "too many nested parentheses":
-            raise Unsupported(TOO_DEEP, source, line, column) from None
-        raise InputError(error.msg, line, column) from None
-    _shift_first_line(tree, indent)
-    return tree
-
-
-def _shift_first_line(tree: ast.expr, indent: int) -> None:
-    for node in ast.walk(tree):
-        if isinstance(node, ast.expr) and node.lineno == 1:
-            node.col_offset += indent
-            if node.end_lineno == 1 and node.end_col_offset is not None:
-                node.end_col_offset += indent
-
-
-def _check_depth(source: str, tree: ast.expr) -> None:
-    # A loop, not recursion: the input that must be rejected is the deep one.
-    waiting: list[tuple[ast.AST, int]] = [(tree, 0)]
-    while waiting:
-        node, depth = waiting.pop()
-        if depth > MAX_DEPTH and isinstance(node, ast.expr):
-            raise _unsupported(TOO_DEEP, source, node)
-        for child in ast.iter_child_nodes(node):
-            waiting.append((child, depth + isinstance(child, ast.expr)))
-
-
-def _check_nodes(source: str, tree: ast.expr) -> None:
-    # ast.walk visits parents first, so the node reported is always an expression
-    # and never a part of one, such as the arguments of a lambda.
-    for node in ast.walk(tree):
-        if not isinstance(node, _ALLOWED_NODES):
-            assert isinstance(node, ast.expr)
-            kind = _NODE_KINDS.get(type(node), type(node).__name__)
-            raise _unsupported(kind, source, node)
-
-
-def _unsupported(kind: str, source: str, node: ast.expr) -> Unsupported:
-    line = _lines(source)[node.lineno - 1]
-    # Python counts columns in UTF-8 bytes, from 0.
-    column = len(line.encode()[: node.col_offset].decode()) + 1
-    text = ast.get_source_segment(source, node) or ""
-    return Unsupported(kind, text, node.lineno, column)
-
-
 class _Collector:
-    def __init__(self, source: str, len_is_a_name: bool) -> None:
+    def __init__(self, source: str, len_is_a_name: bool, set_is_a_name: bool) -> None:
         self.source = source
         self.len_is_a_name = len_is_a_name
+        self.set_is_a_name = set_is_a_name
         self.references: dict[Reference, tuple[Use, ...]] = {}
         self.unknowns: dict[str, Unknown] = {}
         self.unknown_nodes: dict[ast.expr, str] = {}
@@ -331,12 +241,18 @@ class _Collector:
             case _ if _is_fixed_literal(node):
                 pass
             case ast.Compare():
-                uses = _comparison_uses(self.source, node)
+                uses = _comparison_uses(self.source, node, self.set_is_a_name)
                 if uses is None:
                     self.add_opaque_part(node)
                     return
                 for use in uses:
                     self.add(use)
+                for index, operand in enumerate(node.comparators):
+                    if not self.set_is_a_name and is_empty_set_call(operand):
+                        # So the evaluator, which knows no calls but `len()`, takes
+                        # it for the empty set it is.
+                        empty = ast.Set(elts=[])
+                        node.comparators[index] = ast.copy_location(empty, operand)
                 for operand in (node.left, *node.comparators):
                     if is_unknown_call(operand) or (
                         self.len_is_a_name and isinstance(operand, ast.Call)
@@ -376,12 +292,25 @@ def _use(
     node: ast.expr,
     literals: tuple[LiteralValue, ...] = (),
     in_set: bool = False,
+    in_dict: bool = False,
 ) -> Use:
     with_len = _len_argument(node) is not None
-    return Use(kind, node, literals, with_len, in_set)
+    return Use(kind, node, literals, with_len, in_set, in_dict)
 
 
-def _comparison_uses(source: str, node: ast.Compare) -> list[Use] | None:
+_COMPARED: Final[dict[type[ast.cmpop], Callable[[Any, Any], bool]]] = {
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+}
+
+
+def _comparison_uses(
+    source: str, node: ast.Compare, set_is_a_name: bool = False
+) -> list[Use] | None:
     """Return the use in each step of a comparison, or None if one can't be modelled."""
     if len(node.ops) > 1 and not all(
         isinstance(op, _ORDER + _EQUALITY) for op in node.ops
@@ -390,7 +319,16 @@ def _comparison_uses(source: str, node: ast.Compare) -> list[Use] | None:
     uses = []
     operands = [node.left, *node.comparators]
     for left, op, right in zip(operands, node.ops, operands[1:]):
-        use = _step_use(source, left, op, right)
+        match _literal(left), _literal(right):
+            case (known,), (other,):
+                try:
+                    answer = _COMPARED[type(op)](known, other)
+                except TypeError:
+                    return None  # `1 < "a"` raises every time: opaque, as written
+                if not answer:
+                    break  # the steps after a false one are never evaluated
+                continue
+        use = _step_use(source, left, op, right, set_is_a_name)
         if use is None:
             return None
         uses.append(use)
@@ -398,7 +336,11 @@ def _comparison_uses(source: str, node: ast.Compare) -> list[Use] | None:
 
 
 def _step_use(
-    source: str, left: ast.expr, op: ast.cmpop, right: ast.expr
+    source: str,
+    left: ast.expr,
+    op: ast.cmpop,
+    right: ast.expr,
+    set_is_a_name: bool = False,
 ) -> Use | None:
     if isinstance(op, _ORDER + _EQUALITY) and _literal(left):
         left, right = right, left
@@ -406,6 +348,8 @@ def _step_use(
         return None
     literal = _literal(right)
     if isinstance(op, _ORDER):
+        # Text order and `x < None` are opaque parts: the model has numbers only on
+        # the number line (SPEC.md 3, 3.1).
         return _use("order", left, literal) if _is_number(literal) else None
     if isinstance(op, _EQUALITY):
         same = _is_subject(right) and normalised_text(source, left) == normalised_text(
@@ -415,10 +359,12 @@ def _step_use(
     if isinstance(op, (ast.Is, ast.IsNot)):
         singleton = literal and (literal[0] is None or isinstance(literal[0], bool))
         return _use("identity", left, literal) if singleton else None
-    elements = _elements(right)
+    elements = _elements(right, set_is_a_name)
     if elements is None:
         return None
-    return _use("membership", left, elements, in_set=isinstance(right, ast.Set))
+    hashed = isinstance(right, (ast.Set, ast.Dict, ast.Call))
+    in_dict = isinstance(right, ast.Dict)
+    return _use("membership", left, elements, in_set=hashed, in_dict=in_dict)
 
 
 def _opaque_key(source: str, node: ast.expr) -> str:
@@ -437,7 +383,7 @@ def _opaque_key(source: str, node: ast.expr) -> str:
 def normalised_text(source: str, node: ast.expr) -> str:
     """Return the node's normalised text."""
     try:
-        return ast.unparse(node)
+        return ast.unparse(as_written(node))
     except (ValueError, RecursionError):
         # unparse can't write ints of over 4,300 digits, some deep nesting or, before
         # Python 3.12, some f-strings. The source text is less normalised but just as
@@ -476,6 +422,7 @@ def _reference(node: ast.expr) -> Reference | None:
 
 def _key(node: ast.expr) -> Key | None:
     match _literal(node):
+        # `d[True]` is `d[1]`, so a bool key would be one key with two names (SPEC.md 4.7).
         case (bool(),):
             return None
         case (str() | int() as value,):
@@ -533,11 +480,22 @@ def _is_number(literal: tuple[object, ...]) -> bool:
     )
 
 
-def _elements(node: ast.expr) -> tuple[LiteralValue, ...] | None:
-    """Return the values in a collection of literals, or None if it isn't one."""
+def _elements(
+    node: ast.expr, set_is_a_name: bool = False
+) -> tuple[LiteralValue, ...] | None:
+    """Return the values in a collection of literals, or None if it isn't one.
+
+    `{}` and `set()` are a set without elements (SPEC.md 3).
+    """
+    if isinstance(node, ast.Dict) and not node.keys:
+        return ()
+    if not set_is_a_name and is_empty_set_call(node):
+        return ()
     if not isinstance(node, (ast.List, ast.Tuple, ast.Set)):
         return None
     literals = [_literal(element) for element in node.elts]
+    # Over 1,000 elements would make too many candidates, and an element that isn't
+    # a literal has no value to compare with: either is an opaque part (SPEC.md 3, 3.1).
     if len(literals) > MAX_ELEMENTS or () in literals:
         return None
     return tuple(literal[0] for literal in literals)

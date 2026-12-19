@@ -26,9 +26,14 @@ Label = Literal[
 
 _FALSE_TEXTS: Final = frozenset({"None", "0", '""', "False"})
 
+SHOWN_NAMES: Final = 12
+
 # Names the replay program itself uses.
 REPLAY_NAMES: Final = frozenset(
-    {"types", "N", "r", "print", "bool", "type", "Exception", "float", "object"}
+    {
+        *("types", "N", "r", "print", "bool", "type", "Exception", "float"),
+        *("object", "set", "range"),
+    }
 )
 
 _PRELUDE: Final = (
@@ -265,6 +270,29 @@ def outcome_text(outcome: Outcome) -> str:
 def assignments(values: Mapping[str, Value]) -> str:
     """Return the witness as `age=18, banned=False`."""
     return ", ".join(f"{name}={value.replay}" for name, value in values.items())
+
+
+def shown_assignments(values: Mapping[str, Value]) -> str:
+    """Return the witness as the text output shows it (SPEC.md 6.2).
+
+    With more than 12 names, those with the most common value go together, and at
+    most 12 are named.
+    """
+    if len(values) <= SHOWN_NAMES:
+        return assignments(values)
+    common, count = Counter(value.replay for value in values.values()).most_common(1)[0]
+    others = {name: value for name, value in values.items() if value.replay != common}
+    if len(others) > SHOWN_NAMES:
+        named = dict(list(others.items())[:SHOWN_NAMES])
+        return f"{assignments(named)}, ... and {len(values) - SHOWN_NAMES} more"
+    together = (
+        f"{count} more name is {common}"
+        if count == 1
+        else f"{count} more names are {common}"
+    )
+    if not others:
+        return f"{count} names are {common}"
+    return f"{assignments(others)}, and {together}"
 
 
 def replay_command(old: str, new: str, values: Mapping[str, Value]) -> str:

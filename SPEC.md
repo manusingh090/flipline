@@ -33,10 +33,10 @@ Competition: Code Olympics Winter Championship 2026, **Precision** lane.
 A condition is one Python expression. Allowed nodes:
 
 - `and`, `or`, `not`, brackets
-- Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=`, including chains of these operators only (`0 < x < 1`). Ordering operators (`<`, `<=`, `>`, `>=`) need an `int` or `float` literal on the other side, not `True`, `False`, `None` or text. One side must be a reference (below), the other a literal. Exception: `x == x` / `x != x` (the same reference on both sides).
-- `in` / `not in` with a reference on the left and a list, tuple or set of literals on the right (max 1,000 elements)
+- Comparisons `<`, `<=`, `>`, `>=`, `==`, `!=`, including chains of these operators only (`0 < x < 1`). In a chain, a step between two literals is decided at once. Ordering operators (`<`, `<=`, `>`, `>=`) need an `int` or `float` literal on the other side, not `True`, `False`, `None` or text. One side must be a reference (below), the other a literal. Exception: `x == x` / `x != x` (the same reference on both sides).
+- `in` / `not in` with a reference on the left and a list, tuple or set of literals on the right (max 1,000 elements). `x in {}` and `x in set()` follow the rule for set literals, with no elements.
 - `is` / `is not` with `None`, `True` or `False` on the right
-- Literals: `int`, `float`, `str`, `True`, `False`, `None`, and unary minus on a number
+- Literals: `int`, `float`, `str`, `True`, `False`, `None`, and unary minus on a number. `float("inf")`, `float("-inf")`, `float("nan")` and arithmetic on number literals stand for their value. The names `float` and `set` must not be used as variables in the pair.
 - References: a name (`age`), followed by any mix of attribute steps and literal-key subscript steps (`self.user.age`, `data["event"]`, `items[0]`, `self.user["x"]`, `data["a"].b`), or `len(<reference>)`
 - Any other call (`is_valid(x)`, `obj.check()`) as an **unknown call** (section 4.8)
 - A bare reference or bare unknown call used for truthiness (`if x`, `if is_valid(x)`)
@@ -46,7 +46,7 @@ A condition is one Python expression. Allowed nodes:
 
 Any other comparison or boolean operand that `check` cannot model, but that contains only names, attributes, subscripts, calls, literals, collections, arithmetic, f-strings and `if`-expressions, is an **opaque part**. Examples: `a < b`, `x + y > 10`, `s < "b"`, `x in "abc"`, `"." in name`, `x is SENTINEL`, `x < None`, `sys.version_info >= (3, 8)`, `0 < x in (1, 2)`. An opaque part is treated exactly like an unknown call (4.8): a yes/no answer keyed by its normalised text, with the same assumptions, so it can give `SAME` (assumption printed) or `MAYBE`, never `DIFFERENT`.
 
-A boolean operand without names and calls, made only of constants, unary minus, `not`, tuples, lists, sets, dicts and comparisons of these, is not opaque. Its value is the one Python gives, including an error (`1 < "a"` is `ERROR(TypeError)`). Arithmetic is not included.
+A boolean operand without names and calls, made only of constants, unary minus, `not`, tuples, lists, sets, dicts and comparisons of these, is not opaque. Its value is the one Python gives, including an error (`1 < "a"` is `ERROR(TypeError)`). Arithmetic is included only where section 3 gives it a value: on number literals, unless it raises or is too large to compute.
 
 Before keying, a single comparison between two operands that are not both literals is normalised: operands ordered by their `ast.unparse` text, operator mirrored to match (`b > a` becomes `a < b`). So `a < b` and `b > a` are the same opaque part. This rests on an assumption, because a class can define `__lt__` and `__gt__` that disagree. When the pair writes one such part both ways (`a < b` somewhere and `b > a` somewhere else), any verdict that depends on it also prints `assumes b > a gives the same answer as a < b`, with the spelling that was mirrored first. A part written only one way adds nothing.
 
@@ -107,6 +107,7 @@ One wrong-type value per context, so a crash on only one side is found:
 - numeric ordering (`<`, `<=`, `>`, `>=` against a number): add truthy text `"a"`
 - `is True` / `is False`: add `1`
 - membership in a **set** literal: add unhashable `[]`
+- membership in `{}` and also in a set literal or `set()`: add `set()`, a set of each length that 4.9 adds a list for, and `{0}` if the reference is also used for truthiness. A set can't be hashed for `{}`, but a set looks a set up as a frozenset, so `set() in {}` raises `TypeError` where `set() in set()` is `False`.
 
 ### 4.5 `len(x)`
 
@@ -234,6 +235,8 @@ DIFFERENT (boundary)
   replay: python3 -c '<replay program>'
 ```
 
+With more than 12 names, the text output shows the names whose value isn't the most common one, and the others together (`and 299 more names are False`), at most 12 in all. The replay, the emitted test and `--json` always hold every name.
+
 ### 6.3 Replay
 
 The replay is one `python3 -c` command, always spelled `python3` so the output is the same on every machine. Its program:
@@ -268,7 +271,7 @@ In both forms, for each changed `.py` file (max 5 MB), read both versions with `
 3. Pair conditions that are equal apart from comparison operators and literals, if that shape occurs once among the unpaired conditions on each side.
 4. Pair the rest by `difflib.SequenceMatcher(None, a, b).ratio()` on normalised text: a pair is accepted only if its ratio is ≥ 0.6 and beats every other candidate for either side by ≥ 0.1.
 5. If one unpaired condition is left on each side of the function and both contain the same comparison or operand, pair them.
-6. Unpaired conditions are listed as `removed` / `added`. If both sides of a function have unpaired conditions, add `UNKNOWN: ambiguous condition match`. If exactly one condition is unpaired on each side, the line is `UNKNOWN: possibly rewritten, not compared` instead of `UNKNOWN: ambiguous condition match`.
+6. Unpaired conditions are listed as `removed` / `added`. If both sides of a function have unpaired conditions, add `UNKNOWN: ambiguous condition match`. If exactly one condition is unpaired on each side, the line is `UNKNOWN: possibly rewritten, not compared` instead of `UNKNOWN: ambiguous condition match`. The lines `possibly rewritten, not compared` and `ambiguous condition match` carry the line number of the first added condition.
 
 Each pair with different text is run through `check` and reported with file, new line number, old text, new text and the verdict. An `UNSUPPORTED` or `UNKNOWN` pair is reported the same way, with its reason line in place of a witness. Identical pairs are not reported. A file over 5 MB is reported as `skipped: file too large`; a file that does not parse as `skipped: does not parse at line <l>`; other files are still processed.
 
@@ -337,7 +340,9 @@ scripts/fetch_fixtures.sh   one-time copy of the real Celery/Django files
 src/flipline/
   verdicts.py   frozen interfaces, written first
   errors.py     error classes and exit-code mapping
-  parse.py      allowed syntax, depth/length limits, references, literals, uses
+  limits.py     allowed syntax, depth/length limits, input errors
+  literals.py   parts with a known value: arithmetic on number literals, float("inf"), float("nan"), set()
+  parse.py      references, literals, uses
   values/       __init__.py (values_for), numbers.py, text.py, objects.py, probes.py
   evaluate.py   tree-walk evaluator returning Outcome
   enumerate.py  budget, combination order, mismatch search
@@ -439,7 +444,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 34 | `x > 1e308` | `False` | DIFFERENT |
 | 35 | `x > 100` | `x > 100 and x < 1e400` | DIFFERENT, witness x=inf |
 | 36 | `user.age > 18 and user.active` | `user.active and user.age >= 18` | DIFFERENT, witness user=N(age=18, active=True) |
-| 37 | diff: one `if` deleted, an unrelated `if` added in the same function | — | removed + added, UNKNOWN ambiguous condition match |
+| 37 | diff: one `if` deleted, an unrelated `if` added in the same function | — | removed + added, `UNKNOWN: possibly rewritten, not compared` (section 7, rule 6) |
 | 38 | `x < 5` | `x or x < 5` | DIFFERENT boundary, witness x=5 |
 | 39 | `x is True` | `x == True` | DIFFERENT, witness x=1 |
 | 40 | `data["a"] and data["b"]` | `data["b"] and data["a"]` | DIFFERENT crash (False vs KeyError) |
@@ -558,10 +563,9 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - Unknown calls compared with numbers are given every numeric candidate, including fractions, so they usually give `MAYBE`
 - `len()` together with a key or attribute of the same reference: `len(d) > 0 and d["a"]` is `UNSUPPORTED` (3.2)
 - `b if a else c`: treated as a fixed yes/no (an opaque part)
-- `x in {"a": 1}`, `x in {}`, `x in set()`, `x in ""`, `x == []`, `x in [[]]`: treated as fixed yes/no answers
-- `x > float("nan")`: the whole comparison is treated as a fixed yes/no (an opaque part)
+- `x in {"a": 1}`, `x in ""`, `x == []`, `x in [[]]`: treated as fixed yes/no answers
 - Complex numbers, `Decimal` and `Fraction`: they are not in the value model, so `SAME` can be wrong for them. `x == 1 or x > 1` against `x >= 1` differs for `1+0j`, and `x == x and x >= 1` against `x >= 1` for `Decimal("NaN")`
 - Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them
-- Arithmetic on literals (`1 / 0`, `2**64`) and chains with a comparison of two literals (`x < 1 < 2`): treated as a fixed yes/no without error
+- Arithmetic on literals that raises (`1 / 0`) or is too large to compute (`9**9**9`), and chains with a comparison of two literals that raises (`x < 1 < "a"`): treated as a fixed yes/no without error
 - Over the budget, nothing is tried if one name alone has more than 50,000 values (an object with about 15 attributes): `UNKNOWN`
 - Conditions rewritten so much that their texts are less than 0.6 alike, unless they have the same parts in another order or are the only ones left and share a part: `diff` lists them as removed and added, and `blame` says `possibly rewritten`
