@@ -122,14 +122,26 @@ def run_twice(*args: str, cwd: Path) -> Result:
 # --- values and outcomes ----------------------------------------------------------
 
 
+class F(SimpleNamespace):
+    """An object with attributes that counts as false, as `F(...)` in a replay."""
+
+    def __bool__(self) -> bool:
+        return False
+
+
+# SPEC 6.3 spells the definition out; a replay has it only when a witness needs it.
+FALSE_OBJECT = 'F = type("F", (N,), {"__bool__": lambda s: False})'
+
+
 def value_of(replay_text: str) -> object:
-    return eval(replay_text, {"N": SimpleNamespace, "float": float})
+    return eval(replay_text, {"N": SimpleNamespace, "F": F, "float": float})
 
 
 def canonical(value: object) -> object:
     """Comparable form that keeps 1, 1.0 and True apart and makes NaN equal itself."""
     if isinstance(value, SimpleNamespace):
-        return ("N", sorted((k, canonical(v)) for k, v in vars(value).items()))
+        kind = "F" if isinstance(value, F) else "N"
+        return (kind, sorted((k, canonical(v)) for k, v in vars(value).items()))
     if isinstance(value, dict):
         return ("dict", sorted((repr(k), canonical(v)) for k, v in value.items()))
     return (type(value).__name__, repr(value))
@@ -145,6 +157,16 @@ def contains(value: object, wanted: Callable[[object], bool]) -> bool:
     if isinstance(value, dict):
         return any(contains(v, wanted) for v in value.values())
     return wanted(value)
+
+
+def has_false_object(value: object) -> bool:
+    if isinstance(value, F):
+        return True
+    if isinstance(value, SimpleNamespace):
+        return any(has_false_object(v) for v in vars(value).values())
+    if isinstance(value, dict):
+        return any(has_false_object(v) for v in value.values())
+    return False
 
 
 def is_nan(value: object) -> bool:
@@ -177,16 +199,19 @@ def python_outcome(condition: str, names: Mapping[str, str]) -> str:
 # --- replay -----------------------------------------------------------------------
 
 
+# SPEC 6.3 always spells the command `python3`, so the output is the same everywhere.
+REPLAY_PREFIX = "python3 -c "
+
+
 def json_program(replay: str) -> str:
     """SPEC 6.4 leaves open whether `replay` holds the whole command or the program."""
-    return replay_program(replay) if replay.startswith("python -c ") else replay
+    return replay_program(replay) if replay.startswith(REPLAY_PREFIX) else replay
 
 
 def replay_program(command: str) -> str:
-    """The program inside `python -c '<program>'`, which may span several lines."""
-    prefix = "python -c "
-    assert command.startswith(prefix), command
-    lexer = shlex.shlex(command[len(prefix) :], posix=True)
+    """The program inside `python3 -c '<program>'`, which may span several lines."""
+    assert command.startswith(REPLAY_PREFIX), command
+    lexer = shlex.shlex(command[len(REPLAY_PREFIX) :], posix=True)
     lexer.whitespace_split = True
     lexer.commenters = ""
     program = lexer.get_token()
@@ -197,11 +222,12 @@ def replay_program(command: str) -> str:
 def printed_replays(out: str) -> list[str]:
     return [
         replay_program(out[found.end() :])
-        for found in re.finditer(r"^ *replay: (?=python -c )", out, re.MULTILINE)
+        for found in re.finditer(r"^ *replay: (?=python3 -c )", out, re.MULTILINE)
     ]
 
 
 def run_replay(program: str, cwd: Path) -> tuple[str, str]:
+    # The current interpreter, not `python3`: on Windows that name can be a stub.
     done = subprocess.run(
         [sys.executable, "-I", "-c", program],
         check=False,
@@ -280,6 +306,10 @@ def check_witnesses(
         reported = outcome(item["old"]), outcome(item["new"])
         assert reported[0] != reported[1]
         assert json_program(item["replay"]) == program
+        values = [value_of(text) for text in item["witness"].values()]
+        needs_f = any(has_false_object(value) for value in values)
+        assert ("F = type(" in program) == needs_f, program
+        assert (FALSE_OBJECT in program) == needs_f, program
         assert run_replay(program, cwd) == reported
         assert python_outcome(old, item["witness"]) == reported[0]
         assert python_outcome(new, item["witness"]) == reported[1]

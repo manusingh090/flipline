@@ -143,6 +143,36 @@ def test_texts_that_python_cannot_write_back() -> None:
     assert check(nested, f"not {nested}").kind == "MAYBE"
 
 
-def test_an_object_is_simpler_than_a_fraction() -> None:
-    old, new = "x == 1.5 or x.a or x.b or True", "x.a or True"
-    assert shown(old, new, 2) == ["x=N(a=False)", "x=1.5"]
+def test_a_number_and_an_object_in_one_reference_is_unsupported() -> None:
+    # This pair once showed an object before a fraction; SPEC.md 3.2 now refuses it.
+    # The ranking itself is checked in test_values_objects.py.
+    verdict = check("x == 1.5 or x.a or x.b or True", "x.a or True")
+    assert verdict.kind == "UNSUPPORTED"
+    assert verdict.reason is not None
+    assert "x compared with a number or text" in verdict.reason
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "mirrored"),
+    [
+        ("a < b", "b > a", ["assumes b > a gives the same answer as a < b"]),
+        ("b > a", "a < b", ["assumes b > a gives the same answer as a < b"]),
+        ("a<b and x", "x and b>a", ["assumes b > a gives the same answer as a < b"]),
+        (
+            "x + y > 10",
+            "10 < x + y",
+            ["assumes x + y > 10 gives the same answer as 10 < x + y"],
+        ),
+        ("b == a", "a == b", ["assumes b == a gives the same answer as a == b"]),
+        ("b > a", "b > a or False", []),
+        ("a < b", "a < b and True", []),
+        ("f(x)", "f(x) or False", []),
+    ],
+)
+def test_a_comparison_written_both_ways_is_an_assumption(
+    old: str, new: str, mirrored: list[str]
+) -> None:
+    verdict = check(old, new)
+    assert verdict.kind == "SAME"
+    found = [text for text in verdict.assumptions if "gives the same answer" in text]
+    assert found == mirrored

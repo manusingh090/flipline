@@ -37,7 +37,7 @@ Decisions not already in `SPEC.md`, one line each.
 - Step 4: a rank is the kind of value in the order of section 6.1, then its place by size among the candidates. Objects with fewer missing children come first, then the sum of the children's ranks decides, so that row 36 gives `N(age=18, active=True)`.
 - Step 4: replay text uses double quotes, as in section 6.3, and is shortened for long text (`"a" * 5000`).
 - Step 4: in concrete mode, a missing name or call answer raises `MissingValue` instead of counting as an outcome. A power, shift or repetition with a huge result raises `Undecided`, because Python would hang on it.
-- Step 5: JSON `replay` holds the whole `python -c '...'` command. The printed replay is POSIX-quoted on every platform.
+- Step 5: JSON `replay` holds the whole `python3 -c '...'` command (`python -c` before the replay was changed to `python3`). The printed replay is POSIX-quoted on every platform.
 - Step 5: an outcome is written `True`, `False` or `ERROR(TypeError)`, in text and in JSON alike, as the replay prints it.
 - Step 5: witness variables are shown in order of first appearance; ties in the ranking still use sorted names (6.1). In a `MAYBE` witness the answers of unknown calls and opaque parts come after the names, each named by its text as first written.
 - Step 5: `cli` looks up `check` on the `flipline.compare` module at each call, so tests can replace it (row 56).
@@ -86,3 +86,7 @@ Decisions not already in `SPEC.md`, one line each.
 - Evidence: `scripts/celery_history.py` builds the Celery repository for `acceptance.sh` from the fixtures, so the script needs no network beyond `pip`.
 - Evidence: `scripts/real_world.py` skips merges, so each edit counts once. A changed condition is "with opaque parts" if anything but an unknown call is treated as a fixed yes/no; a condition with only unknown calls counts as fully modelled.
 - Review: `blame` can only tell that a `--case` name is never used once the walk has ended, so that error comes after the walk and no timeline is printed. A missing name is still reported before it.
+- Improvements: a false twin (4.9) is made only for a node followed by attribute steps, and only when that node is used alone, not through `len()`. A dict with keys is always true, so it gets none.
+- Improvements: a witness variable named `F` is passed as a lambda parameter only when the replay or emitted test defines `F`; otherwise it is assigned as before.
+- Improvements: for the 3.2 rule on numbers and text with steps, a literal counts only if its type is exactly `int`, `float` or `str`, so `True` and `False` don't. A step that appears only inside an unknown call or opaque part (`x > 0 and f(x.a)`) doesn't count, as for the other shape rules.
+- Improvements: the 3.1 assumption for a part written both ways comes right after that part's own assumption. It covers every operator that is normalised (`==`, `!=`, `is`, `is not` too), and a part written in three ways lists each other spelling, sorted.

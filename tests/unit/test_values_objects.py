@@ -167,3 +167,34 @@ def test_every_object_behaves_like_a_candidate(
         covered = {behaviour(chosen, v.py) for v in candidates("x", *chosen)}
         for value in values:
             assert behaviour(chosen, value) in covered, (chosen, value)
+
+
+def test_an_object_used_alone_also_counts_as_false() -> None:
+    # SPEC.md 4.9: `x.a and x` against `x.a` differs only for a false object.
+    assert texts("x", "x.a and x") == [
+        *("False", "True", "0", '""', "None"),
+        *("N(a=False)", "N(a=True)", "N()"),
+        *("F(a=False)", "F(a=True)", "F()"),
+    ]
+    assert not bool(candidates("x", "x.a and x")[-2].py)
+
+
+def test_a_node_below_the_root_gets_false_twins_too() -> None:
+    found = texts("x", "x.u.v and x.u")
+    assert {"N(u=F(v=False))", "N(u=F(v=True))", "N(u=F())"} <= set(found)
+    assert not [text for text in found if text.startswith("F(")]
+
+
+@pytest.mark.parametrize("source", ["x.a", "x.a > 1 or x is None", "x['a'] and x"])
+def test_no_false_twin_without_an_object_used_alone(source: str) -> None:
+    assert not [text for text in texts("x", source) if "F(" in text]
+
+
+def test_false_objects_rank_after_every_other_object() -> None:
+    found = candidates("x", "x.a and x.b.c and x and x.b")
+    objects = [value for value in found if value.replay[:2] in ("N(", "F(")]
+    holds_false = ["F(" in value.replay for value in objects]
+    assert holds_false == sorted(holds_false)
+    assert any(holds_false)
+    ranks = [value.rank for value in objects]
+    assert ranks == sorted(ranks)

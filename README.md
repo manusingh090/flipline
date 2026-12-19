@@ -4,7 +4,9 @@
 
 `git blame` shows who changed a line. Flipline shows which commit changed the answer.
 
-Flipline reads the `if`, `elif` and `while` conditions of Python code. It tells you whether two versions of a condition always agree, and if not, gives an input where they differ that you can run in plain Python.
+Flipline reads the `if`, `elif` and `while` conditions of Python code. It checks whether two versions of a condition agree for every value in its model of Python values, and if not, gives an input where they differ that you can run in plain Python.
+
+**What the answers promise.** `DIFFERENT` always comes with a real input, and the replay shows the difference in plain Python. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It is not a proof for every Python object. Custom `==`, unknown calls that raise, and the other cases under [Not handled](#not-handled) can make it wrong, and an answer that relies on an assumption prints it.
 
 ## The Celery story
 
@@ -56,22 +58,66 @@ The examples use a POSIX shell. Every command also takes `--json`. The `diff` ex
 
 ### `check`: do two conditions always agree?
 
+De Morgan's law looks safe here, but `NaN` is neither below 18 nor at least 18:
+
 ```
-$ flipline check "age > 18" "age >= 18"
-DIFFERENT (boundary)
-  age=18
-  old: False
-  new: True
-  replay: python -c 'import types; N = types.SimpleNamespace
+$ flipline check "not (age < 18 or banned)" "age >= 18 and not banned"
+DIFFERENT (NaN), only if age is NaN
+  age=float("nan"), banned=False
+  old: True
+  new: False
+  replay: python3 -c 'import types; N = types.SimpleNamespace
 def r(f):
   try: return bool(f())
   except Exception as e: return f"ERROR({type(e).__name__})"
-age = 18
-print(r(lambda: (age > 18)))
-print(r(lambda: (age >= 18)))'
+age = float("nan")
+banned = False
+print(r(lambda: (not (age < 18 or banned))))
+print(r(lambda: (age >= 18 and not banned)))'
 ```
 
-The `replay` command runs both conditions in plain Python, without Flipline. `--emit-test PATH` writes the same input as a pytest file.
+`only if age is NaN` says that every input where the two differ has a `NaN` age, so for ordinary numbers they agree.
+
+Moving a `None` guard after the attribute it protects turns `False` into a crash:
+
+```
+$ flipline check "x is not None and x.flag" "x.flag and x is not None"
+DIFFERENT (crash)
+  x=None
+  old: False
+  new: ERROR(AttributeError)
+  replay: python3 -c 'import types; N = types.SimpleNamespace
+def r(f):
+  try: return bool(f())
+  except Exception as e: return f"ERROR({type(e).__name__})"
+x = None
+print(r(lambda: (x is not None and x.flag)))
+print(r(lambda: (x.flag and x is not None)))'
+```
+
+The `replay` command runs both conditions in plain Python, without Flipline. `--emit-test PATH` writes the same input as a pytest file, which needs only `pytest`:
+
+```
+$ flipline check "x is not None and x.flag" "x.flag and x is not None" --emit-test test_guard.py
+DIFFERENT (crash)
+  ...
+wrote 1 test to test_guard.py
+$ cat test_guard.py
+"""Regression tests written by `flipline check`, one per witness it showed."""
+
+import types
+
+import pytest
+
+N = types.SimpleNamespace
+
+
+def test_witness_1() -> None:
+    x = None
+    assert bool((x is not None and x.flag)) is False
+    with pytest.raises(AttributeError):
+        bool((x.flag and x is not None))
+```
 
 ```
 $ flipline check "not (a or b)" "not a and not b"
@@ -138,14 +184,37 @@ Every further decision is in [NOTES.md](NOTES.md), and the full rules are in [SP
 
 **Tested, not proven:** `SAME` means that every case in the value model agreed. That the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`, `test_candidates_cover_every_behaviour`). The known exceptions are listed under "Not handled".
 
-**Assumptions:** an unknown call such as `is_valid(x)` is assumed to return the same answer every time and not to raise. Every answer that relies on this prints it.
+**Assumptions:** an unknown call such as `is_valid(x)` is assumed to return the same answer every time and not to raise. A comparison written both ways in one pair, such as `a < b` and `b > a`, is assumed to give the same answer both ways. Every answer that relies on this prints it.
+
+## Edge cases covered
+
+Each row names the tests that check it. Rows called `test_case_<n>` are row `n` of the edge-case matrix in [SPEC.md](SPEC.md), section 10.
+
+| Group | Example | Tests |
+|---|---|---|
+| NaN and negation | `x < 5` against `not x >= 5` differ only for `NaN`; `x == x` is false for `NaN` | `test_case_2_only_nan`, `test_case_5_negated_comparison`, `test_case_6_self_equality`, `test_case_71_every_witness_is_nan`, `test_case_104_nan_note_with_one_witness`, `test_only_nan_separates_a_negated_comparison` |
+| Neighbouring floats | nothing lies between `1.0` and `1.0000000000000002`, so `x > 1.0` and `x >= 1.0000000000000002` are `SAME` | `test_case_44_neighbouring_floats`, `test_nothing_lies_between_neighbouring_floats`, `test_case_34_huge_float`, `test_case_35_infinity` |
+| Ints past 2^53 | `x > 9007199254740993` against `x >= 9007199254740994` is `SAME`; an int above every float is still exact | `test_case_45_ints_past_2_to_53`, `test_big_ints_are_exact`, `test_case_113_int_past_every_float` |
+| Short-circuit crashes: `AttributeError` | a `None` guard moved after `x.flag`, or a `None` inside a path | `test_case_11_guard_after_use`, `test_case_96_none_inside_path` |
+| Short-circuit crashes: `KeyError` | `data["a"] and data["b"]` against the reverse order | `test_case_40_missing_key` |
+| Short-circuit crashes: `TypeError` | `0 < x < 1` with text, `x < 5 or x is None` with `None`, `len(x)` of `False` or `True` | `test_case_4_text_before_fraction`, `test_case_87_none_check_after_use`, `test_case_78_length_of_bool`, `test_case_93_truthy_without_length` |
+| Unhashable values in sets | `x in {1, 2}` raises `TypeError` for `[]`, `x in (1, 2)` does not | `test_case_41_unhashable_in_set`, `test_case_52_not_in_set`, `test_case_105_length_and_set`, `test_case_111_set_and_key` |
+| Objects that count as false | `x.a and x` against `x.a` differs for an object with `a=True` that is false | `test_case_114_object_that_counts_as_false`, `test_an_object_used_alone_also_counts_as_false`, `test_replay_defines_the_false_class_when_used` |
+| Numbers and text with attributes | `x > 0 and x.real == 5` is `UNSUPPORTED`, since no stand-in object is also a number | `test_case_115_number_or_text_with_steps`, `test_numbers_compared_with_keyed_values_are_unsupported` |
+| Nested paths | `self.user.age`, `self.user["x"]`, objects and dicts with each child missing in turn | `test_case_32_attribute_path`, `test_case_92_attribute_then_key`, `test_case_36_two_attributes`, `test_case_83_int_key`, `test_case_98_attribute_and_key`, `test_five_children_give_all_present_and_each_one_missing` |
+| Hostile input | a million characters, `not` 5,000 times, null bytes, random text, too many cases, a length of 10^10 | `test_case_50_huge_condition`, `test_case_22_deep_nesting`, `test_case_23_bad_input`, `test_case_20_over_budget`, `test_case_33_length_too_large`, `test_hostile_condition_never_crashes`, `test_random_text_never_crashes` |
+| Shallow clones | `blame` says the history is cut short; `diff` asks for `git fetch --unshallow` | `test_case_47_shallow_clone`, `test_case_85_diff_in_shallow_clone`, `test_shallow_clone` |
+| Merge commits | a flip made on a merged branch shows at the merge, on the first-parent line | `test_case_64_merge_commit`, `test_a_flip_on_a_merged_branch_shows_at_the_merge`, `test_file_history_follows_renames_and_first_parents` |
+| Renamed files | `blame` goes on before the rename; `diff` compares the old path with the new one | `test_case_66_file_rename`, `test_case_76_renamed_file`, `test_a_multi_line_condition_and_a_renamed_file` |
+| Odd file names and encodings | names with escape codes, newlines, `*` or `[1]`; Latin-1 with a coding cookie; invalid UTF-8 | `test_file_names_that_are_not_plain_text`, `test_a_path_is_never_a_pattern`, `test_case_86_source_encodings`, `test_encodings` |
+| A `git` program planted in the project | a `git` program in the analysed folder is never started; a slow `git` is stopped after the timeout | `test_a_git_program_in_the_analysed_folder_never_runs`, `test_case_67_git_timeout`, `test_the_analysed_project_is_never_run` |
 
 ## Not handled
 
 - Whether code ever reaches a condition (earlier `elif`s, reassigned variables).
 - Comparing two variables, arithmetic, text ordering, substring `in` and similar parts in `check` and `diff`. They are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE`. `blame` evaluates them for real.
 - Custom objects with their own `==`, and values outside the value model.
-- Objects that count as false while having attributes (`x.a and x` against `x.a`), and attributes of numbers, text and other built-in values (`x > 0 and x.real == 5`). `SAME` can be wrong for these.
+- A value compared with a number or text that also has attributes or keys in the same pair (`x > 0 and x.real == 5`) is `UNSUPPORTED`, because no value in the model is both.
 - Unknown calls that raise, have side effects, or return different answers on repeated calls.
 - Conditions moved between functions, or between files beyond what `git log --follow` tracks.
 - List and tuple indexing (`IndexError`). Integer subscripts are modelled as dict keys.
@@ -156,7 +225,7 @@ Every further decision is in [NOTES.md](NOTES.md), and the full rules are in [SP
 
 Measured on 19 December 2026 with Python 3.11 on one Windows laptop.
 
-- **Tests:** 1,171 tests pass, on Python 3.11 and 3.14 in CI, where `python -m pytest` takes about 70 seconds.
+- **Tests:** 1,284 tests pass, on Python 3.11 and 3.14 in CI. `python -m pytest` on its own takes 76 s on Python 3.11 and 78 s on Python 3.14 in CI (from the log of the run on `build`), and 442 s on this laptop.
 - **Slow fuzz run:** `python -m pytest -m slow` compares 120,000 random condition pairs with real Python, including the label, order and notes of the inputs shown. It found no wrong answer.
 - **Acceptance:** `bash scripts/acceptance.sh` makes a fresh clone and environment, runs all tests and then each command for real: `ACCEPTANCE PASSED in 512 s` on this laptop, with the 1,088 tests there were at the time.
 - **Real commits:** `python scripts/real_world.py --commits 500 --jobs 8 django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. It needs a clone of each project in the current folder, made with `git clone --no-checkout`.

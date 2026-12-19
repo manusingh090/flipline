@@ -435,7 +435,7 @@ def test_cases_98_101_110_and_111_conflicting_shapes(
     [
         ('self.user["x"] > 1', "self.name"),
         ("x.a in {1, 2}", "x.b"),
-        ("x.a and x in (1, 2)", "x.a and y in {1, 2}"),
+        ("x.a and x in (None, True)", "x.a and y in {1, 2}"),
         ("len(x) in {1, 2}", "x in {1, 2}"),
         ('data["a"].b', 'data["b"]["c"]'),
         ("len(items[0]) > 1", "items[1]"),
@@ -448,6 +448,46 @@ def test_cases_98_101_110_and_111_conflicting_shapes(
     ],
 )
 def test_shapes_that_do_not_conflict(old: str, new: str) -> None:
+    assert parse_pair(old, new)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "kind", "text", "column"),
+    [
+        ("x > 0 and x.real == 5", "x > 0 and False", "x", "x.real", 11),
+        ('x == "ab" and x[0] == "a"', 'x == "ab" and False', "x", "x[0]", 15),
+        ("x.a == 1.5", "x.a.b", "x.a", "x.a.b", 1),
+        ("x.b", "x in (None, 2)", "x", "x", 1),
+        ('x["k"] > 1', 'x["k"]["n"] and x["k"] < 1', "x['k']", 'x["k"]["n"]', 1),
+    ],
+)
+def test_case_115_number_or_text_with_steps(
+    old: str, new: str, kind: str, text: str, column: int
+) -> None:
+    with pytest.raises(Unsupported) as caught:
+        parse_pair(old, new)
+    error = caught.value
+    assert error.text == text
+    assert error.kind.startswith(f"{kind} compared with a number or text and used")
+    assert error.column == column
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("x is not None and x.a > 1", "x.a > 1"),
+        ("x == None or x.a", "x != True and x.b"),
+        ("x is True and x.a", "x is False"),
+        ("x == x and x.a", "x"),
+        ("x.a == 1", 'x.b == "a"'),
+        ("x in (None, True) and x.a", "x"),
+        ("len(x) > 1", 'len(x) == 2 and y.a == "b"'),
+        ("x > 1 and f(x.a)", "x"),
+    ],
+)
+def test_comparisons_without_a_number_or_text_keep_steps_supported(
+    old: str, new: str
+) -> None:
     assert parse_pair(old, new)
 
 

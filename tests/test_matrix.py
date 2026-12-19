@@ -20,11 +20,15 @@ from git_support import (
     reported_pairs,
 )
 from support import (
+    FALSE_OBJECT,
     JSON_KEYS,
     Checked,
+    F,
     base_env,
     check,
     is_nan,
+    json_program,
+    outcome,
     run_cli,
     run_twice,
     same_value,
@@ -38,6 +42,13 @@ def assert_assumes(result: Checked, *parts: str) -> None:
         sentence = f"assumes {part} gives a fixed yes/no without error"
         assert any(sentence in text for text in result.data["assumptions"]), part
         assert sentence in result.text.out
+
+
+def assert_mirrored(result: Checked, mirrored: str, normalised: str) -> None:
+    """Section 3.1: a part written both ways also assumes both ways agree."""
+    sentence = f"assumes {mirrored} gives the same answer as {normalised}"
+    assert any(sentence in text for text in result.data["assumptions"]), sentence
+    assert sentence in result.text.out
 
 
 def test_case_1_boundary(tmp_path: Path) -> None:
@@ -178,6 +189,8 @@ def test_case_16_other_unknown_call(tmp_path: Path) -> None:
 def test_case_17_mirrored_opaque_part(tmp_path: Path) -> None:
     result = check("a < b", "b > a", cwd=tmp_path, verdict="SAME")
     assert_assumes(result, "a < b")
+    assert_mirrored(result, "b > a", "a < b")
+    assert len(result.data["assumptions"]) == 2
 
 
 def test_case_18_arithmetic_is_opaque(tmp_path: Path) -> None:
@@ -425,7 +438,7 @@ def lacks(*names: str) -> Callable[[Any], bool]:
 def test_case_55_replay(
     tmp_path: Path, old: str, new: str, name: str, expected: Callable[[Any], bool]
 ) -> None:
-    # check() itself runs every printed replay with `python -I -c`.
+    # check() itself runs every printed replay with the current interpreter.
     result = check(old, new, cwd=tmp_path, verdict="DIFFERENT")
     assert expected(result.witness[name])
 
@@ -759,6 +772,8 @@ def test_case_105_length_and_set(tmp_path: Path) -> None:
 def test_case_106_opaque_part_never_raises(tmp_path: Path) -> None:
     result = check("a < b and x", "x and b > a", cwd=tmp_path, verdict="SAME")
     assert_assumes(result, "a < b")
+    assert_mirrored(result, "b > a", "a < b")
+    assert len(result.data["assumptions"]) == 2
 
 
 def test_case_108_speed(tmp_path: Path) -> None:
@@ -815,6 +830,47 @@ def test_case_113_int_past_every_float(tmp_path: Path) -> None:
         label="boundary",
         witness={"x": huge},
     )
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "label", "outcomes"),
+    [
+        ("x.a and x", "x.a", "boundary", ("False", "True")),
+        (
+            "x is not None and not x and x.a and (x.b or True)",
+            "x is not None and not x and x.a",
+            "crash",
+            ("AttributeError", "True"),
+        ),
+    ],
+    ids=["alone", "missing_b"],
+)
+def test_case_114_object_that_counts_as_false(
+    tmp_path: Path, old: str, new: str, label: str, outcomes: tuple[str, str]
+) -> None:
+    result = check(
+        old,
+        new,
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label=label,
+        witness={"x": F(a=True)},
+    )
+    assert (outcome(result.data["old"]), outcome(result.data["new"])) == outcomes
+    assert FALSE_OBJECT in json_program(result.data["replay"])
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("x > 0 and x.real == 5", "x > 0 and False"),
+        ('x == "ab" and x[0] == "a"', 'x == "ab" and False'),
+    ],
+    ids=["number", "text"],
+)
+def test_case_115_number_or_text_with_steps(tmp_path: Path, old: str, new: str) -> None:
+    result = check(old, new, cwd=tmp_path, verdict="UNSUPPORTED")
+    assert re.search(r"\bx\b", result.data["reason"])
 
 
 # --- diff (section 7) -------------------------------------------------------------

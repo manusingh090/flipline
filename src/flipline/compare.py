@@ -6,7 +6,7 @@ from dataclasses import replace
 from flipline.enumerate import cases, count_cases
 from flipline.errors import Undecided, Unsupported
 from flipline.evaluate import evaluate_model
-from flipline.parse import Pair, Reference, Unknown, parse_pair
+from flipline.parse import Pair, Reference, Unknown, normalised_text, parse_pair
 from flipline.types import Value, Verdict, Witness
 from flipline.values import count_values, values_for, values_for_uses
 from flipline.values.objects import wide_paths
@@ -89,7 +89,18 @@ def _search(
 
 
 def _assumptions(pair: Pair, roots: list[str]) -> tuple[str, ...]:
-    found = [_assumption(unknown) for unknown in pair.unknowns.values()]
+    spellings = _spellings(pair)
+    found = []
+    for key, unknown in pair.unknowns.items():
+        found.append(_assumption(unknown))
+        written = spellings.get(key, set())
+        if key in written:
+            # `a < b` and `b > a` share one answer, which a class whose `__lt__`
+            # and `__gt__` disagree can break (SPEC.md 3.1).
+            found += [
+                f"assumes {other} gives the same answer as {key}"
+                for other in sorted(written - {key})
+            ]
     for root in roots:
         for path, count, keys in wide_paths(Reference(root), pair.references):
             if keys:
@@ -102,6 +113,15 @@ def _assumptions(pair: Pair, roots: list[str]) -> tuple[str, ...]:
                     f"assumes {path} lacks at most one of its {count} attributes"
                 )
     return tuple(found)
+
+
+def _spellings(pair: Pair) -> dict[str, set[str]]:
+    """Return how each unknown is written in the pair, by its normalised key."""
+    found: dict[str, set[str]] = {}
+    for condition in (pair.old, pair.new):
+        for node, key in condition.unknown_nodes.items():
+            found.setdefault(key, set()).add(normalised_text(condition.source, node))
+    return found
 
 
 def _assumption(unknown: Unknown) -> str:

@@ -133,7 +133,7 @@ def test_check_text_example(tmp_path: Path) -> None:
     lines = result.out.splitlines()
     assert lines[0].startswith("DIFFERENT (")
     assert lines[1:4] == ["  age=18, banned=False", "  old: True", "  new: False"]
-    assert lines[4].startswith("  replay: python -c '")
+    assert lines[4].startswith("  replay: python3 -c '")
 
 
 @pytest.mark.parametrize("verdict", PAIRS)

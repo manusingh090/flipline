@@ -29,7 +29,7 @@ def test_different_as_in_the_example() -> None:
         "  old: True",
         "  new: False",
     ]
-    assert shown[4].startswith("  replay: python -c '")
+    assert shown[4].startswith("  replay: python3 -c '")
 
 
 def test_only_if_notes_go_on_the_verdict_line() -> None:
@@ -69,7 +69,7 @@ def test_json_keys_and_first_witness() -> None:
 
 def test_json_replay_only_for_different() -> None:
     different = verdict_json(check("x > 18", "x >= 18"), "x > 18", "x >= 18")
-    assert str(different["replay"]).startswith("python -c ")
+    assert str(different["replay"]).startswith("python3 -c ")
     assert (different["old"], different["new"]) == ("False", "True")
     maybe = verdict_json(check("f(x)", "g(x)"), "f(x)", "g(x)")
     assert maybe["replay"] is None

@@ -11,12 +11,15 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 
 import oracle
+import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
+from test_fuzz_reports import LABELS, contains, fixed_cases, is_false_object, report
 
 # Terms in one family share a root, so guards such as `user is not None and
-# user.age > 18` come up often. Of the mixes that section 3.2 rejects, only one can
-# come from a family: a name looked up in a set and also followed by steps.
+# user.age > 18` come up often. Of the mixes that section 3.2 rejects, two can come
+# from a family: a name followed by steps that is also looked up in a set, or also
+# compared with a number or a text.
 FAMILIES = (
     ("x",),
     ("x", "y"),
@@ -58,6 +61,44 @@ CROWDED = (
     "cfg.a and cfg.b or cfg.c and cfg.d or cfg.e",
     "cfg is None or cfg.a or cfg.b or cfg.c or cfg.d or cfg.e",
     "cfg['a'] and cfg['b'] and cfg['c'] and cfg['d'] and not cfg['e']",
+)
+# Pairs that only an object that counts as false tells apart (SPEC.md 4.9): a node
+# used alone and followed by steps. Random conditions almost never do this.
+FALSE_OBJECTS = (
+    ("x.a and x", "x.a"),
+    ("x.a and not x", "x.a and not x.a"),
+    ("cfg.a or cfg.b and cfg", "cfg.a or cfg.b"),
+    ("data['a'].b and data['a']", "data['a'].b"),
+    ("user.profile.age > 18 and user.profile", "user.profile.age > 18"),
+    (
+        "x is not None and not x and x.a and (x.b or True)",
+        "x is not None and not x and x.a",
+    ),
+)
+# Pairs whose every disagreement holds a fraction or a NaN, so that the notes of
+# SPEC.md 5.5 come up. Random edits rarely give these, and section 3.2 now rejects
+# numbers compared on a node that also has steps, so they are on leaves and names.
+NOTED = (
+    ("x < 5", "x <= 4"),
+    ("x > 18", "x >= 19"),
+    ("n < -5", "n <= -6"),
+    ("user.age > 1", "user.age >= 2"),
+    ("0 < x < 3", "1 <= x <= 2"),
+    ("data['n'] >= 10", "data['n'] > 9"),
+    ("x < 5", "not x >= 5"),
+    ("user.age > 18", "not user.age <= 18"),
+    ("x == x and y", "y"),
+)
+# Pairs whose simplest witness is labelled truthiness (SPEC.md 5.5 rule 6): every
+# value is None, 0, "" or False, of a reference used alone. Rare by chance.
+TRUTHY = (
+    ("not x", "x is None"),
+    ("x", "x is not None"),
+    ("not a or b", "b"),
+    ("not x and not y", "x is None and y is None"),
+    ("not x", "x == 0"),
+    ("x or y", "x is not None or y is not None"),
+    ("not x or y", "x is None or y"),
 )
 CONSTRUCTS = (
     "chained comparison",
@@ -302,6 +343,15 @@ def pairs(draw: st.DrawFn) -> tuple[str, str]:
     elif special == 1:
         both = draw(st.sampled_from(CONFLICTING))
         old = " and ".join(f"({draw(atoms((term,)))})" for term in both)
+    elif special == 2:
+        old, new = draw(st.sampled_from(FALSE_OBJECTS))
+        return old, edited(draw, new, meaning=False)
+    elif special <= 4:
+        old, new = draw(st.sampled_from(NOTED))
+        return old, edited(draw, new, meaning=False)
+    elif special <= 6:
+        old, new = draw(st.sampled_from(TRUTHY))
+        return old, edited(draw, new, meaning=False)
     else:
         old = draw(conditions(terms))
         if draw(st.integers(0, 9)) == 0:
@@ -340,6 +390,42 @@ def constructs(*texts: str) -> set[str]:
 # --- checks of the generator -------------------------------------------------
 
 
+def test_noted_pairs_disagree_only_on_fractions_or_nan() -> None:
+    for old, new in NOTED:
+        search = oracle.Search(old, new)
+        found = list(search)
+        assert search.complete
+        assert found, (old, new)
+        fractions = [contains(d.values, oracle.is_fraction) for d in found]
+        nans = [contains(d.values, oracle.is_nan) for d in found]
+        assert all(fractions) or all(nans), (old, new, found)
+
+
+@pytest.mark.parametrize(("old", "new"), TRUTHY)
+def test_truthy_pairs_can_only_be_labelled_truthiness(old: str, new: str) -> None:
+    """Of the simplest witnesses and labels the spec fixes, only one passes."""
+    accepted = []
+    for case in fixed_cases(oracle.Pair(old, new)):
+        replays = {name: repr(value) for name, value in case.values.items()}
+        for label in LABELS:
+            try:
+                report(old, new, (label, replays))
+            except AssertionError:
+                continue
+            accepted.append(label)
+    assert accepted == ["truthiness"]
+
+
+def test_false_object_pairs_need_one() -> None:
+    for old, new in FALSE_OBJECTS:
+        search = oracle.Search(old, new)
+        found = list(search)
+        assert search.complete
+        assert found, (old, new)
+        for disagreement in found:
+            assert contains(disagreement.values, is_false_object), disagreement
+
+
 def test_pairs_cover_the_grammar_and_both_answers() -> None:
     seen: Counter[str] = Counter()
 
@@ -362,5 +448,7 @@ def test_pairs_cover_the_grammar_and_both_answers() -> None:
     collect()
     assert seen["pairs"] >= 300
     assert all(seen[name] >= 5 for name in CONSTRUCTS), seen
-    assert 3 <= seen["conflicting"] <= 40, seen
+    # About one in ten: a family's root compared with a number or a text and also
+    # followed by steps is enough (section 3.2).
+    assert 3 <= seen["conflicting"] <= 60, seen
     assert 0.15 <= seen["agree"] / seen["pairs"] <= 0.85, seen

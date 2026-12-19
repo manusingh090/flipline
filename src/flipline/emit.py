@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from typing import Final
 
 from flipline.types import Err, Outcome, Witness
-from flipline.witness import evaluation
+from flipline.witness import FALSE_CLASS, evaluation, holds_false_object
 
 _TAKEN: Final = frozenset({"types", "N", "pytest", "bool", "float", "object"})
 
@@ -21,14 +21,15 @@ N = types.SimpleNamespace
 
 def regression_tests(old: str, new: str, witnesses: Sequence[Witness]) -> str:
     """Return a pytest file asserting both outcomes on each witness, as found."""
-    tests = [_HEADER]
+    uses_false = any(holds_false_object(witness.values) for witness in witnesses)
+    tests = [_HEADER + FALSE_CLASS + "\n" if uses_false else _HEADER]
     for number, witness in enumerate(witnesses, start=1):
         error_names = {
             outcome.type_name
             for outcome in (witness.old, witness.new)
             if isinstance(outcome, Err)
         }
-        taken = _TAKEN | error_names
+        taken = _TAKEN | error_names | ({"F"} if uses_false else set())
         assigned, old_text = evaluation(old, witness.values, taken)
         _, new_text = evaluation(new, witness.values, taken)
         statements = [

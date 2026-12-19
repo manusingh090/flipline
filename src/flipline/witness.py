@@ -12,7 +12,7 @@ from typing import Final, Literal
 from flipline.evaluate import evaluate_model
 from flipline.parse import Condition, Pair, Reference, key_text, normalised_text
 from flipline.types import Err, Ok, Outcome, Value, Witness
-from flipline.values.ranking import has_missing
+from flipline.values.ranking import FalseObject, has_missing
 
 Label = Literal[
     "crash",
@@ -37,6 +37,9 @@ _PRELUDE: Final = (
     "  try: return bool(f())\n"
     '  except Exception as e: return f"ERROR({type(e).__name__})"'
 )
+
+# Defined only when a witness value holds an object that counts as false (6.3).
+FALSE_CLASS: Final = 'F = type("F", (N,), {"__bool__": lambda s: False})'
 
 
 def label(pair: Pair, values: Mapping[str, Value], old: Outcome, new: Outcome) -> Label:
@@ -244,16 +247,33 @@ def assignments(values: Mapping[str, Value]) -> str:
 
 
 def replay_command(old: str, new: str, values: Mapping[str, Value]) -> str:
-    """Return the `python -c` command that shows the difference, quoted for POSIX."""
-    return "python -c " + shlex.quote(replay_program(old, new, values))
+    """Return the `python3 -c` command that shows the difference, quoted for POSIX."""
+    return "python3 -c " + shlex.quote(replay_program(old, new, values))
 
 
 def replay_program(old: str, new: str, values: Mapping[str, Value]) -> str:
     """Return a program that prints the outcome of each condition on the witness."""
-    assigned, old_text = evaluation(old, values, REPLAY_NAMES)
-    _, new_text = evaluation(new, values, REPLAY_NAMES)
+    defined = [FALSE_CLASS] if holds_false_object(values) else []
+    taken = REPLAY_NAMES | {"F"} if defined else REPLAY_NAMES
+    assigned, old_text = evaluation(old, values, taken)
+    _, new_text = evaluation(new, values, taken)
     printed = [f"print(r(lambda: {text}))" for text in (old_text, new_text)]
-    return "\n".join([_PRELUDE, *assigned, *printed])
+    return "\n".join([_PRELUDE, *defined, *assigned, *printed])
+
+
+def holds_false_object(values: Mapping[str, Value]) -> bool:
+    """Tell whether a value is or contains an object that counts as false."""
+    return any(_holds_false(value.py) for value in values.values())
+
+
+def _holds_false(value: object) -> bool:
+    if isinstance(value, FalseObject):
+        return True
+    if isinstance(value, SimpleNamespace):
+        return any(_holds_false(child) for child in vars(value).values())
+    if isinstance(value, dict):
+        return any(_holds_false(child) for child in value.values())
+    return False
 
 
 def evaluation(

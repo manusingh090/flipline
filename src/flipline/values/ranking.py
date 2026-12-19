@@ -35,28 +35,37 @@ def ranked(values: Iterable[object]) -> list[Value]:
     return in_order(found)
 
 
+class FalseObject(SimpleNamespace):
+    """A stand-in object that counts as false, replayed as `F(...)` (SPEC.md 4.9)."""
+
+    def __bool__(self) -> bool:
+        return False
+
+
 @dataclass(frozen=True)
 class Built(Value):
     """An object or dict made of candidates for its children."""
 
     missing: int = 0  # how many children it lacks, at any depth
+    has_false: bool = False  # whether it is or holds a FalseObject, at any depth
 
 
 def ranked_with_built(plain: Iterable[Value], built: Iterable[Built]) -> list[Value]:
     """Return ranked values and objects or dicts together, in order of rank.
 
-    Objects and dicts with fewer missing children come first, then those whose
-    children's ranks, given as their own rank for now, have the smaller sum. So they
-    share a place among other values of their kind, such as lists.
+    Objects and dicts without a false object in them come first, then those with
+    fewer missing children, then those whose children's ranks, given as their own
+    rank for now, have the smaller sum. So they share a place among other values of
+    their kind, such as lists.
     """
     first = OBJECT * KIND_STEP
-    keys: list[tuple[Value, tuple[int, int]]] = [
-        (value, (value.missing, value.rank)) for value in built
+    keys: list[tuple[Value, tuple[bool, int, int]]] = [
+        (value, (value.has_false, value.missing, value.rank)) for value in built
     ]
     others = []
     for value in plain:
         if first <= value.rank < first + KIND_STEP:
-            keys.append((value, (0, value.rank - first)))
+            keys.append((value, (False, 0, value.rank - first)))
         else:
             others.append(value)
     places = {key: place for place, key in enumerate(sorted({key for _, key in keys}))}

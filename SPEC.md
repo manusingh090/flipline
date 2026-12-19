@@ -46,7 +46,7 @@ A condition is one Python expression. Allowed nodes:
 
 Any other comparison or boolean operand that `check` cannot model, but that contains only names, attributes, subscripts, calls, literals, collections, arithmetic, f-strings and `if`-expressions, is an **opaque part**. Examples: `a < b`, `x + y > 10`, `s < "b"`, `x in "abc"`, `"." in name`, `x is SENTINEL`, `x < None`, `sys.version_info >= (3, 8)`, `0 < x in (1, 2)`. An opaque part is treated exactly like an unknown call (4.8): a yes/no answer keyed by its normalised text, with the same assumptions, so it can give `SAME` (assumption printed) or `MAYBE`, never `DIFFERENT`.
 
-Before keying, a single comparison between two operands that are not both literals is normalised: operands ordered by their `ast.unparse` text, operator mirrored to match (`b > a` becomes `a < b`). So `a < b` and `b > a` are the same opaque part.
+Before keying, a single comparison between two operands that are not both literals is normalised: operands ordered by their `ast.unparse` text, operator mirrored to match (`b > a` becomes `a < b`). So `a < b` and `b > a` are the same opaque part. This rests on an assumption, because a class can define `__lt__` and `__gt__` that disagree. When the pair writes one such part both ways (`a < b` somewhere and `b > a` somewhere else), any verdict that depends on it also prints `assumes b > a gives the same answer as a < b`, with the spelling that was mirrored first. A part written only one way adds nothing.
 
 Measured with `scripts/real_world.py` on the last 500 non-merge commits touching `.py` files in each of 8 popular Python repositories (Django, Celery, pytest, Flask, Black, httpx, Requests, Scrapy), 832 changed conditions: 55.9% are fully modelled, 38.2% contain opaque parts, 5.9% are `UNSUPPORTED`. The README repeats this.
 
@@ -59,6 +59,7 @@ Only these are `UNSUPPORTED`, naming the node kind, source text, line and column
 - one reference used both with `len()` and with subscripts in the same pair
 - one reference used both with `len()` and with attribute steps in the same pair (`len(x) > 0 and x.a > 1`): no candidate value has both a length and an attribute, so `SAME` could be wrong
 - one reference used both in `in`/`not in` with a set literal and with attribute or key steps in the same pair (`x[0] == "#" and x in {"b"}`): the stand-in objects and dicts cannot be hashed, but real values often can, so `SAME` could be wrong
+- one reference compared with an `int`, `float` or `str` literal (by `<`, `<=`, `>`, `>=`, `==` or `!=`, or by `in`/`not in` with a collection containing one) and also used with attribute or key steps in the same pair (`x > 0 and x.real == 5`, `x == "ab" and x[0] == "a"`): numbers and text have attributes and keys that no stand-in object or dict shares, so `SAME` could be wrong. Comparisons with `None`, `True` or `False` do not count.
 - nesting deeper than 200 levels (checked before any recursion)
 - a condition longer than 10,000 characters
 
@@ -140,6 +141,7 @@ Sections 4.3 to 4.7 alone can miss a real input and give a wrong `SAME`, or a wr
 - the text literal `""` together with truthiness or `len()`: `()`
 - `len()`: always a non-empty text, whatever it is compared with. A fraction or boolean compared with `len()` counts as a length literal, rounded down
 - a dict used alone as well as by key: a non-empty dict with none of the keys
+- an object node of a tree (4.6), at the root or deeper, that is also used alone (`x.a and x`, `not x.user`): each of its object candidates once more as an object that counts as false, replayed as `F(...)` (6.3)
 
 A text made for a length (4.5) never equals a text literal of the pair, unless it is `""`. A value chosen to stand for a gap (4.1) is never `0.0`, because `0.0` is false and the rest of its gap is true.
 
@@ -205,7 +207,7 @@ When every disagreeing combination contains `NaN`, the verdict line adds `only i
 
 ### 6.1 Witness choice
 
-Among disagreeing combinations, show the simplest: rank each value `bool` < `int` < `str` < `None` < object/dict/list < non-integer float < `inf` < `NaN`, then smaller absolute value, then shorter text. Among objects and dicts, those with fewer missing children (at any depth) come first, then those with the smaller sum of their children's ranks. Compare combinations by the sum of ranks. Ties are broken by comparing, variable by variable in sorted name order, the replay texts as plain strings. Enumeration order follows this exact ordering, so the first mismatch found is the simplest and the order is fully deterministic.
+Among disagreeing combinations, show the simplest: rank each value `bool` < `int` < `str` < `None` < object/dict/list < non-integer float < `inf` < `NaN`, then smaller absolute value, then shorter text. Among objects and dicts, those without an object that counts as false (4.9) anywhere in them come first, then those with fewer missing children (at any depth), then those with the smaller sum of their children's ranks. Compare combinations by the sum of ranks. Ties are broken by comparing, variable by variable in sorted name order, the replay texts as plain strings. Enumeration order follows this exact ordering, so the first mismatch found is the simplest and the order is fully deterministic.
 
 ### 6.2 `check`
 
@@ -215,15 +217,15 @@ DIFFERENT (boundary)
   age=18, banned=False
   old: True
   new: False
-  replay: python -c '<replay program>'
+  replay: python3 -c '<replay program>'
 ```
 
 ### 6.3 Replay
 
-The replay is one `python -c` program that:
+The replay is one `python3 -c` command, always spelled `python3` so the output is the same on every machine. Its program:
 
-1. defines `N = types.SimpleNamespace` and a helper `r(f)` that returns `f()` or `ERROR(<TypeName>)` on exception
-2. assigns each witness variable using its replay text (`float("nan")`, `float("inf")`, `N(age=18)`, `{"event": ""}`)
+1. defines `N = types.SimpleNamespace`, a helper `r(f)` that returns `f()` or `ERROR(<TypeName>)` on exception, and, only when a witness value contains an object that counts as false, `F = type("F", (N,), {"__bool__": lambda s: False})`
+2. assigns each witness variable using its replay text (`float("nan")`, `float("inf")`, `N(age=18)`, `F(a=True)`, `{"event": ""}`)
 3. prints `r(lambda: <old>)` and `r(lambda: <new>)` on two lines
 
 A test runs every printed replay with `subprocess` and checks the two printed lines differ and match the reported outcomes.
@@ -394,7 +396,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 14 | `batch_size is not None and batch_size < 0` | `batch_size is not None and batch_size <= 0` | DIFFERENT boundary, witness batch_size=False |
 | 15 | `is_valid(x) and y` | `y and is_valid(x)` | SAME, assumptions list the unknown-call rule |
 | 16 | `is_valid(x)` | `is_ok(x)` | MAYBE |
-| 17 | `a < b` | `b > a` | SAME, assumption printed for opaque part `a < b` (normalised) |
+| 17 | `a < b` | `b > a` | SAME, two assumptions printed: `a < b gives a fixed yes/no without error` and `b > a gives the same answer as a < b` |
 | 18 | `x + y > 10` | `x > 10` | MAYBE, opaque part `x + y > 10` |
 | 19 | `(n := 5) > 3` | `True` | UNSUPPORTED, names `:=` |
 | 20 | `a0 and a1 and ... and a24` | same names, reversed order | UNKNOWN over budget, in under 5 s |
@@ -483,7 +485,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 103 | `x > 18 or x != x` with `--witnesses 1` | `x >= 19` | DIFFERENT with note `only for fractions` absent and NaN note absent (mismatches at 18.5 and NaN both exist; notes use all of them even when one witness is shown) |
 | 104 | `x < 5` with `--witnesses 1` | `not x >= 5` | DIFFERENT, note `only if x is NaN` present although only one witness is shown |
 | 105 | `len(x) >= 0 and x in {1, 2}` | `len(x) >= 0 and x in (1, 2)` | DIFFERENT crash, witness x=[] |
-| 106 | `a < b and x` | `x and b > a` | SAME, assumption printed (opaque part, no error assumed) |
+| 106 | `a < b and x` | `x and b > a` | SAME, both assumptions of row 17 printed |
 | 107 | blame on `if count < limit:` with `--case 'count=5, limit=10'`; and on `if total + tax > 100:` with `--case 'total=90, tax=20'` | — | evaluated for real (True, True); not unsupported |
 | 108 | a pair needing the full 200,000 combinations with no mismatch; and row 1 | — | first under 20 s; row 1 under 1 s, stopping early |
 | 109 | `x > 18` | `x >= 18` with `--witnesses 1` | stops early after the first ordinary mismatch: `cases_checked` is less than the total combination count |
@@ -491,6 +493,8 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 111 | `x[0] == "#" and x in {"b"}` | `x[0] == "#" and x not in {"b"}` | UNSUPPORTED, `x` used with both a set and a key |
 | 112 | blame where only an older version uses `limit`: without it, then with `limit=1` in `--case` | — | without: stops, naming `limit`; with: evaluated normally |
 | 113 | `x < N`, where `N` is 1 followed by 400 zeros | `x <= N` | DIFFERENT boundary, witness x=`N` |
+| 114 | `x.a and x`; `x is not None and not x and x.a and (x.b or True)` | `x.a`; `x is not None and not x and x.a` | DIFFERENT boundary, witness x=F(a=True); DIFFERENT crash, witness x=F(a=True) (`b` missing). The replay defines `F` |
+| 115 | `x > 0 and x.real == 5`; `x == "ab" and x[0] == "a"` | `x > 0 and False`; `x == "ab" and False` | UNSUPPORTED, `x` compared with a number or text and used with an attribute or key |
 
 Any bug found later (by fuzzing or review) becomes a new numbered row and test.
 
@@ -504,11 +508,11 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 
 ## 12. Fuzzing
 
-- `tests/oracle.py` compares two conditions by real `eval` on values it generates itself (random ints including huge ones, random floats including `nextafter` neighbours, `inf`, `NaN`, random text, `None`, booleans, random dicts and `SimpleNamespace` objects). It must not import anything from `flipline.values`.
+- `tests/oracle.py` compares two conditions by real `eval` on values it generates itself (random ints including huge ones, random floats including `nextafter` neighbours, `inf`, `NaN`, random text, `None`, booleans, random dicts, `SimpleNamespace` objects, and objects of a `SimpleNamespace` subclass that count as false). It must not import anything from `flipline.values`.
 - Hypothesis generates random condition pairs from the section 3 grammar, including mutations of one condition (flip an operator, change a literal by one, swap `and`/`or`, add `not`) so pairs are often near-equal.
 - Properties: (a) `SAME` → oracle finds no disagreement; (b) `DIFFERENT` → the witness disagrees under real `eval`; (c) the evaluator agrees with real `eval` on every generated condition and value; (d) the parser never raises on random text or bytes.
 - Normal run: fixed seed (`derandomize=True`), a few hundred examples, under 2 minutes for the whole suite. Slow run (`-m slow`): 100,000+ pairs; prints counts per construct (chained comparison, NaN, dict, attribute chain, unknown call, membership, `len`).
-- (e) **Soundness of the value model**, checked without enumerating pairs: for a random condition and each of its references, draw random values the candidate list does not contain: random ints of any size, random floats, `nextafter` neighbours, random text, and also values of every other type (`None`, booleans, lists and tuples of random length, dicts with random keys, `SimpleNamespace` objects with random attributes, and objects with no `__len__`). Because wrong-type values are drawn too, this also checks that the wrong-type probes of 4.4 and the text-only `len()` model of 4.5 lose nothing. Each must give, on every comparison and truthiness use of that reference, the same outcomes (including error type) as at least one candidate. This tests the section 4.1 argument directly, independently of `check`.
+- (e) **Soundness of the value model**, checked without enumerating pairs: for a random condition and each of its references, draw random values the candidate list does not contain: random ints of any size, random floats, `nextafter` neighbours, random text, and also values of every other type (`None`, booleans, lists and tuples of random length, dicts with random keys, `SimpleNamespace` objects with random attributes, some of them counting as false, and objects with no `__len__`). Because wrong-type values are drawn too, this also checks that the wrong-type probes of 4.4 and the text-only `len()` model of 4.5 lose nothing. Each must give, on every comparison and truthiness use of that reference, the same outcomes (including error type) as at least one candidate. This tests the section 4.1 argument directly, independently of `check`.
 - Every failure becomes a permanent test with the failing input.
 
 ## 13. Not handled (README must list these)
@@ -516,7 +520,6 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - Whether code ever reaches a condition (earlier `elif`s, reassigned variables)
 - Comparing two variables, arithmetic, text ordering, substring `in` and other opaque parts in `check`/`diff`: treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE` (section 3.1). `blame` evaluates them for real
 - Custom objects with their own `==`, and values outside the value model
-- Objects that count as false while having attributes (`x.a and x` against `x.a`), and attributes of numbers, text and other built-in values (`x > 0 and x.real == 5`): `SAME` can be wrong for these
 - Unknown calls that raise, have side effects, or return different answers on repeated calls
 - Conditions moved between functions or files beyond what `git log --follow` tracks
 - List and tuple indexing (`IndexError`); integer subscripts are modelled as dict keys

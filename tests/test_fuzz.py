@@ -7,8 +7,11 @@ missing or broken module fails them instead of stopping collection.
 
 import ast
 import io
+import json
 import random
 import re
+import shlex
+import subprocess
 import sys
 import warnings
 from collections import Counter
@@ -82,6 +85,7 @@ def judge(old: str, new: str, max_witnesses: int = 1):
     elif verdict.kind == "SAME":
         assert verdict.cases_checked
         assert bool(verdict.assumptions) or not unknown
+        assert mirrored(verdict) == oracle.mirrored_parts(old, new), verdict
         found = oracle.find_disagreement(old, new)
         assert found is None, f"SAME, but real Python disagrees: {found}"
     elif verdict.kind == "DIFFERENT":
@@ -91,11 +95,25 @@ def judge(old: str, new: str, max_witnesses: int = 1):
         check_report(old, new, verdict, max_witnesses)
     elif verdict.kind == "MAYBE":
         assert unknown, "MAYBE although nothing in the pair is unknown"
+        assert mirrored(verdict) <= oracle.mirrored_parts(old, new), verdict
         check_report(old, new, verdict, max_witnesses)
     else:
         assert verdict.kind == "UNKNOWN", f"{verdict.kind}: {verdict.reason}"
         assert "over budget" in verdict.reason
     return verdict
+
+
+def mirrored(verdict) -> set[str]:
+    """The assumptions of section 3.1 for parts written both ways.
+
+    Whether a verdict that is `MAYBE` depends on such a part is left open, so it
+    may leave one out, but it may not print one that does not exist.
+    """
+    return {
+        re.sub("^assumes ", "", assumption)
+        for assumption in verdict.assumptions
+        if " gives the same answer as " in assumption
+    }
 
 
 def check_witness(old: str, new: str, witness) -> None:
@@ -249,6 +267,124 @@ def test_concrete_mode_agrees_with_eval(left: str, right: str, both: bool) -> No
         real = oracle.real_outcome(text, values)
         reported = evaluated(text, values, {}, concrete=True)
         assert same_outcome(real, reported), (real, reported, values)
+
+
+# --- replays (6.3) -----------------------------------------------------------
+
+REPLAYED = [
+    ("x.a and x", "x.a"),
+    ("x.user.a and x.user", "x.user.a"),
+    (
+        "x is not None and not x and x.a and (x.b or True)",
+        "x is not None and not x and x.a",
+    ),
+    ("x.a and x", "x.a and not x.b"),
+    ("self.user.age > 18", "self.user.age >= 18"),
+    ("data['a'] and data['b']", "data['b'] and data['a']"),
+    ("x < 5", "not x >= 5"),
+    ("x > 18", "x >= 18"),
+]
+DEFINES_F = re.compile(r"\bF = type\(")
+
+
+def check_json(old: str, new: str) -> dict:
+    """`flipline check --json` with a few witnesses, run in this process."""
+    from flipline.cli import main
+
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    with mock.patch.object(sys, "stdout", out):
+        code = main(["check", "--json", "--witnesses", "3", "--", old, new])
+        out.flush()
+    printed = out.buffer.getvalue().decode("utf-8")  # type: ignore[attr-defined]
+    assert code == 1, printed
+    return json.loads(printed)
+
+
+def printed_line(text: str, values: dict[str, object]) -> str:
+    """The outcome a replay prints: `True`, `False` or `ERROR(<TypeName>)`.
+
+    A result that is not a bool is converted with `bool()` (SPEC.md 5.1).
+    """
+    outcome = oracle.real_outcome(text, values)
+    return f"ERROR({outcome.error})" if outcome.error else str(outcome.value)
+
+
+def check_replay(old: str, new: str, shown: dict) -> None:
+    """A replay is `python3 -c '<program>'`; it is run here with this Python,
+    because `python3` may not be a working command on every machine."""
+    command = shown["replay"]
+    words = shlex.split(command)
+    assert command.startswith("python3 -c '"), command
+    assert words[:2] == ["python3", "-c"] and len(words) == 3, command
+    program = words[2]
+    values = {name: oracle.rebuild(text) for name, text in shown["witness"].items()}
+    uses_f = any("F(" in text for text in shown["witness"].values())
+    assert bool(DEFINES_F.search(program)) == uses_f, f"F defined wrongly: {program}"
+    ran = subprocess.run(
+        [sys.executable, "-I", "-c", program],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr
+    lines = ran.stdout.splitlines()
+    assert len(lines) == 2, ran.stdout
+    assert lines == [printed_line(old, values), printed_line(new, values)], program
+    assert lines[0] != lines[1], f"the replay shows no difference: {lines}"
+
+
+@pytest.mark.parametrize(("old", "new"), REPLAYED)
+def test_replays_run_with_python3_c(old: str, new: str) -> None:
+    report = check_json(old, new)
+    assert report["witnesses"]
+    for shown in report["witnesses"]:
+        check_replay(old, new, shown)
+
+
+HEADER = (
+    "import types\nN = types.SimpleNamespace\n"
+    "def r(f):\n    try:\n        return bool(f())\n"
+    "    except Exception as e:\n        return f'ERROR({type(e).__name__})'\n"
+)
+FALSE_CLASS = 'F = type("F", (N,), {"__bool__": lambda s: False})\n'
+
+
+def made_replay(old: str, new: str, witness: dict[str, str], header: str) -> dict:
+    assigned = "".join(f"{name} = {text}\n" for name, text in witness.items())
+    tail = f"print(r(lambda: {old}))\nprint(r(lambda: {new}))\n"
+    command = f"python3 -c {shlex.quote(header + assigned + tail)}"
+    return {"replay": command, "witness": witness}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "witness", "header", "error"),
+    [
+        ("x.a and x", "x.a", {"x": "F(a=True)"}, HEADER + FALSE_CLASS, None),
+        ("x > 18", "x >= 18", {"x": "18"}, HEADER, None),
+        ("x.a and x", "x.a", {"x": "F(a=True)"}, HEADER, "F defined"),
+        ("x > 18", "x >= 18", {"x": "18"}, HEADER + FALSE_CLASS, "F defined"),
+        ("x > 18", "x >= 18", {"x": "19"}, HEADER, "no difference"),
+        # Prints the value itself, `F(a=True)`, instead of the outcome `False`.
+        (
+            "x.a and x",
+            "x.a",
+            {"x": "F(a=True)"},
+            HEADER.replace("bool(f())", "f()") + FALSE_CLASS,
+            r"print\(r\(",
+        ),
+    ],
+)
+def test_a_wrong_replay_is_caught(
+    old: str, new: str, witness: dict[str, str], header: str, error: str | None
+) -> None:
+    """Replays written by hand as section 6.3 describes them, right and wrong."""
+    shown = made_replay(old, new, witness, header)
+    if error is None:
+        check_replay(old, new, shown)
+    else:
+        with pytest.raises(AssertionError, match=error):
+            check_replay(old, new, shown)
 
 
 # --- property (d): nothing typed by a user may crash the parser ---------------
