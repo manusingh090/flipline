@@ -210,7 +210,7 @@ Every further decision is in [docs/NOTES.md](docs/NOTES.md), and the full rules 
 
 `check` goes through `parse → values → enumerate → evaluate → witness → compare → report`:
 
-- `parse.py` reads a condition with `ast`, refuses what it does not support, and collects each reference, how it is used, and the parts it cannot model.
+- `limits.py` reads a condition with `ast` and refuses what it does not support, and `literals.py` replaces parts with a known value, such as `2**64` or `float("nan")`, by that value. `parse.py` then collects each reference, how it is used, and the parts it cannot model.
 - `values/` gives each reference its candidate values: numbers around every literal, text, `None`, objects and dicts with and without each child, values of the wrong type.
 - `enumerate.py` walks every combination of candidates, simplest first.
 - `evaluate.py` runs a condition on one combination with Python's own operators, and turns an exception into `ERROR(<type>)`.
