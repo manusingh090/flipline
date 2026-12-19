@@ -136,7 +136,7 @@ SAME
 
 | Command | What it does | Time |
 |---|---|---|
-| `python3 -m pytest` | over 1,600 tests, all but the slow fuzz run | 2 to 3 minutes in CI, on Python 3.11, 3.12, 3.13 and 3.14; 8 minutes on a Windows laptop (1,839 tests on 19 December) |
+| `python3 -m pytest` | over 1,800 tests, all but the slow fuzz run | 2 to 3 minutes in CI, on Python 3.11, 3.12, 3.13 and 3.14; 8 minutes on a Windows laptop (1,839 tests on 19 December) |
 | `python3 -m pytest tests/test_hostile.py -v` | 63 tests with hostile input and broken repositories | 4.4 s in CI, together with the 43 `--verify` and realistic tests |
 | `coverage run -m pytest && coverage report` | after `pip install -e ".[dev]"`: the same tests, counting the lines and branches of `src/` they reach; 98% on 19 December | 158 s in CI, where it fails under 95% and leaves out the test with a time limit of a second; 12 minutes on a Windows laptop, where tracing can also push the 5-second limit of `test_huge_condition_in_a_file` over |
 | `python3 -m pytest -m slow` | compares 120,000 random condition pairs with Python's `eval`, including the label, order and notes of the inputs shown | 6 minutes on the laptop with its 20 parts split over 14 processes. One pair part (7,500 pairs), `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"`, takes 140 s on the laptop. In CI, that part and one soundness part run on every push to `main`, in about 2 minutes, and all 20 parts can be started by hand |
