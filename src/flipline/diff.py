@@ -1,14 +1,15 @@
 """`diff`: what a commit, or a range of commits, changed in its conditions (SPEC.md 7)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Literal
 
 from flipline import compare
-from flipline.errors import InputError
+from flipline.errors import EXIT_INTERNAL, InputError
 from flipline.history import Change, Commit, Repository
 from flipline.match import DoesNotParse, Found, Source, by_function, pair, read
-from flipline.report import verdict_json, verdict_lines
+from flipline.report import verdict_json, verdict_lines, verified_json
 from flipline.types import Verdict
+from flipline.verify import Verification, verify
 
 MAX_FILE_SIZE: Final = 5 * 1024 * 1024
 _NOTHING: Final = Source((), frozenset())
@@ -28,6 +29,7 @@ class Item:
     new: str | None = None
     verdict: Verdict | None = None
     reason: str | None = None
+    checks: tuple[Verification, ...] | None = None  # one per witness with `--verify`
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,8 @@ class Diff:
 
     @property
     def exit_code(self) -> int:
+        if not all(check.ok for item in self.items for check in item.checks or ()):
+            return EXIT_INTERNAL  # a wrong witness is a bug in Flipline
         kinds = {item.verdict.kind for item in self.items if item.verdict}
         if any(item.kind in ("unknown", "skipped") for item in self.items):
             kinds.add("UNKNOWN")
@@ -71,6 +75,17 @@ def diff(repo: str, revisions: str) -> Diff:
         if (change.new_path or change.old_path or "").endswith(".py"):
             items += _file_items(repository, change)
     return Diff(new, items)
+
+
+def verified(result: Diff) -> Diff:
+    """Check every shown witness in plain Python, for `--verify`."""
+    items = []
+    for item in result.items:
+        checks: tuple[Verification, ...] = ()
+        if item.verdict is not None and item.old is not None and item.new is not None:
+            checks = verify(item.verdict, item.old, item.new)
+        items.append(replace(item, checks=checks))
+    return replace(result, items=items)
 
 
 def _file_items(repository: Repository, change: Change) -> list[Item]:
@@ -153,7 +168,7 @@ def diff_lines(result: Diff) -> list[str]:
         lines.append(f"{place}  {item.function}")
         if item.kind == "pair" and item.verdict is not None:
             assert item.old is not None and item.new is not None
-            shown = verdict_lines(item.verdict, item.old, item.new)
+            shown = verdict_lines(item.verdict, item.old, item.new, item.checks)
             lines += [f"  old: {item.old}", f"  new: {item.new}"]
             # The replay is a whole program; the JSON form carries it.
             lines += [
@@ -176,10 +191,12 @@ def diff_json(result: Diff) -> list[dict[str, object]]:
     items = []
     for item in result.items:
         if item.verdict is not None and item.old is not None and item.new is not None:
-            keys = verdict_json(item.verdict, item.old, item.new)
+            keys = verdict_json(item.verdict, item.old, item.new, item.checks)
         else:
             verdict = "UNKNOWN" if item.kind in ("unknown", "skipped") else None
             keys = _no_verdict(verdict, item.reason)
+            if item.checks is not None:
+                keys |= verified_json(None)
         line = None if item.kind in ("removed", "unknown", "skipped") else item.line
         items.append(
             {

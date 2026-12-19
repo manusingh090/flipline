@@ -1,6 +1,6 @@
 """Count what `flipline diff` says about recent commits of real projects.
 
-Usage: python scripts/real_world.py [--commits N] [--jobs N] CLONE...
+Usage: python3 scripts/real_world.py [--commits N] [--jobs N] CLONE...
 
 Each CLONE is a local clone; make one with `git clone --no-checkout URL`. For the
 last N commits of each that are not merges and touch a .py file, this runs

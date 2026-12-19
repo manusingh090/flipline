@@ -1,6 +1,6 @@
 """Build a small repository from the real Celery file versions in tests/fixtures.
 
-Usage: python scripts/celery_history.py NEW_FOLDER
+Usage: python3 scripts/celery_history.py NEW_FOLDER
 
 Each version of `celery/app/amqp.py` is committed with the date of the original
 commit, so `flipline blame` shows the real timeline without any network. The commit
@@ -38,5 +38,5 @@ def build(folder: Path) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("usage: python scripts/celery_history.py NEW_FOLDER")
+        sys.exit("usage: python3 scripts/celery_history.py NEW_FOLDER")
     build(Path(sys.argv[1]))

@@ -1,5 +1,7 @@
 # Build steps
 
+This is the plan the project was built from, kept as it was. What it calls `CLAUDE.md` is now `docs/WORKING_RULES.md`; `NOTES.md` is in `docs/` too.
+
 How to hand Flipline to Claude Code, one step at a time. Give each session one prompt from below. Every session reads `SPEC.md` and `CLAUDE.md` first.
 
 No project code before kickoff (Fri 18 Dec 2026, 18:00 UTC). Submissions close Mon 21 Dec 2026, 18:00 UTC.

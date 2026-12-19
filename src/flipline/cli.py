@@ -23,6 +23,7 @@ from flipline.errors import (
 )
 from flipline.report import verdict_json, verdict_lines
 from flipline.types import Verdict
+from flipline.verify import verify
 
 DEFAULT_BUDGET = 200_000
 MAX_WITNESSES = 20
@@ -64,10 +65,13 @@ def _run_check(args: argparse.Namespace) -> int:
         raise InputError(f"{emit_to} already exists")
     # Looked up on the module at each call, so tests can replace it.
     verdict = compare.check(args.old, args.new, args.budget, args.witnesses)
+    checks = verify(verdict, args.old, args.new) if args.verify else None
     if args.json:
-        print_json(verdict_json(verdict, args.old, args.new))
+        print_json(verdict_json(verdict, args.old, args.new, checks))
     else:
-        print_text("\n".join(verdict_lines(verdict, args.old, args.new)))
+        print_text("\n".join(verdict_lines(verdict, args.old, args.new, checks)))
+    if not all(check.ok for check in checks or ()):
+        return EXIT_INTERNAL  # a wrong witness is a bug, and no test is written for it
     if emit_to is not None:
         _emit(emit_to, verdict, args.old, args.new)
     return VERDICT_EXIT_CODES[verdict.kind]
@@ -91,6 +95,8 @@ def _emit(path: Path, verdict: Verdict, old: str, new: str) -> None:
 
 def _run_diff(args: argparse.Namespace) -> int:
     result = diff.diff(args.repo, args.revisions)
+    if args.verify:
+        result = diff.verified(result)
     if args.json:
         print_json(diff.diff_json(result))
     else:
@@ -144,6 +150,14 @@ def _add_repo_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_verify_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="run each shown input in a separate, isolated Python",
+    )
+
+
 def _add_check(
     commands: "argparse._SubParsersAction[_Parser]", common: _Parser
 ) -> None:
@@ -175,6 +189,7 @@ def _add_check(
         metavar="PATH",
         help="write the shown inputs to PATH as a pytest file",
     )
+    _add_verify_option(check)
     check.set_defaults(run=_run_check)
 
 
@@ -192,6 +207,7 @@ def _add_diff(commands: "argparse._SubParsersAction[_Parser]", common: _Parser) 
         help="a commit, compared with its first parent, or two revisions",
     )
     _add_repo_option(diff_command)
+    _add_verify_option(diff_command)
     diff_command.set_defaults(run=_run_diff)
 
 
