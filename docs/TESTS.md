@@ -124,6 +124,7 @@ SAME
 $ flipline check 'x > 2**64' 'x >= 2**64 + 1'
 SAME
   checked 9 cases
+  note: holds for int, float and bool, not checked for complex, Decimal or Fraction
 ```
 
 ## Testing it yourself

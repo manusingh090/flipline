@@ -105,7 +105,7 @@ So `check` and `blame` are the precise tools, and `diff` is a list of what to lo
 
 ## What the answers promise
 
-`DIFFERENT` always comes with a real input, and the replay shows the difference in plain Python. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It covers `int`, `float`, `bool`, text, `None`, objects and dicts, and can be wrong for `complex`, `Decimal` and `Fraction`. It is not a proof for every Python object. Custom `==`, unknown calls that raise, and the other cases under [Not handled](#not-handled) can make it wrong, and an answer that relies on an assumption prints it.
+`DIFFERENT` always comes with a real input, and the replay shows the difference in plain Python. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It covers `int`, `float`, `bool`, text, `None`, objects and dicts, and can be wrong for `complex`, `Decimal` and `Fraction`: a `SAME` that orders a name against a number says so in a note. It is not a proof for every Python object. Custom `==`, unknown calls that raise, and the other cases under [Not handled](#not-handled) can make it wrong, and an answer that relies on an assumption prints it.
 
 ## The three commands
 
@@ -190,7 +190,7 @@ See [the Celery story](#the-celery-story) above. `--case` gives the input, and `
 | `UNKNOWN` | Flipline cannot decide, and says why | 3 |
 | `UNSUPPORTED` | the condition uses syntax Flipline does not handle, and it says which | 4 |
 
-`diff` exits with the first of 1, 2, 3 and 4 that applies to any condition. It also exits with 3 for a skipped file (one that does not parse or is over 5 MB) and for conditions it cannot pair with certainty (`UNKNOWN: ambiguous condition match`, `possibly rewritten, not compared` or `duplicate conditions`). `blame` exits with 1 if the answer ever flipped. Errors use 64 (bad input), 66 (Git), 70 (a bug in Flipline) and 73 (a file such as the one for `--emit-test` can't be written).
+`diff` exits with the first of 1, 2, 3 and 4 that applies to any condition. It also exits with 3 for a skipped file (one that does not parse or is over 5 MB) and for conditions it cannot pair with certainty (`UNKNOWN: ambiguous condition match`, `possibly rewritten, not compared` or `duplicate conditions`). `blame` exits with 1 if the answer ever flipped. Errors use 64 (bad input), 66 (Git), 70 (a bug in Flipline) and 73 (a file such as the one for `--emit-test` can't be written). With `--json`, an error also prints `{"verdict": "ERROR", "error": ..., "exit_code": ...}` on stdout.
 
 ## How it works
 
