@@ -35,6 +35,8 @@ ALWAYS_AGREE = [
     ("not ()", "[None] and {0: 0}"),
     ("[] in [1] or 'a' in ''", "None"),
     ("{1, True} == {1}", "(1, 'a') < (2,)"),
+    ("x not in {}", "not x in {}"),
+    ("x in set()", "x in {1} and False"),  # a set is looked up as a frozenset
 ]
 
 CAN_DISAGREE = [
@@ -78,6 +80,9 @@ CAN_DISAGREE = [
     ("[] in {1}", "[] in [1]"),
     ("x and 1 < 'a'", "x and False"),
     ("x or {[]: 1}", "x"),
+    ("x not in set()", "True"),  # only an unhashable value raises
+    ("x in {}", "x in ()"),
+    ("x in {}", "x in set()"),  # only a set: unhashable in a dict, not in a set
 ]
 # Only an object that counts as false shows the difference (SPEC.md row 114).
 NEEDS_FALSE_OBJECT = [
@@ -129,6 +134,11 @@ def test_the_judge_repeats_itself() -> None:
         ("x.a", {"x": None}, oracle.Outcome(None, "AttributeError")),
         ("x['a']", {"x": {}}, oracle.Outcome(None, "KeyError")),
         ("x in {1}", {"x": []}, oracle.Outcome(None, "TypeError")),
+        ("x in {}", {"x": []}, oracle.Outcome(None, "TypeError")),
+        ("x in set()", {"x": []}, oracle.Outcome(None, "TypeError")),
+        ("x in {}", {"x": {1}}, oracle.Outcome(None, "TypeError")),
+        ("x in set()", {"x": {1}}, oracle.Outcome(False)),
+        ("x not in {}", {"x": None}, oracle.Outcome(True)),
         ("len(x) == 2", {"x": "ab"}, oracle.Outcome(True)),
         ("1 < 'a'", {}, oracle.Outcome(None, "TypeError")),
         ("{[]}", {}, oracle.Outcome(None, "TypeError")),
@@ -186,6 +196,9 @@ def test_replay_texts_become_values() -> None:
         ("1 + 1 == 2", {"1 + 1 == 2"}),  # arithmetic is not included
         ("(x,) == (1,)", {"(1,) == (x,)"}),
         ("x in {'a': 1}", {"x in {'a': 1}"}),
+        ("x in {} or y.a not in set()", set()),
+        ("f(x) in set() and x in {}", {"f(x)"}),
+        ("x in set(()) or x in frozenset()", {"x in set(())", "x in frozenset()"}),
     ],
 )
 def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
@@ -257,12 +270,26 @@ def test_mirrored_parts_follow_section_3_1(
         ("x is True or x.a", "x in (None, False) or x[0] in {1}", {"attr and key"}),
         ("len(x) == 2", "x == x and x.a", {"len and attr"}),
         ("x < y and x.a", "x is 5 or x in 'abc' or f(x) > 1", set()),
+        ("x.a == x.a", "x in {}", {"set and attr"}),
+        ("x[0] is None", "x not in set()", {"set and key"}),
+        ("len(x.a) in set() and x.a in {}", "x.b", set()),
     ],
 )
 def test_conflicting_uses_follow_section_3_2(
     old: str, new: str, expected: set[str]
 ) -> None:
     assert oracle.conflicts(old, new) == expected
+
+
+def test_values_looked_up_in_empty_sets_include_unhashable_ones() -> None:
+    """Hashable, unhashable, and a set, which only `{}` finds unhashable."""
+    pair = oracle.Pair("x in {}", "x not in set()")
+    values = oracle.distinct_values(pair.variables["x"], random.Random(0))
+    errors = {
+        tuple(oracle.real_outcome(text, {"x": value}).error for text in pair.uses["x"])
+        for value in values
+    }
+    assert errors == {(None, None), ("TypeError", "TypeError"), ("TypeError", None)}
 
 
 @pytest.mark.parametrize(("names", "fewest"), [("abcd", 0), ("abcde", 4)])

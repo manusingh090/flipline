@@ -218,7 +218,11 @@ def use(text: str) -> tuple[type[ast.cmpop] | None, bool, ast.expr | None]:
     if not isinstance(node, ast.Compare):
         return None, isinstance(node, ast.Call), None
     left, right = node.left, node.comparators[0]
-    terms = [term for term in (left, right) if isinstance(term, (ast.Name, ast.Call))]
+    terms = [
+        term
+        for term in (left, right)
+        if isinstance(term, (ast.Name, ast.Call)) and not oracle.is_empty_set(term)
+    ]
     others = [term for term in (left, right) if term not in terms]
     measured = isinstance(terms[0], ast.Call)
     return type(node.ops[0]), measured, others[0] if others else None
@@ -269,7 +273,9 @@ def _fixed_for_uses(variable: oracle.Variable, uses: list, alone: bool) -> list[
     ]
     texts = [value for value in compared if isinstance(value, str)]
     literals = {shape(value) for value in compared}
-    empty = any(op in (ast.In, ast.NotIn) and not other.elts for op, other in plain)
+    empty = any(
+        op in (ast.In, ast.NotIn) and not oracle.elements(other) for op, other in plain
+    )
     singletons = literals & {"None", "True", "False"}
     found: list[object] = []
     if variable.numbers:  # 4.1
@@ -475,6 +481,7 @@ def _subject(leaf: ast.expr) -> str | None:
         ast.unparse(term)
         for term in terms
         if isinstance(term, (ast.Name, ast.Attribute, ast.Subscript, ast.Call))
+        and not oracle.is_empty_set(term)
     }
     return min(subjects, default=None)  # None: made only of literals (3.1)
 
@@ -907,6 +914,8 @@ def test_objects_are_compared_by_their_children(
         ("x in {'b'}", "'', 'b', []"),
         ("x == True", "False, True, 0, 2, '', None, nan"),
         ("x in ()", "False, True, 0, '', None"),
+        ("x in {}", "False, True, 0, '', None, []"),
+        ("x not in set() or x", "False, True, 0, '', None, [], [0]"),
         ("len(x) and x in {'b'} ", "1, '', 'b', None, [], N{}"),
         ("f(y) in (True,)", "False, True, 0, 2, '', None"),
         (

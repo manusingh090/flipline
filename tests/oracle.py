@@ -76,7 +76,7 @@ class Variable:
     children: dict[Step, "Variable"] = field(default_factory=dict)
     yes_no_only: bool = False
     measured: bool = False  # used as `len(...)`
-    in_set: bool = False  # looked up itself in a set literal
+    in_set: bool = False  # looked up itself in a set literal, `{}` or `set()`
     sampled: bool = False  # `distinct_values` left out some of its objects
 
 
@@ -85,7 +85,8 @@ class Variable:
 
 def run(code: CodeType, values: dict[str, object]) -> Outcome:
     try:
-        return Outcome(bool(eval(code, {"__builtins__": {}, "len": len}, values)))
+        names = {"__builtins__": {}, "len": len, "set": set}
+        return Outcome(bool(eval(code, names, values)))
     except (TypeError, AttributeError, LookupError, ArithmeticError) as error:
         return Outcome(None, type(error).__name__)
 
@@ -97,7 +98,7 @@ def real_outcome(text: str, values: dict[str, object]) -> Outcome:
 
 def rebuild(replay: str) -> object:
     """The value a replay text stands for (SPEC.md section 6.3)."""
-    names = {"N": SimpleNamespace, "F": F, "float": float, "object": object}
+    names = {"N": SimpleNamespace, "F": F, "float": float, "object": object, "set": set}
     return eval(replay, {"__builtins__": {}, **names}, {})
 
 
@@ -149,6 +150,30 @@ def is_nan(value: object) -> bool:
 
 def is_fraction(value: object) -> bool:
     return isinstance(value, float) and math.isfinite(value) and not value.is_integer()
+
+
+def is_empty_set(node: ast.expr | None) -> bool:
+    """`{}` or `set()`, which section 3 reads as a set literal with no elements.
+
+    Python itself does not: `{}` is a dict, so a set is unhashable in it, while
+    `set()` and set literals look a set up as a frozenset.
+    """
+    if isinstance(node, ast.Dict):
+        return not node.keys
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "set"
+        and not node.args
+        and not node.keywords
+    )
+
+
+def elements(node: ast.expr) -> list[ast.expr] | None:
+    """What a container that `in` may look in holds, or None for anything else."""
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return node.elts
+    return [] if is_empty_set(node) else None
 
 
 def path(node: ast.expr) -> Path | None:
@@ -226,8 +251,10 @@ class Pair:
 
     def _comparison(self, node: ast.Compare) -> ast.expr:
         terms = [node.left, *node.comparators]
-        for left, op, right in zip(terms, node.ops, terms[1:], strict=False):
-            if _is_term(left) and _is_term(right):
+        looked_in = [isinstance(op, (ast.In, ast.NotIn)) for op in node.ops]
+        links = zip(terms, node.ops, terms[1:], looked_in, strict=False)
+        for left, op, right, membership in links:
+            if _is_term(left) and _is_term(right) and not membership:
                 self._test(left, lambda term, op=op: _compare(term, op, term))
             elif _is_term(left):
                 self._test(
@@ -241,9 +268,12 @@ class Pair:
                     lambda term, op=op, left=left: _compare(left, op, term),
                     left,
                 )
+        # `set()` looked in is the empty set of section 3, not an unknown call.
         replaced = [
-            self._unknown(term, yes_no_only=False) if _is_unknown_call(term) else term
-            for term in terms
+            self._unknown(term, yes_no_only=False)
+            if _is_unknown_call(term) and not container
+            else term
+            for term, container in zip(terms, [False, *looked_in], strict=True)
         ]
         return ast.Compare(left=replaced[0], ops=node.ops, comparators=replaced[1:])
 
@@ -272,7 +302,7 @@ class Pair:
             use = build(term)
             uses = self.uses.setdefault(reference[0], {})
             uses.setdefault(ast.unparse(use), compiled(use))
-        if isinstance(other, ast.Set) and not inside:
+        if (isinstance(other, ast.Set) or is_empty_set(other)) and not inside:
             variable.in_set = True
         if inside:
             variable.measured = True
@@ -309,11 +339,12 @@ def _is_modelled(node: ast.Compare) -> bool:
     if len(links) == 1:
         left, op, right = links[0]
         if isinstance(op, (ast.In, ast.NotIn)):
+            inside = elements(right)
             return (
                 _is_term(left)
-                and isinstance(right, (ast.List, ast.Tuple, ast.Set))
-                and len(right.elts) <= MAX_ELEMENTS
-                and all(literal(element)[0] for element in right.elts)
+                and inside is not None
+                and len(inside) <= MAX_ELEMENTS
+                and all(literal(element)[0] for element in inside)
             )
         if isinstance(op, (ast.Is, ast.IsNot)):
             known, value = literal(right)
@@ -335,11 +366,11 @@ def _is_modelled_link(left: ast.expr, op: ast.cmpop, right: ast.expr) -> bool:
 
 
 def literals_of(node: ast.expr | None) -> Iterator[object]:
-    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
-        for element in node.elts:
-            yield literal(element)[1]
-    elif node is not None:
-        yield literal(node)[1]
+    if node is None:
+        return
+    inside = elements(node)
+    for element in [node] if inside is None else inside:
+        yield literal(element)[1]
 
 
 def _compare(left: ast.expr, op: ast.cmpop, right: ast.expr) -> ast.expr:
