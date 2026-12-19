@@ -88,6 +88,25 @@ def test_membership_needs_the_membership_to_differ() -> None:
     assert label(pair, values, Ok(False), Ok(True)) == "boundary"
 
 
+@pytest.mark.parametrize(
+    ("old", "new", "x", "expected"),
+    [
+        ("not (x in (None,) and x)", "not (x in (None,) or x)", True, "boundary"),
+        ("0 < x and x in (None,)", "x in (None,) or 0 < x", True, "boundary"),
+        ("x in (None,) and x != x", "x in (None,) or x != x", None, "boundary"),
+        ("not (0 < x or x in (1,)) and x", "0 < x or x in (1,)", False, "truthiness"),
+        ("x in (1, 2) and x > 1", "x in (1, 2) and x >= 1", 1, "boundary"),
+        ("x > 1 or x in (1, 2)", "x > 1 or x in (2, 3)", 1, "membership"),
+        ("x in (1, 2) or x > 5", "x in (3,) and x > 0", 2, "membership"),
+    ],
+)
+def test_membership_with_the_same_answer_on_both_sides_does_not_count(
+    old: str, new: str, x: object, expected: str
+) -> None:
+    found = label(parse_pair(old, new), {"x": value(x)}, Ok(True), Ok(False))
+    assert found == expected
+
+
 def findings_for(
     old: str, new: str, wanted: int, mismatches: list[dict[str, object]]
 ) -> Findings:
