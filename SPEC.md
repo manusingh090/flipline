@@ -235,6 +235,8 @@ DIFFERENT (boundary)
   replay: python3 -c '<replay program>'
 ```
 
+With more than 12 names, the text output shows the names whose value isn't the most common one, and the others together (`and 299 more names are False`), at most 12 in all. The replay, the emitted test and `--json` always hold every name.
+
 ### 6.3 Replay
 
 The replay is one `python3 -c` command, always spelled `python3` so the output is the same on every machine. Its program:
@@ -269,7 +271,7 @@ In both forms, for each changed `.py` file (max 5 MB), read both versions with `
 3. Pair conditions that are equal apart from comparison operators and literals, if that shape occurs once among the unpaired conditions on each side.
 4. Pair the rest by `difflib.SequenceMatcher(None, a, b).ratio()` on normalised text: a pair is accepted only if its ratio is ≥ 0.6 and beats every other candidate for either side by ≥ 0.1.
 5. If one unpaired condition is left on each side of the function and both contain the same comparison or operand, pair them.
-6. Unpaired conditions are listed as `removed` / `added`. If both sides of a function have unpaired conditions, add `UNKNOWN: ambiguous condition match`. If exactly one condition is unpaired on each side, the line is `UNKNOWN: possibly rewritten, not compared` instead of `UNKNOWN: ambiguous condition match`.
+6. Unpaired conditions are listed as `removed` / `added`. If both sides of a function have unpaired conditions, add `UNKNOWN: ambiguous condition match`. If exactly one condition is unpaired on each side, the line is `UNKNOWN: possibly rewritten, not compared` instead of `UNKNOWN: ambiguous condition match`. The lines `possibly rewritten, not compared` and `ambiguous condition match` carry the line number of the first added condition.
 
 Each pair with different text is run through `check` and reported with file, new line number, old text, new text and the verdict. An `UNSUPPORTED` or `UNKNOWN` pair is reported the same way, with its reason line in place of a witness. Identical pairs are not reported. A file over 5 MB is reported as `skipped: file too large`; a file that does not parse as `skipped: does not parse at line <l>`; other files are still processed.
 
