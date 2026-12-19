@@ -46,7 +46,7 @@ A condition is one Python expression. Allowed nodes:
 
 Any other comparison or boolean operand that `check` cannot model, but that contains only names, attributes, subscripts, calls, literals, collections, arithmetic, f-strings and `if`-expressions, is an **opaque part**. Examples: `a < b`, `x + y > 10`, `s < "b"`, `x in "abc"`, `"." in name`, `x is SENTINEL`, `x < None`, `sys.version_info >= (3, 8)`, `0 < x in (1, 2)`. An opaque part is treated exactly like an unknown call (4.8): a yes/no answer keyed by its normalised text, with the same assumptions, so it can give `SAME` (assumption printed) or `MAYBE`, never `DIFFERENT`.
 
-A boolean operand without names and calls, made only of constants, unary minus, `not`, tuples, lists, sets, dicts and comparisons of these, is not opaque. Its value is the one Python gives, including an error (`1 < "a"` is `ERROR(TypeError)`). Arithmetic is not included.
+A boolean operand without names and calls, made only of constants, unary minus, `not`, tuples, lists, sets, dicts and comparisons of these, is not opaque. Its value is the one Python gives, including an error (`1 < "a"` is `ERROR(TypeError)`). Arithmetic is included only where section 3 gives it a value: on number literals, unless it raises or is too large to compute.
 
 Before keying, a single comparison between two operands that are not both literals is normalised: operands ordered by their `ast.unparse` text, operator mirrored to match (`b > a` becomes `a < b`). So `a < b` and `b > a` are the same opaque part. This rests on an assumption, because a class can define `__lt__` and `__gt__` that disagree. When the pair writes one such part both ways (`a < b` somewhere and `b > a` somewhere else), any verdict that depends on it also prints `assumes b > a gives the same answer as a < b`, with the spelling that was mirrored first. A part written only one way adds nothing.
 
@@ -340,7 +340,9 @@ scripts/fetch_fixtures.sh   one-time copy of the real Celery/Django files
 src/flipline/
   verdicts.py   frozen interfaces, written first
   errors.py     error classes and exit-code mapping
-  parse.py      allowed syntax, depth/length limits, references, literals, uses
+  limits.py     allowed syntax, depth/length limits, input errors
+  literals.py   parts with a known value: arithmetic on number literals, float("inf"), float("nan"), set()
+  parse.py      references, literals, uses
   values/       __init__.py (values_for), numbers.py, text.py, objects.py, probes.py
   evaluate.py   tree-walk evaluator returning Outcome
   enumerate.py  budget, combination order, mismatch search
@@ -442,7 +444,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 34 | `x > 1e308` | `False` | DIFFERENT |
 | 35 | `x > 100` | `x > 100 and x < 1e400` | DIFFERENT, witness x=inf |
 | 36 | `user.age > 18 and user.active` | `user.active and user.age >= 18` | DIFFERENT, witness user=N(age=18, active=True) |
-| 37 | diff: one `if` deleted, an unrelated `if` added in the same function | — | removed + added, UNKNOWN ambiguous condition match |
+| 37 | diff: one `if` deleted, an unrelated `if` added in the same function | — | removed + added, `UNKNOWN: possibly rewritten, not compared` (section 7, rule 6) |
 | 38 | `x < 5` | `x or x < 5` | DIFFERENT boundary, witness x=5 |
 | 39 | `x is True` | `x == True` | DIFFERENT, witness x=1 |
 | 40 | `data["a"] and data["b"]` | `data["b"] and data["a"]` | DIFFERENT crash (False vs KeyError) |
