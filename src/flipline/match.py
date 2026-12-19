@@ -125,14 +125,13 @@ class Pairing:
 def pair(old: list[Found], new: list[Found]) -> Pairing:
     """Pair conditions by the rules of SPEC.md section 7."""
     result = Pairing()
-    old_counts = Counter(found.text for found in old)
-    new_counts = Counter(found.text for found in new)
-    for text in old_counts.keys() & new_counts.keys():
-        if old_counts[text] != new_counts[text]:
+    old_groups = _by_text(old)
+    new_groups = _by_text(new)
+    for text in old_groups.keys() & new_groups.keys():
+        same_old, same_new = old_groups[text], new_groups[text]
+        if len(same_old) != len(same_new):
             result.duplicated.add(text)
             continue
-        same_old = [found for found in old if found.text == text]
-        same_new = [found for found in new if found.text == text]
         result.pairs.extend(zip(same_old, same_new, strict=True))
     taken = {found for pair in result.pairs for found in pair}
     left = [f for f in old if f not in taken and f.text not in result.duplicated]
@@ -144,6 +143,13 @@ def pair(old: list[Found], new: list[Found]) -> Pairing:
     result.added = [found for found in right if found not in taken]
     result.pairs.sort(key=lambda pair: pair[1].index)
     return result
+
+
+def _by_text(conditions: list[Found]) -> dict[str, list[Found]]:
+    groups: dict[str, list[Found]] = defaultdict(list)
+    for found in conditions:
+        groups[found.text].append(found)
+    return groups
 
 
 def _similar_pairs(old: list[Found], new: list[Found]) -> list[tuple[Found, Found]]:

@@ -21,25 +21,25 @@ def cases(lists: Sequence[Sequence[Value]]) -> Iterator[tuple[Value, ...]]:
     """
     if any(not values for values in lists):
         return
+    first = [values[0] for values in lists]
     start = (0,) * len(lists)
-    waiting = [(_key(lists, start), start)]
+    waiting = [(sum(v.rank for v in first), tuple(v.replay for v in first), start)]
     while waiting:
-        _, indices = heapq.heappop(waiting)
+        rank, replays, indices = heapq.heappop(waiting)
         yield tuple(values[index] for values, index in zip(lists, indices))
         # Each combination is pushed once, by the one with its last non-zero
         # index lowered by one. Moving to a later value never lowers the key,
         # so nothing is yielded before a simpler combination.
         last = max((place for place, index in enumerate(indices) if index), default=0)
         for place in range(last, len(lists)):
-            if indices[place] + 1 < len(lists[place]):
-                following = (
-                    indices[:place] + (indices[place] + 1,) + indices[place + 1 :]
+            values, index = lists[place], indices[place]
+            if index + 1 < len(values):
+                now, then = values[index], values[index + 1]
+                heapq.heappush(
+                    waiting,
+                    (
+                        rank - now.rank + then.rank,
+                        replays[:place] + (then.replay,) + replays[place + 1 :],
+                        indices[:place] + (index + 1,) + indices[place + 1 :],
+                    ),
                 )
-                heapq.heappush(waiting, (_key(lists, following), following))
-
-
-def _key(
-    lists: Sequence[Sequence[Value]], indices: tuple[int, ...]
-) -> tuple[int, tuple[str, ...]]:
-    chosen = [values[index] for values, index in zip(lists, indices)]
-    return sum(value.rank for value in chosen), tuple(v.replay for v in chosen)

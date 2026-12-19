@@ -1,5 +1,6 @@
 import random
 import time
+from collections import Counter
 from difflib import SequenceMatcher
 from fractions import Fraction
 
@@ -11,6 +12,8 @@ from flipline.match import (
     MODULE,
     DoesNotParse,
     Found,
+    Pairing,
+    _similar_pairs,
     by_function,
     follow,
     pair,
@@ -163,6 +166,48 @@ def test_similar_texts_pair_by_the_rule() -> None:
         assert sorted(pairs_of(old, new)) == expected
         accepted += len(expected)
     assert accepted > 200
+
+
+def pair_by_scanning(old: list[Found], new: list[Found]) -> Pairing:
+    """The first version of `pair`: one scan of both lists for every text."""
+    result = Pairing()
+    old_counts = Counter(found.text for found in old)
+    new_counts = Counter(found.text for found in new)
+    for text in old_counts.keys() & new_counts.keys():
+        if old_counts[text] != new_counts[text]:
+            result.duplicated.add(text)
+            continue
+        same_old = [found for found in old if found.text == text]
+        same_new = [found for found in new if found.text == text]
+        result.pairs.extend(zip(same_old, same_new, strict=True))
+    taken = {found for pair in result.pairs for found in pair}
+    left = [f for f in old if f not in taken and f.text not in result.duplicated]
+    right = [f for f in new if f not in taken and f.text not in result.duplicated]
+    similar = _similar_pairs(left, right)
+    result.pairs.extend(similar)
+    taken.update(found for pair in similar for found in pair)
+    result.removed = [found for found in left if found not in taken]
+    result.added = [found for found in right if found not in taken]
+    result.pairs.sort(key=lambda pair: pair[1].index)
+    return result
+
+
+def test_grouping_by_text_pairs_as_scanning_did() -> None:
+    chosen = random.Random(11)
+    texts = ["x > 18", "x >= 18", "y", "not y", "x > 18 and y", "z == 1", "z == 2"]
+    for _ in range(500):
+        old = found(*chosen.choices(texts, k=chosen.randint(0, 12)))
+        new = found(*chosen.choices(texts, k=chosen.randint(0, 12)))
+        assert pair(old, new) == pair_by_scanning(old, new)
+
+
+def test_ten_thousand_conditions_pair_quickly() -> None:
+    old = found(*(f"value_{i} > {i}" for i in range(10_000)))
+    new = found(*(f"value_{i} > {i + (i == 5_000)}" for i in range(10_000)))
+    started = time.perf_counter()
+    result = pair(old, new)
+    assert time.perf_counter() - started < 5
+    assert len(result.pairs) == 10_000
 
 
 def test_hundreds_of_renamed_conditions_pair_quickly() -> None:

@@ -300,11 +300,7 @@ def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> 
         "x in {1: 2}",
         "a < b < 3",
         "x < 5 < 7",
-        "1 < 2",
-        "3 > 2",
         "x < x",
-        "None",
-        "5",
         "-x",
         "x + y",
         "x[i]",
@@ -316,8 +312,12 @@ def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> 
         "x.__dict__",
         "x if y else z",
         "f'{x}'",
-        "(1, 2)",
         "[x]",
+        "1 + 2",
+        "-(1 + 2) < 0",
+        "[1 + 2]",
+        "{**{}}",
+        "f'a'",
     ],
 )
 def test_what_cannot_be_modelled_is_one_opaque_part(source: str) -> None:
@@ -353,6 +353,41 @@ def test_what_cannot_be_modelled_is_one_opaque_part(source: str) -> None:
 def test_opaque_comparisons_are_normalised(source: str, key: str) -> None:
     (found,) = parse(source).unknowns
     assert found == key
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "1 < 2",
+        "3 > 2",
+        "None",
+        "5",
+        "-1",
+        "-1.5 < 0",
+        "''",
+        "...",
+        "(1, 2)",
+        "[]",
+        "{}",
+        "{1: (2, [None])}",
+        "{[]}",
+        "1 < 'a'",
+        "[] in {1}",
+        "not 0",
+        "-(-1)",
+        "None is None",
+        "(1, 2) < (1, 3) == (1, 3)",
+        "0 and x",
+        "not (x or 1 < 2)",
+    ],
+)
+def test_case_116_operands_of_literals_alone_are_not_opaque(source: str) -> None:
+    assert parse(source).unknowns == {}
+
+
+def test_a_literal_beside_a_reference_is_still_a_comparison() -> None:
+    assert uses("x == (1, 2)") == {}
+    assert uses("x < -1") == {"x": ["order [-1]"]}
 
 
 def test_opaque_parts_keep_the_text_as_written() -> None:
