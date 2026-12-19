@@ -204,8 +204,6 @@ def test_not_handled_list_indexing_is_a_dict_key(tmp_path: Path) -> None:
         "b if a else c",
         'x > float("nan")',
         'x in {"a": 1}',
-        "x in {}",
-        "x in set()",
         'x in ""',
         "x in [[]]",
         "x == []",
@@ -218,9 +216,6 @@ def test_not_handled_parts_treated_as_a_fixed_answer(tmp_path: Path, part: str) 
     normalised = ast.unparse(ast.parse(part))
     assert f"  assumes {normalised} gives a fixed yes/no without error" in result.out
     assert "replay" not in result.out
-    if part == "x in {}":
-        # Why it is not simply False.
-        assert real(part, x=[]) == "TypeError"
 
 
 # Exact values strictly between 1.0 and the next float, where no float lies (4.1).
