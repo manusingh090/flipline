@@ -1,0 +1,185 @@
+from difflib import SequenceMatcher
+from fractions import Fraction
+
+import pytest
+
+from flipline.match import (
+    MODULE,
+    DoesNotParse,
+    Found,
+    by_function,
+    follow,
+    pair,
+    ratio,
+    read,
+)
+
+SOURCE = b"""\
+if debug > 1:
+    pass
+class Order:
+    LIMIT = 3
+    if LIMIT:
+        pass
+
+    def send(self, count, total):
+        if count:
+            pass
+        elif total > 2:
+            pass
+        while (
+            count < 3
+            and total
+        ):
+            count += 1
+
+        def inner():
+            if total:
+                return 1
+
+    async def wait(self):
+        if self.done:
+            return
+"""
+
+
+def where(source: bytes) -> list[tuple[str, int, str]]:
+    return [(f.function, f.line, f.text) for f in read(source).conditions]
+
+
+def test_every_condition_with_its_function_and_keyword_line() -> None:
+    assert where(SOURCE) == [
+        (MODULE, 1, "debug > 1"),
+        ("Order", 5, "LIMIT"),
+        ("Order.send", 9, "count"),
+        ("Order.send", 11, "total > 2"),
+        ("Order.send", 13, "count < 3 and total"),
+        ("Order.send.inner", 20, "total"),
+        ("Order.wait", 24, "self.done"),
+    ]
+    assert read(SOURCE).functions == {
+        MODULE,
+        "Order",
+        "Order.send",
+        "Order.send.inner",
+        "Order.wait",
+    }
+
+
+def test_text_is_normalised() -> None:
+    assert where(b"if (x>1  and\\\n  y == 'a'):\n    pass\n") == [
+        (MODULE, 1, "x > 1 and y == 'a'")
+    ]
+
+
+def test_huge_ints_keep_their_source_text() -> None:
+    # Python refuses decimal literals this long, but not hex ones; unparse fails.
+    digits = "0x" + "f" * 5000
+    ((_, _, text),) = where(f"if x > {digits}:\n    pass\n".encode())
+    assert text == f"(x > {digits})"
+    with pytest.raises(DoesNotParse):
+        read(f"if x > {'9' * 5000}:\n    pass\n".encode())
+
+
+def test_encodings() -> None:
+    latin = b"# -*- coding: latin-1 -*-\nname = 'caf\xe9'\nif x:\n    pass\n"
+    assert where(latin) == [(MODULE, 3, "x")]
+    assert where(b"\xef\xbb\xbfif x:\n    pass\n") == [(MODULE, 1, "x")]
+    with pytest.raises(DoesNotParse) as raised:
+        read(b"y = 1\nname = 'caf\xe9'\nif x:\n    pass\n")
+    assert raised.value.line == 2
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        (b"y = 1\nz = 2\ndef f(:\n", 3),
+        (b"y = (\n", 1),
+        (b"x = 1\0\n", 1),
+        (b"# coding: nonsense\nx = 1\n", 1),
+    ],
+)
+def test_files_that_do_not_parse(source: bytes, line: int) -> None:
+    with pytest.raises(DoesNotParse) as raised:
+        read(source)
+    assert raised.value.line == line
+
+
+def found(*texts: str, function: str = "f") -> list[Found]:
+    return [Found(function, i + 1, text, i) for i, text in enumerate(texts)]
+
+
+def pairs_of(old: list[Found], new: list[Found]) -> list[tuple[str, str]]:
+    return [(a.text, b.text) for a, b in pair(old, new).pairs]
+
+
+def test_identical_text_pairs_first_in_order() -> None:
+    old = found("x > 18", "y", "x > 18")
+    new = found("x > 18", "x > 18", "z")
+    result = pair(old, new)
+    assert [(a.index, b.index) for a, b in result.pairs] == [(0, 0), (2, 1)]
+    assert result.removed == [old[1]]
+    assert result.added == [new[2]]
+    assert result.ambiguous
+
+
+def test_duplicates_with_another_count_are_not_paired() -> None:
+    result = pair(found("x > 18", "x > 18"), found("x > 18", "x >= 18"))
+    assert result.pairs == []
+    assert result.duplicated == {"x > 18"}
+    assert [f.text for f in result.added] == ["x >= 18"]
+    assert result.removed == []
+
+
+def test_similar_text_pairs_with_a_margin() -> None:
+    assert pairs_of(found("total < 5"), found("total <= 5")) == [
+        ("total < 5", "total <= 5")
+    ]
+    # Too far apart: nothing pairs, and both sides are left over.
+    result = pair(found("user.is_admin"), found("len(queue) > 40"))
+    assert result.pairs == [] and result.ambiguous
+    # Two candidates within 0.1 of each other: neither is taken.
+    assert pairs_of(found("count < 10"), found("count < 11", "count < 12")) == []
+
+
+def test_the_margin_is_exact() -> None:
+    # 0.7 - 0.6 is just below 0.1 in floating point; the rule must still accept it.
+    old, near, far = "abcdefghij", "abcdefgXYZ", "abcdefXYZW"
+    assert ratio(old, near) == Fraction(7, 10)
+    assert ratio(old, far) == Fraction(6, 10)
+    assert pairs_of(found(old), found(near, far)) == [(old, near)]
+
+
+@pytest.mark.parametrize(
+    ("a", "b"), [("x > 18", "x >= 18"), ("", ""), ("abc", ""), ("a and b", "b or c")]
+)
+def test_ratio_is_the_difflib_ratio(a: str, b: str) -> None:
+    assert float(ratio(a, b)) == SequenceMatcher(None, a, b).ratio()
+
+
+def test_by_function() -> None:
+    conditions = read(SOURCE).conditions
+    groups = by_function(conditions)
+    assert [f.text for f in groups["Order.send"]] == [
+        "count",
+        "total > 2",
+        "count < 3 and total",
+    ]
+    assert sum(len(group) for group in groups.values()) == len(conditions)
+
+
+def test_follow() -> None:
+    newer = found("exchange_type is None", "not a and not b and t == 'direct'")
+    older = found("not a and not b", "other(x)")
+    assert follow(newer[1], newer, older) == older[0]
+    assert follow(newer[0], newer, older) == "introduced"
+    assert follow(newer[0], newer, found("exchange_type is None")) == Found(
+        "f", 1, "exchange_type is None", 0
+    )
+
+
+def test_follow_reports_an_unclear_match() -> None:
+    newer = found("count < 10")
+    assert follow(newer[0], newer, found("count < 11", "count < 12")) == "ambiguous"
+    twice = found("x", "x")
+    assert follow(twice[0], twice, found("x")) == "ambiguous"
