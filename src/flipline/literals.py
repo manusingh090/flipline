@@ -1,7 +1,7 @@
 """Parts of a condition whose value is known before anything is looked up (SPEC.md 3).
 
-Arithmetic on number literals (`2**64`, `60 * 60`) and `float("inf")` stand for
-their value, so `x > 2**64` is a comparison with a literal. Text shown to the user
+Arithmetic on number literals (`2**64`, `60 * 60`), `float("inf")` and
+`float("nan")` stand for their value, so `x > 2**64` is a comparison with a literal. Text shown to the user
 keeps the part as written.
 """
 
@@ -89,11 +89,8 @@ def _number(node: ast.expr) -> tuple[int | float] | None:
 
 
 def _known(node: ast.expr, value: object) -> ast.expr:
-    # Only numbers: `(-8) ** 0.5` is complex and stays as written. NaN can't be
-    # ordered among the other numbers, so it is no border either.
+    # Only numbers: `(-8) ** 0.5` is complex and stays as written.
     if not isinstance(value, (int, float)) or isinstance(value, bool):
-        return node
-    if math.isnan(value):
         return node
     constant = ast.copy_location(ast.Constant(value), node)
     setattr(constant, _WRITTEN, node)
@@ -143,7 +140,7 @@ class _Folder(ast.NodeTransformer):
                     value = float(text)
                 except ValueError:
                     return node
-                if math.isinf(value):
+                if math.isinf(value) or math.isnan(value):
                     return _known(node, value)
         return node
 
