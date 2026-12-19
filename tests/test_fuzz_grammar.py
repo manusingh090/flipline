@@ -1,0 +1,360 @@
+"""Random condition pairs from the SPEC.md section 3 grammar, and checks of them.
+
+A pair is usually one condition and an edited copy, because independent random
+conditions are almost always different and would say little about `SAME`.
+"""
+
+import ast
+import copy
+import math
+from collections import Counter
+from collections.abc import Callable, Iterator
+
+import oracle
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+# Terms in one family share a root, so guards such as `user is not None and
+# user.age > 18` come up often. No family mixes uses that section 3.2 rejects.
+FAMILIES = (
+    ("x",),
+    ("x", "y"),
+    ("s", "len(s)"),
+    ("tags", "len(tags)"),
+    ("user", "user.age", "user.active", "user.name", "len(user.name)"),
+    ("user", "user.profile", "user.profile.age"),
+    ("data", "data['event']", "data['n']", "data['a'].b"),
+    ("self", "self.user", "self.user['x']", "len(self.user['y'])"),
+    ("items", "items[0]", "items[-1]"),
+    ("is_valid(x)", "is_valid(y)", "obj.count()", "x"),
+)
+# Uses that section 3.2 rejects when one pair mixes them.
+CONFLICTING = (
+    ("len(x)", "x.a"),
+    ("len(x)", "x[0]"),
+    ("x.a", "x['a']"),
+    ("len(user.tags)", "user.tags.a"),
+    ("len(data['a'])", "data['a']['b']"),
+    ("self.user.x", "self.user['x']"),
+)
+OPAQUE = (
+    "a < b",
+    "b > a",
+    "x + y > 10",
+    "s < 'b'",
+    "x in 'abc'",
+    "'.' in s",
+    "x is SENTINEL",
+    "x < None",
+    "0 < x in (1, 2)",
+    "x is 5",
+    "sys.version_info >= (3, 8)",
+    "f'{x}' == 'a'",
+    "(x if y else s) == 1",
+    "x + 1",
+)
+CROWDED = (
+    "cfg.a and cfg.b or cfg.c and cfg.d or cfg.e",
+    "cfg is None or cfg.a or cfg.b or cfg.c or cfg.d or cfg.e",
+    "cfg['a'] and cfg['b'] and cfg['c'] and cfg['d'] and not cfg['e']",
+)
+CONSTRUCTS = (
+    "chained comparison",
+    "dict",
+    "attribute chain",
+    "unknown call",
+    "opaque part",
+    "membership",
+    "len",
+)
+
+ORDER = ("<", "<=", ">", ">=")
+EQUAL = ("==", "!=")
+SAME_FAMILY: tuple[tuple[type[ast.cmpop], ...], ...] = (
+    (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Eq, ast.NotEq),
+    (ast.In, ast.NotIn),
+    (ast.Is, ast.IsNot),
+)
+NEGATED: dict[type[ast.cmpop], type[ast.cmpop]] = {
+    ast.Lt: ast.GtE,
+    ast.GtE: ast.Lt,
+    ast.Gt: ast.LtE,
+    ast.LtE: ast.Gt,
+    ast.Eq: ast.NotEq,
+    ast.NotEq: ast.Eq,
+    ast.In: ast.NotIn,
+    ast.NotIn: ast.In,
+    ast.Is: ast.IsNot,
+    ast.IsNot: ast.Is,
+}
+
+
+def _number_text(value: float) -> str:
+    return repr(value).replace("inf", "1e999")
+
+
+NUMBERS = st.one_of(
+    st.integers(-3, 20),
+    st.sampled_from((0.5, 1.0, 1.0000000000000002, -0.0, 1e308, 2**53, 2**53 + 1)),
+    st.sampled_from((math.inf, -math.inf, 10**400, -(10**400), 5e-324)),
+    st.integers(),
+    st.floats(allow_nan=False),
+).map(_number_text)
+LENGTHS = st.one_of(st.integers(-1, 6), st.sampled_from((2.5, 3.0, 40, True))).map(repr)
+TEXTS = st.one_of(
+    st.sampled_from(("", "a", "push", "é", "'")),
+    # A text chosen only for its length must not turn out to be one of these.
+    st.builds(str.__mul__, st.sampled_from("ax 0"), st.integers(1, 4)),
+    st.text(max_size=4),
+).map(ascii)
+SINGLETONS = st.sampled_from(("None", "True", "False"))
+
+
+@st.composite
+def atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
+    term = draw(st.sampled_from(terms))
+    numbers = LENGTHS if term.startswith("len(") else NUMBERS
+    anything = st.one_of(numbers, numbers, TEXTS, SINGLETONS)
+    shape = draw(st.integers(0, 15))
+    if shape <= 4:
+        op, number = draw(st.sampled_from(ORDER)), draw(numbers)
+        return f"{term} {op} {number}" if shape else f"{number} {op} {term}"
+    if shape <= 6:
+        return f"{term} {draw(st.sampled_from(EQUAL))} {draw(anything)}"
+    if shape <= 8:
+        left, right = (draw(st.sampled_from(ORDER + EQUAL)) for _ in range(2))
+        return f"{draw(numbers)} {left} {term} {right} {draw(numbers)}"
+    if shape <= 10:
+        plain = draw(st.integers(0, 3)) == 0
+        items = draw(
+            st.lists(SINGLETONS if plain else anything, min_size=1, max_size=4)
+        )
+        inside = ", ".join(items)
+        opening = draw(st.sampled_from(("({},)", "[{}]", "{{{}}}")))
+        op = draw(st.sampled_from(("in", "not in")))
+        return f"{term} {op} {opening.format(inside)}"
+    if shape == 11:
+        return f"{term} {draw(st.sampled_from(('is', 'is not')))} {draw(SINGLETONS)}"
+    if shape == 12:
+        return f"{term} {draw(st.sampled_from(EQUAL))} {term}"
+    if shape == 13:
+        rare = (*OPAQUE, "True", "False", f"{term} in ()")
+        return draw(st.sampled_from(rare))
+    return term
+
+
+@st.composite
+def vocabularies(draw: st.DrawFn) -> tuple[str, ...]:
+    """A few terms for both conditions, so that they talk about the same things."""
+    families = draw(st.lists(st.sampled_from(FAMILIES), min_size=1, max_size=2))
+    choices = sorted({term for family in families for term in family})
+    return tuple(draw(st.lists(st.sampled_from(choices), min_size=1, max_size=3)))
+
+
+@st.composite
+def conditions(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
+    text = draw(atoms(terms))
+    for _ in range(draw(st.integers(0, 3))):
+        joined = f"({text}) {draw(st.sampled_from(('and', 'or')))} "
+        text = joined + f"({draw(atoms(terms))})"
+        if draw(st.integers(0, 3)) == 0:
+            text = f"not ({text})"
+    return ast.unparse(ast.parse(text, mode="eval"))
+
+
+# --- edits -------------------------------------------------------------------
+
+
+def _operands(tree: ast.Expression) -> Iterator[tuple[ast.AST, str, int | None]]:
+    """Every place that holds a truth value."""
+    places: list[tuple[ast.AST, str, int | None]] = [(tree, "body", None)]
+    while places:
+        place = places.pop()
+        yield place
+        node = _at(place)
+        if isinstance(node, ast.BoolOp):
+            places += [(node, "values", index) for index in range(len(node.values))]
+        elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            places.append((node, "operand", None))
+
+
+def _at(place: tuple[ast.AST, str, int | None]) -> ast.expr:
+    parent, name, index = place
+    held = getattr(parent, name)
+    return held if index is None else held[index]
+
+
+def _put(place: tuple[ast.AST, str, int | None], node: ast.expr) -> None:
+    parent, name, index = place
+    if index is None:
+        setattr(parent, name, node)
+    else:
+        getattr(parent, name)[index] = node
+
+
+def _not(node: ast.expr) -> ast.expr:
+    return ast.UnaryOp(ast.Not(), node)
+
+
+def _compare(left: ast.expr, op: ast.cmpop, right: ast.expr) -> ast.expr:
+    return ast.Compare(left, [op], [right])
+
+
+def _rewrites(node: ast.expr) -> Iterator[ast.expr]:
+    """Other ways to write a condition; most of them mean the same."""
+    yield _not(_not(node))
+    yield ast.BoolOp(ast.And(), [node, node])
+    if isinstance(node, ast.BoolOp):
+        swapped = ast.Or() if isinstance(node.op, ast.And) else ast.And()
+        yield _not(ast.BoolOp(swapped, [_not(value) for value in node.values]))
+        yield ast.BoolOp(node.op, node.values[::-1])
+    if not isinstance(node, ast.Compare):
+        return
+    terms = [node.left, *node.comparators]
+    if len(node.ops) > 1:
+        links = zip(terms, node.ops, terms[1:], strict=False)
+        yield ast.BoolOp(ast.And(), [_compare(*link) for link in links])
+        return
+    op, (left, right) = node.ops[0], terms
+    yield _not(_compare(left, NEGATED[type(op)](), right))
+    if type(op) in oracle.MIRROR and not isinstance(op, (ast.Is, ast.IsNot)):
+        yield _compare(right, oracle.MIRROR[type(op)](), left)
+    if isinstance(right, (ast.Tuple, ast.List, ast.Set)) and len(right.elts) > 1:
+        inside = isinstance(op, ast.In)
+        link, join = (ast.Eq(), ast.Or()) if inside else (ast.NotEq(), ast.And())
+        yield ast.BoolOp(join, [_compare(left, link, item) for item in right.elts])
+        yield _compare(left, op, ast.Tuple(right.elts, ast.Load()))
+
+
+def _changes(tree: ast.Expression) -> Iterator[Callable[[], None]]:
+    """Small edits that usually change what the condition decides."""
+    fixed = {
+        id(part)
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Subscript, ast.JoinedStr, ast.Call))
+        for part in ast.walk(node)
+    }
+    negative = {
+        id(node.operand) for node in ast.walk(tree) if isinstance(node, ast.UnaryOp)
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BoolOp):
+            swapped = ast.Or() if isinstance(node.op, ast.And) else ast.And()
+            yield lambda node=node, op=swapped: setattr(node, "op", op)
+            yield lambda node=node: node.values.reverse()
+        elif isinstance(node, ast.Compare):
+            for index, old in enumerate(node.ops):
+                family = next(f for f in SAME_FAMILY if type(old) in f)
+                for op in family:
+                    if not isinstance(old, op):
+                        yield (
+                            lambda node=node, index=index, op=op: node.ops.__setitem__(
+                                index, op()
+                            )
+                        )
+        elif isinstance(node, ast.Constant) and id(node) not in fixed:
+            for value in _neighbours(node.value, id(node) in negative):
+                yield lambda node=node, value=value: setattr(node, "value", value)
+
+
+def _neighbours(value: object, negative: bool) -> Iterator[object]:
+    if isinstance(value, bool):
+        yield not value
+    elif isinstance(value, str):
+        yield value + "a"
+    elif isinstance(value, (int, float)):
+        yield value + 1
+        if not negative and value >= 1:
+            yield value - 1
+        if isinstance(value, float):
+            yield math.nextafter(value, math.inf)
+        elif value < 2**53:
+            yield value + 0.5
+
+
+def edited(draw: st.DrawFn, text: str, meaning: bool) -> str:
+    tree = copy.deepcopy(ast.parse(text, mode="eval"))
+    if meaning:
+        changes = list(_changes(tree))
+        if changes:
+            changes[draw(st.integers(0, len(changes) - 1))]()
+    else:
+        places = list(_operands(tree))
+        place = places[draw(st.integers(0, len(places) - 1))]
+        options = list(_rewrites(_at(place)))
+        _put(place, options[draw(st.integers(0, len(options) - 1))])
+    return ast.unparse(tree)
+
+
+@st.composite
+def pairs(draw: st.DrawFn) -> tuple[str, str]:
+    """An old and a new condition, usually near-equal."""
+    terms = draw(vocabularies())
+    special = draw(st.integers(0, 30))
+    if special == 0:
+        old = draw(st.sampled_from(CROWDED))
+    elif special == 1:
+        both = draw(st.sampled_from(CONFLICTING))
+        old = " and ".join(f"({draw(atoms((term,)))})" for term in both)
+    else:
+        old = draw(conditions(terms))
+        if draw(st.integers(0, 9)) == 0:
+            return old, draw(conditions(terms))
+    changes_meaning = draw(st.booleans())
+    new = old
+    for _ in range(draw(st.integers(0 if changes_meaning else 1, 3))):
+        new = edited(draw, new, meaning=False)
+    if changes_meaning:
+        new = edited(draw, new, meaning=True)
+    return old, new
+
+
+def constructs(*texts: str) -> set[str]:
+    """Which of the constructs named in SPEC.md section 12 a pair contains."""
+    found = set()
+    for text in texts:
+        for node in ast.walk(ast.parse(text, mode="eval")):
+            if isinstance(node, ast.Compare):
+                if len(node.ops) > 1:
+                    found.add("chained comparison")
+                if isinstance(node.ops[0], (ast.In, ast.NotIn)):
+                    found.add("membership")
+            elif isinstance(node, ast.Subscript):
+                found.add("dict")
+            elif isinstance(node, ast.Attribute) and oracle.path(node):
+                found.add("attribute chain")
+            elif isinstance(node, ast.Call) and oracle.measured(node):
+                found.add("len")
+    for key in oracle.unknown_parts(*texts):
+        is_call = isinstance(ast.parse(key, mode="eval").body, ast.Call)
+        found.add("unknown call" if is_call else "opaque part")
+    return found
+
+
+# --- checks of the generator -------------------------------------------------
+
+
+def test_pairs_cover_the_grammar_and_both_answers() -> None:
+    seen: Counter[str] = Counter()
+
+    @settings(
+        max_examples=400,
+        derandomize=True,
+        deadline=None,
+        suppress_health_check=list(HealthCheck),
+    )
+    @given(pairs())
+    def collect(pair: tuple[str, str]) -> None:
+        if oracle.conflicts(*pair):
+            seen["conflicting"] += 1
+            return
+        seen.update(constructs(*pair))
+        seen["pairs"] += 1
+        if oracle.find_disagreement(*pair) is None:
+            seen["agree"] += 1
+
+    collect()
+    assert seen["pairs"] >= 300
+    assert all(seen[name] >= 5 for name in CONSTRUCTS), seen
+    assert 3 <= seen["conflicting"] <= 40, seen
+    assert 0.15 <= seen["agree"] / seen["pairs"] <= 0.85, seen
