@@ -849,6 +849,19 @@ def test_case_114_object_that_counts_as_false(
     assert FALSE_OBJECT in json_program(result.data["replay"])
 
 
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("x > 0 and x.real == 5", "x > 0 and False"),
+        ('x == "ab" and x[0] == "a"', 'x == "ab" and False'),
+    ],
+    ids=["number", "text"],
+)
+def test_case_115_number_or_text_with_steps(tmp_path: Path, old: str, new: str) -> None:
+    result = check(old, new, cwd=tmp_path, verdict="UNSUPPORTED")
+    assert re.search(r"\bx\b", result.data["reason"])
+
+
 # --- diff (section 7) -------------------------------------------------------------
 
 BOUNDARY = ("x > 18", "x >= 18")
