@@ -24,6 +24,7 @@ from hypothesis import HealthCheck, given, seed, settings
 from hypothesis import strategies as st
 from test_fuzz_grammar import (
     CONSTRUCTS,
+    LITERAL_FORMS,
     conditions,
     constructs,
     literal_conditions,
@@ -49,6 +50,8 @@ CONCRETE = (
     *("x[0] == a", "x['a']", "x.a > b", "len(x) > 1", "0 < x < 1", "x in {1, 2}"),
     *("1 < 'a'", "[] in {1}", "not (0, None)", "{'a': [1]} == {'a': [1]}", "{[]}"),
     "a in {}",
+    *("x < 2 ** 64", "a < float('inf')", "x < 1 < 0", "2 < 1 < b"),
+    *("b == float('nan')", "a in [float('nan')]", "x <= float('inf') - 1"),
 )
 # SPEC.md section 3 reads `{}` and `set()` as set literals with no elements.
 EMPTY_SETS = [
@@ -300,6 +303,13 @@ def test_concrete_mode_agrees_with_eval(left: str, right: str, both: bool) -> No
 
 @pytest.mark.parametrize(("old", "new"), EMPTY_SETS + SET_WITNESSES)
 def test_empty_sets_are_judged_by_python(old: str, new: str) -> None:
+    judge(old, new, max_witnesses=3)
+
+
+@pytest.mark.parametrize(("old", "new"), LITERAL_FORMS)
+def test_numbers_written_out_and_literal_steps_are_judged_by_python(
+    old: str, new: str
+) -> None:
     judge(old, new, max_witnesses=3)
 
 
