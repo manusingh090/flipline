@@ -328,7 +328,7 @@ class _Collector:
                     self.visit(operand)
             case ast.UnaryOp(op=ast.Not(), operand=operand):
                 self.visit(operand)
-            case ast.Constant(value=bool()):
+            case _ if _is_fixed_literal(node):
                 pass
             case ast.Compare():
                 uses = _comparison_uses(self.source, node)
@@ -500,6 +500,29 @@ def _literal(node: ast.expr) -> tuple[LiteralValue, ...]:
         ) if not isinstance(number, bool):
             return (-number,)
     return ()
+
+
+def _is_fixed_literal(node: ast.expr) -> bool:
+    """Return whether Python gives the operand one value, or one error, every time.
+
+    Arithmetic stays out: `2 ** 10**9` would hang instead of answering (SPEC.md 3.1).
+    """
+    match node:
+        case ast.Constant():
+            return True
+        case ast.UnaryOp(op=ast.USub() | ast.Not(), operand=operand):
+            return _is_fixed_literal(operand)
+        case (
+            ast.Tuple(elts=elements) | ast.List(elts=elements) | ast.Set(elts=elements)
+        ):
+            return all(_is_fixed_literal(element) for element in elements)
+        case ast.Dict(keys=keys, values=values):
+            return all(
+                key is not None and _is_fixed_literal(key) for key in keys
+            ) and all(_is_fixed_literal(value) for value in values)
+        case ast.Compare(left=left, comparators=rights):
+            return all(_is_fixed_literal(part) for part in (left, *rights))
+    return False
 
 
 def _is_number(literal: tuple[object, ...]) -> bool:

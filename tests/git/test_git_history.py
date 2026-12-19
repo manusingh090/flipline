@@ -43,10 +43,13 @@ def test_a_git_program_in_the_analysed_folder_never_runs(
     assert Path(Repository(".").path).resolve() == repo.path.resolve()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="the stand-in git below covers this")
 def test_a_timeout_is_kept_while_git_waits_for_another_program(
     repo: GitRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A partial clone that lacks every object asks ssh for it, and ssh hangs.
+    # A partial clone that lacks every object asks ssh for it, and ssh hangs. How
+    # Git asks for a missing object differs between versions, so elsewhere a
+    # stand-in for `git` shows the same thing.
     for name, value in (
         ("core.repositoryformatversion", "1"),
         ("extensions.partialclone", "origin"),
@@ -57,6 +60,31 @@ def test_a_timeout_is_kept_while_git_waits_for_another_program(
         repo.git("config", name, value)
     monkeypatch.setenv("FLIPLINE_GIT_TIMEOUT", "1.5")
     found = Repository(str(repo.path))
+    started = time.monotonic()
+    with pytest.raises(GitError, match=r"^git timed out after 1\.5 s$"):
+        found.run("cat-file", "blob", "1" * 40)
+    assert time.monotonic() - started < 6
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows runs git.exe, not a script")
+def test_a_timeout_is_kept_while_a_program_git_started_holds_the_output(
+    repo: GitRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = shutil.which("git")
+    assert real is not None
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    stand_in = folder / "git"
+    stand_in.write_text(
+        "#!/bin/sh\n"
+        'case " $* " in *" cat-file "*) sleep 12 & sleep 12; exit 1;; esac\n'
+        f'exec "{real}" "$@"\n'
+    )
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(folder), os.environ["PATH"]]))
+    monkeypatch.setenv("FLIPLINE_GIT_TIMEOUT", "1.5")
+    found = Repository(str(repo.path))
+    assert found.program == str(stand_in)
     started = time.monotonic()
     with pytest.raises(GitError, match=r"^git timed out after 1\.5 s$"):
         found.run("cat-file", "blob", "1" * 40)

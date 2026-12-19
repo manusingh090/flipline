@@ -85,7 +85,12 @@ def test_verify_prints_one_result_per_witness(
     [
         ("a and b", "b and a", "SAME", 0),
         ("f(a)", "not f(a)", "MAYBE", 2),
-        (" and ".join(f"v{i}" for i in range(40)), "v0", "UNKNOWN", 3),
+        (
+            " and ".join(f"v{i}" for i in range(40)),
+            " and ".join(f"v{i}" for i in reversed(range(40))),
+            "UNKNOWN",
+            3,
+        ),
         ("(n := a)", "a", "UNSUPPORTED", 4),
     ],
 )

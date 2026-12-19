@@ -46,9 +46,11 @@ A condition is one Python expression. Allowed nodes:
 
 Any other comparison or boolean operand that `check` cannot model, but that contains only names, attributes, subscripts, calls, literals, collections, arithmetic, f-strings and `if`-expressions, is an **opaque part**. Examples: `a < b`, `x + y > 10`, `s < "b"`, `x in "abc"`, `"." in name`, `x is SENTINEL`, `x < None`, `sys.version_info >= (3, 8)`, `0 < x in (1, 2)`. An opaque part is treated exactly like an unknown call (4.8): a yes/no answer keyed by its normalised text, with the same assumptions, so it can give `SAME` (assumption printed) or `MAYBE`, never `DIFFERENT`.
 
+A boolean operand without names and calls, made only of constants, unary minus, `not`, tuples, lists, sets, dicts and comparisons of these, is not opaque. Its value is the one Python gives, including an error (`1 < "a"` is `ERROR(TypeError)`). Arithmetic is not included.
+
 Before keying, a single comparison between two operands that are not both literals is normalised: operands ordered by their `ast.unparse` text, operator mirrored to match (`b > a` becomes `a < b`). So `a < b` and `b > a` are the same opaque part. This rests on an assumption, because a class can define `__lt__` and `__gt__` that disagree. When the pair writes one such part both ways (`a < b` somewhere and `b > a` somewhere else), any verdict that depends on it also prints `assumes b > a gives the same answer as a < b`, with the spelling that was mirrored first. A part written only one way adds nothing.
 
-Measured with `scripts/real_world.py` on the last 500 non-merge commits touching `.py` files in each of 8 popular Python repositories (Django, Celery, pytest, Flask, Black, httpx, Requests, Scrapy), 832 changed conditions: 55.9% are fully modelled, 38.2% contain opaque parts, 5.9% are `UNSUPPORTED`. The README repeats this.
+Measured with `scripts/real_world.py` on the last 500 non-merge commits touching `.py` files in each of 8 popular Python repositories (Django, Celery, pytest, Flask, Black, httpx, Requests, Scrapy), 832 changed conditions: 24.8% have no unknown parts (so the answer is definite or over budget), 31.1% contain only unknown calls, 38.2% contain other parts treated as a fixed yes/no, and 5.9% are `UNSUPPORTED`. The README repeats this.
 
 ### 3.2 Unsupported
 
@@ -159,7 +161,7 @@ Two conditions agree on a combination when their outcomes are equal: the same bo
 
 ### 5.3 Budget
 
-The number of combinations is computed **before** enumerating: the product, over every reference and every distinct unknown call in either condition, of the length of its candidate list. A root with attributes or keys is one reference whose candidates are its whole object patterns (4.6, 4.7). If it exceeds the budget (default 200,000, `--budget N`), the verdict is `UNKNOWN: over budget (<count> cases)` immediately, without enumerating anything. Enumeration runs in simplicity order (6.1), so the first mismatches found are the simplest. It stops early as soon as both hold: (a) the requested number of witnesses is found, and (b) the `only if` notes of 5.5 are decided, which happens as soon as one disagreeing combination contains neither `NaN` nor a non-integer float (both notes are then false). Otherwise it goes through every combination, so a note is only ever printed after all combinations were checked. `SAME` always requires every combination. `check()` itself returns `UNSUPPORTED` and `UNKNOWN` verdicts; it does not raise for unsupported syntax.
+The number of combinations is computed **before** enumerating: the product, over every reference and every distinct unknown call in either condition, of the length of its candidate list. A root with attributes or keys is one reference whose candidates are its whole object patterns (4.6, 4.7). If it exceeds the budget (default 200,000, `--budget N`), only the first 20,000 combinations in the order of 6.1 are tried. If one disagrees, it is reported as usual, without `only if` notes. Otherwise the verdict is `UNKNOWN: over budget (<count> cases)`. `SAME` is never given. Nothing is tried if one reference alone has more than 20,000 candidates. With a smaller `--budget`, the smaller number counts. Enumeration runs in simplicity order (6.1), so the first mismatches found are the simplest. It stops early as soon as both hold: (a) the requested number of witnesses is found, and (b) the `only if` notes of 5.5 are decided, which happens as soon as one disagreeing combination contains neither `NaN` nor a non-integer float (both notes are then false). Otherwise it goes through every combination, so a note is only ever printed after all combinations were checked. `SAME` always requires every combination. `check()` itself returns `UNSUPPORTED` and `UNKNOWN` verdicts; it does not raise for unsupported syntax.
 
 ### 5.4 Verdicts and exit codes
 
@@ -509,6 +511,11 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 113 | `x < N`, where `N` is 1 followed by 400 zeros | `x <= N` | DIFFERENT boundary, witness x=`N` |
 | 114 | `x.a and x`; `x is not None and not x and x.a and (x.b or True)` | `x.a`; `x is not None and not x and x.a` | DIFFERENT boundary, witness x=F(a=True); DIFFERENT crash, witness x=F(a=True) (`b` missing). The replay defines `F` |
 | 115 | `x > 0 and x.real == 5`; `x == "ab" and x[0] == "a"` | `x > 0 and False`; `x == "ab" and False` | UNSUPPORTED, `x` compared with a number or text and used with an attribute or key |
+| 116 | `0` | `False` | SAME, no assumption printed |
+| 117 | `x and 0` | `False` | SAME, no assumption printed |
+| 118 | `1 < 2` | `True` | SAME, no assumption printed |
+| 119 | `1 < "a"` | `False` | DIFFERENT crash, old `ERROR(TypeError)`, new `False` |
+| 120 | `v0 or v1 or ... or v19` (20 names) | `v0` | DIFFERENT, not `UNKNOWN`, with no `only if` note |
 
 Any bug found later (by fuzzing or review) becomes a new numbered row and test.
 
@@ -539,3 +546,7 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - List and tuple indexing (`IndexError`); integer subscripts are modelled as dict keys
 - Unknown calls in `blame` need their answer given in `--case`; without it the walk stops with `UNKNOWN` (section 8)
 - Unknown calls compared with numbers are given every numeric candidate, including fractions, so they usually give `MAYBE`
+- `len()` together with a key or attribute of the same reference: `len(d) > 0 and d["a"]` is `UNSUPPORTED` (3.2)
+- `b if a else c`: treated as a fixed yes/no (an opaque part)
+- `x in {"a": 1}`, `x in {}`, `x in set()`, `x in ""`, `x == []`, `x in [[]]`: treated as fixed yes/no answers
+- `x > float("nan")`: the call `float("nan")` is unknown

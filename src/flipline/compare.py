@@ -2,6 +2,8 @@
 
 from collections.abc import Mapping
 from dataclasses import replace
+from itertools import islice
+from typing import Final
 
 from flipline.enumerate import cases, count_cases
 from flipline.errors import Undecided, Unsupported
@@ -11,6 +13,9 @@ from flipline.types import Value, Verdict, Witness
 from flipline.values import count_values, values_for, values_for_uses
 from flipline.values.objects import wide_paths
 from flipline.witness import Findings, assignments
+
+# How many of the simplest cases are tried when a pair is over budget (SPEC.md 5.3).
+SHORT_SEARCH: Final = 20_000
 
 
 def check(old: str, new: str, budget: int = 200_000, max_witnesses: int = 1) -> Verdict:
@@ -35,17 +40,29 @@ def _check_pair(pair: Pair, budget: int, max_witnesses: int) -> Verdict:
         key: values_for_uses(unknown.uses) for key, unknown in pair.unknowns.items()
     }
     sizes = [count_values(Reference(root), pair.references) for root in roots]
-    total = count_cases([*sizes, *(len(values) for values in unknowns.values())])
+    lengths = [*sizes, *(len(values) for values in unknowns.values())]
+    total = count_cases(lengths)
+    over_budget = Verdict("UNKNOWN", None, (), f"over budget ({total} cases)")
+    limit = None
     if total > budget:
-        return Verdict("UNKNOWN", None, (), f"over budget ({total} cases)")
+        limit = min(SHORT_SEARCH, budget)
+        if max(lengths) > limit:
+            return over_budget
     lists = {root: values_for(Reference(root), pair.references) for root in roots}
     lists.update(unknowns)
 
-    checked, findings = _search(pair, lists, max_witnesses)
+    checked, findings = _search(pair, lists, max_witnesses, limit)
     assumptions = _assumptions(pair, roots)
     if not findings.count:
+        if limit is not None:
+            return over_budget
         return Verdict("SAME", None, assumptions, None, cases_checked=checked)
     shown = tuple(_as_written(pair, witness) for witness in findings.shown())
+    if limit is not None:
+        # The notes speak about every disagreeing case, and most were never tried.
+        if pair.unknowns:
+            return Verdict("MAYBE", shown[0], assumptions, None, shown, checked, ())
+        return Verdict("DIFFERENT", shown[0], assumptions, None, shown, checked, ())
     notes = findings.notes()
     if not pair.unknowns:
         return Verdict(
@@ -66,22 +83,23 @@ def _as_written(pair: Pair, witness: Witness) -> Witness:
 
 
 def _search(
-    pair: Pair, lists: Mapping[str, list[Value]], wanted: int
+    pair: Pair, lists: Mapping[str, list[Value]], wanted: int, limit: int | None = None
 ) -> tuple[int, Findings]:
     """Evaluate both conditions on each case, simplest first, until nothing can change.
 
-    Returns the number of cases checked and what was found.
+    Only the first `limit` cases are tried when it is given. Returns the number of
+    cases checked and what was found.
     """
     names = sorted(lists)
     findings = Findings(pair, wanted)
     checked = 0
-    for combination in cases([lists[name] for name in names]):
+    for combination in islice(cases([lists[name] for name in names]), limit):
         checked += 1
-        chosen = dict(zip(names, combination))
-        values = {name: value.py for name, value in chosen.items()}
+        values = dict(zip(names, [value.py for value in combination]))
         old = evaluate_model(pair.old, values, values)
         new = evaluate_model(pair.new, values, values)
         if old != new:
+            chosen = dict(zip(names, combination))
             findings.add({name: chosen[name] for name in lists}, old, new)
             if findings.complete:
                 break

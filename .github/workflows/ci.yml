@@ -26,6 +26,18 @@ jobs:
       - run: mypy --strict src
       - run: python -m pytest
 
+  ubuntu-24-04:
+    # Ubuntu's own Git (2.43), older than the one on GitHub's runners.
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    timeout-minutes: 15
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv
+      - uses: actions/checkout@v7
+      - run: python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -e ".[dev]"
+      - run: git --version
+      - run: /tmp/venv/bin/python -m pytest
+
   fresh-clone:
     runs-on: ubuntu-latest
     timeout-minutes: 10
