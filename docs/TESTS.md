@@ -79,10 +79,6 @@ $ flipline check 'a if c else b' 'a'
 MAYBE (boundary)
 ...
   assumes a if c else b gives a fixed yes/no without error
-$ flipline check 'x > float("nan")' 'False'
-MAYBE (boundary)
-...
-  assumes x > float('nan') gives a fixed yes/no without error
 $ flipline check 'x in {"a": 1}' 'x == "a"'
 MAYBE (membership)
 ...
@@ -101,7 +97,7 @@ MAYBE (boundary)
   assumes x == [] gives a fixed yes/no without error
 ```
 
-`x in {}` and `x in set()` are no longer on this list. They follow the rule for a set without elements, so they are not simply `False` either: a list can't be hashed.
+`x in {}`, `x in set()`, `float("nan")`, `float("inf")`, arithmetic on number literals and a step between two literals in a chain are no longer on this list: they stand for their value. That doesn't make them simply `False`. A list can't be hashed, text can't be compared with a number, and in a chain `x` is compared first:
 
 ```
 $ flipline check 'x in set()' 'False'
@@ -110,6 +106,24 @@ DIFFERENT (crash)
   old: ERROR(TypeError)
   new: False
 ...
+$ flipline check 'x > float("nan")' 'False'
+DIFFERENT (crash)
+  x="a"
+  old: ERROR(TypeError)
+  new: False
+...
+$ flipline check 'x < 1 < 0' 'False'
+DIFFERENT (crash)
+  x="a"
+  old: ERROR(TypeError)
+  new: False
+...
+$ flipline check 'x == float("nan")' 'False'
+SAME
+  checked 8 cases
+$ flipline check 'x > 2**64' 'x >= 2**64 + 1'
+SAME
+  checked 9 cases
 ```
 
 ## Testing it yourself
