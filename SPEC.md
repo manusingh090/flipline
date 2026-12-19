@@ -126,7 +126,7 @@ Keys are text or int literals. A dict node additionally gets `{}` as a candidate
 
 Each distinct call text (normalised with `ast.unparse`) is an independent unknown with candidates `True` and `False`. Opaque parts (3.1) follow every rule in this section too. Same text means same answer. Same function with different arguments means independent answers. Unknown calls and opaque parts never raise and have no side effects, and are assumed independent of every other part of the condition. These assumptions are printed with any verdict that depends on them, naming each one (`assumes a < b gives a fixed yes/no without error`).
 
-An unknown call used inside a comparison (`obj.count() > 3`) gets the candidates of 4.1–4.4 as if it were a reference, instead of `True`/`False`. It still counts as an unknown call for the `MAYBE` rule. When the verdict is `MAYBE` and an unknown call is compared only with int literals, Flipline also checks the pair once more with whole-number candidates only for that call, and adds the result as a note: `SAME if obj.count() returns whole numbers` or `DIFFERENT if ...` with that witness (row 81).
+An unknown call used inside a comparison (`obj.count() > 3`) gets the candidates of 4.1–4.4 and 4.9 as if it were a reference, instead of `True`/`False`. It still counts as an unknown call for the `MAYBE` rule. When the verdict is `MAYBE` and an unknown call is compared only with int literals, Flipline also checks the pair once more with whole-number candidates only for that call, and adds the result as a note: `SAME if obj.count() returns whole numbers` or `DIFFERENT if ...` with that witness (row 81).
 
 ### 4.9 Extra candidates
 
@@ -138,7 +138,7 @@ Sections 4.3 to 4.7 alone can miss a real input and give a wrong `SAME`, or a wr
 - membership in a set literal together with `len()`: a list of every needed length, and an object with no attributes (`N()`)
 - `len()` together with numeric ordering: `object()`
 - the text literal `""` together with truthiness or `len()`: `()`
-- `len()` with no length literal: a non-empty text. A fraction or boolean compared with `len()` counts as a length literal, rounded down
+- `len()`: always a non-empty text, whatever it is compared with. A fraction or boolean compared with `len()` counts as a length literal, rounded down
 - a dict used alone as well as by key: a non-empty dict with none of the keys
 
 A text made for a length (4.5) never equals a text literal of the pair, unless it is `""`. A value chosen to stand for a gap (4.1) is never `0.0`, because `0.0` is false and the rest of its gap is true.
