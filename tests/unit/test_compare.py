@@ -1,6 +1,6 @@
 import pytest
 
-from flipline.compare import SHORT_SEARCH, check
+from flipline.compare import NUMBER_NOTE, SHORT_SEARCH, check
 from flipline.errors import InputError
 from flipline.verdicts import Err, Ok
 from flipline.witness import assignments
@@ -275,3 +275,33 @@ def test_a_literal_that_raises_is_a_crash(old: str) -> None:
         Ok(False),
     )
     assert verdict.witness.label == "crash"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "noted"),
+    [
+        ("x == 1 or x > 1", "x >= 1", True),
+        ("0 < self.age < 18", "self.age > 0 and self.age < 18", True),
+        ("x > 1", "x > 1", True),
+        ("not (a or b)", "not a and not b", False),
+        ("x == 1", "x == 1.0", False),
+        ("len(x) > 1", "len(x) >= 2", False),
+        ("x > 1", "x >= 2", False),  # DIFFERENT: no note
+    ],
+)
+def test_same_with_an_ordered_number_notes_the_other_number_types(
+    old: str, new: str, noted: bool
+) -> None:
+    verdict = check(old, new)
+    assert (NUMBER_NOTE in verdict.notes) is noted
+    assert verdict.kind == "SAME" or not noted
+
+
+def test_the_note_holds_over_budget_for_the_same_condition() -> None:
+    condition = " or ".join(f"v{i} > {i}" for i in range(20))
+    verdict = check(condition, condition, budget=10)
+    assert (verdict.kind, verdict.cases_checked, verdict.notes) == (
+        "SAME",
+        None,
+        (NUMBER_NOTE,),
+    )
