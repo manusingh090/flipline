@@ -1,8 +1,9 @@
 """Parts of a condition whose value is known before anything is looked up (SPEC.md 3).
 
 Arithmetic on number literals (`2**64`, `60 * 60`), `float("inf")` and
-`float("nan")` stand for their value, so `x > 2**64` is a comparison with a literal. Text shown to the user
-keeps the part as written.
+`float("nan")` stand for their value, so `x > 2**64` is a comparison with a literal,
+and `set()` in `x in set()` is a set without elements. Text shown to the user keeps
+the part as written.
 """
 
 import ast
@@ -73,6 +74,22 @@ def as_written(node: ast.expr) -> ast.expr:
     restored = _Restorer().visit(copy.deepcopy(node))
     assert isinstance(restored, ast.expr)
     return restored
+
+
+def is_empty_set_call(node: ast.AST) -> bool:
+    match node:
+        case ast.Call(func=ast.Name(id="set"), args=[], keywords=[]):
+            return True
+    return False
+
+
+def uses_as_a_name(tree: ast.AST, name: str) -> bool:
+    """Tell whether the name occurs other than as the callee of a call."""
+    callees = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    return any(
+        isinstance(node, ast.Name) and node.id == name and id(node) not in callees
+        for node in ast.walk(tree)
+    )
 
 
 def _number(node: ast.expr) -> tuple[int | float] | None:

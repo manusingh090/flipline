@@ -129,6 +129,8 @@ def pair(old: list[Found], new: list[Found]) -> Pairing:
     new_groups = _by_text(new)
     for text in old_groups.keys() & new_groups.keys():
         same_old, same_new = old_groups[text], new_groups[text]
+        # With as many copies on each side they pair by order; with a different number
+        # nothing says which copy changed (SPEC.md 7, rule 1, row 46).
         if len(same_old) != len(same_new):
             result.duplicated.add(text)
             continue
@@ -238,6 +240,8 @@ def _form(node: ast.expr) -> str:
         word = " and " if isinstance(node.op, ast.And) else " or "
         operands = sorted(_form(operand) for operand in _flat(node))
         return f"({word.join(operands)})"
+    # `not` stays where it is written: `not (a or b)` and `not a or not b` have
+    # different parts, and whether they agree is for `check` to say (SPEC.md 7, rule 2).
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
         return f"(not {_form(node.operand)})"
     return ast.unparse(node)
@@ -312,6 +316,8 @@ def _clear_best(limits: list[float], exact: Callable[[int], Fraction]) -> int | 
     best, first, second = None, Fraction(0), Fraction(0)
     for index in sorted(range(len(limits)), key=lambda index: -limits[index]):
         limit = limits[index]
+        # A best ratio less than 0.1 ahead is no evidence of which condition was edited,
+        # so it pairs nothing (SPEC.md 7, rule 4).
         contested = first - second < MARGIN
         if limit < MIN_RATIO and first < MIN_RATIO:
             return None
@@ -359,6 +365,8 @@ def follow(tracked: Found, newer: list[Found], older: list[Found]) -> Followed:
         return "ambiguous"
     if any(ratio(old.text, tracked.text) >= MIN_RATIO for old in pairing.removed):
         return "ambiguous"
+    # An unpaired older condition may be this one rewritten beyond pairing, so
+    # `introduced` would claim more than is known (SPEC.md 8, step 6).
     if pairing.removed:
         return Rewritten(tuple(old.text for old in pairing.removed))
     return "introduced"

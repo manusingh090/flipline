@@ -46,7 +46,7 @@ A condition is one Python expression. Allowed nodes:
 
 Any other comparison or boolean operand that `check` cannot model, but that contains only names, attributes, subscripts, calls, literals, collections, arithmetic, f-strings and `if`-expressions, is an **opaque part**. Examples: `a < b`, `x + y > 10`, `s < "b"`, `x in "abc"`, `"." in name`, `x is SENTINEL`, `x < None`, `sys.version_info >= (3, 8)`, `0 < x in (1, 2)`. An opaque part is treated exactly like an unknown call (4.8): a yes/no answer keyed by its normalised text, with the same assumptions, so it can give `SAME` (assumption printed) or `MAYBE`, never `DIFFERENT`.
 
-A boolean operand without names and calls, made only of constants, unary minus, `not`, tuples, lists, sets, dicts and comparisons of these, is not opaque. Its value is the one Python gives, including an error (`1 < "a"` is `ERROR(TypeError)`). Arithmetic is not included.
+A boolean operand without names and calls, made only of constants, unary minus, `not`, tuples, lists, sets, dicts and comparisons of these, is not opaque. Its value is the one Python gives, including an error (`1 < "a"` is `ERROR(TypeError)`). Arithmetic is included only where section 3 gives it a value: on number literals, unless it raises or is too large to compute.
 
 Before keying, a single comparison between two operands that are not both literals is normalised: operands ordered by their `ast.unparse` text, operator mirrored to match (`b > a` becomes `a < b`). So `a < b` and `b > a` are the same opaque part. This rests on an assumption, because a class can define `__lt__` and `__gt__` that disagree. When the pair writes one such part both ways (`a < b` somewhere and `b > a` somewhere else), any verdict that depends on it also prints `assumes b > a gives the same answer as a < b`, with the spelling that was mirrored first. A part written only one way adds nothing.
 
@@ -64,6 +64,7 @@ Only these are `UNSUPPORTED`, naming the node kind, source text, line and column
 - one reference compared with an `int`, `float` or `str` literal (by `<`, `<=`, `>`, `>=`, `==` or `!=`, or by `in`/`not in` with a collection containing one) and also used with attribute or key steps in the same pair (`x > 0 and x.real == 5`, `x == "ab" and x[0] == "a"`): numbers and text have attributes and keys that no stand-in object or dict shares, so `SAME` could be wrong. Comparisons with `None`, `True` or `False` do not count.
 - nesting deeper than 200 levels (checked before any recursion)
 - a condition longer than 10,000 characters
+- a number with more than 4,300 digits: `number too long (over 4,300 digits)`
 
 Syntax errors, empty input and null bytes are input errors (exit 64), not `UNSUPPORTED`.
 
@@ -184,6 +185,8 @@ All error-to-exit mapping lives in `errors.py`. No command ever prints a raw tra
 
 Error format: `error: <what> at line <l>, column <c>` (line/column omitted when not applicable).
 
+A `SAME` verdict for a pair that orders a name against a number carries the note `holds for int, float and bool, not checked for complex, Decimal or Fraction`.
+
 `MAYBE` rule: if no combination disagrees, the verdict is `SAME` (listing the unknown-call assumptions if any calls appear). If a combination disagrees and either condition contains an unknown call, the verdict is `MAYBE`, because no runnable replay exists without the real function. Otherwise `DIFFERENT`.
 
 ### 5.5 Labels
@@ -251,6 +254,8 @@ A test runs every printed replay with `subprocess` and checks the two printed li
 
 Every command accepts `--json`. Keys, always present (null when not applicable): `verdict`, `label`, `witness` (variable → replay text), `old`, `new`, `assumptions` (list), `reason`, `replay`, `cases_checked` (int, or `null` when nothing was enumerated), `notes` (list of text), `witnesses` (list of objects with keys `label`, `witness`, `old`, `new`, `replay`, in the order shown). The top-level `label`, `witness`, `old`, `new` and `replay` are always identical to `witnesses[0]`'s, or `null` when the list is empty. `diff` and `blame` wrap these per item, plus `file`, `line`, `commit`, `date`. Key order is fixed. List keys (`assumptions`, `witnesses`) are always lists, `[]` when empty, never `null`; every other key is `null` when it does not apply (for example `witness`, `old`, `new`, `label` and `replay` on `SAME`, `UNKNOWN` and `UNSUPPORTED`).
 
+With `--json`, an error prints an object with the keys `verdict` (`ERROR`), `error` and `exit_code` to standard output. The message on standard error and the exit code don't change.
+
 ### 6.5 Determinism
 
 Same input, same output, byte for byte, every run.
@@ -269,7 +274,7 @@ In both forms, for each changed `.py` file (max 5 MB), read both versions with `
 1. Pair conditions whose normalised text (`ast.unparse`) is identical. If one text occurs several times, pair by order only when old and new have the same count; otherwise `UNKNOWN: duplicate conditions`.
 2. Pair conditions that have the same parts in another order: the operands of every `and` and `or`, flattened and sorted by text, are equal. Only if that form occurs once among the unpaired conditions on each side.
 3. Pair conditions that are equal apart from comparison operators and literals, if that shape occurs once among the unpaired conditions on each side.
-4. Pair the rest by `difflib.SequenceMatcher(None, a, b).ratio()` on normalised text: a pair is accepted only if its ratio is ≥ 0.6 and beats every other candidate for either side by ≥ 0.1.
+4. Pair the rest by `difflib.SequenceMatcher(None, a, b).ratio()` on normalised text: a pair is accepted only if its ratio is ≥ 0.6 and beats every other candidate for either side by ≥ 0.1. The similarity rule is skipped if the unpaired conditions of one function would need more than 250,000 comparisons.
 5. If one unpaired condition is left on each side of the function and both contain the same comparison or operand, pair them.
 6. Unpaired conditions are listed as `removed` / `added`. If both sides of a function have unpaired conditions, add `UNKNOWN: ambiguous condition match`. If exactly one condition is unpaired on each side, the line is `UNKNOWN: possibly rewritten, not compared` instead of `UNKNOWN: ambiguous condition match`. The lines `possibly rewritten, not compared` and `ambiguous condition match` carry the line number of the first added condition.
 
@@ -340,7 +345,9 @@ scripts/fetch_fixtures.sh   one-time copy of the real Celery/Django files
 src/flipline/
   verdicts.py   frozen interfaces, written first
   errors.py     error classes and exit-code mapping
-  parse.py      allowed syntax, depth/length limits, references, literals, uses
+  limits.py     allowed syntax, depth/length limits, input errors
+  literals.py   parts with a known value: arithmetic on number literals, float("inf"), float("nan"), set()
+  parse.py      references, literals, uses
   values/       __init__.py (values_for), numbers.py, text.py, objects.py, probes.py
   evaluate.py   tree-walk evaluator returning Outcome
   enumerate.py  budget, combination order, mismatch search
@@ -442,7 +449,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 34 | `x > 1e308` | `False` | DIFFERENT |
 | 35 | `x > 100` | `x > 100 and x < 1e400` | DIFFERENT, witness x=inf |
 | 36 | `user.age > 18 and user.active` | `user.active and user.age >= 18` | DIFFERENT, witness user=N(age=18, active=True) |
-| 37 | diff: one `if` deleted, an unrelated `if` added in the same function | — | removed + added, UNKNOWN ambiguous condition match |
+| 37 | diff: one `if` deleted, an unrelated `if` added in the same function | — | removed + added, `UNKNOWN: possibly rewritten, not compared` (section 7, rule 6) |
 | 38 | `x < 5` | `x or x < 5` | DIFFERENT boundary, witness x=5 |
 | 39 | `x is True` | `x == True` | DIFFERENT, witness x=1 |
 | 40 | `data["a"] and data["b"]` | `data["b"] and data["a"]` | DIFFERENT crash (False vs KeyError) |
@@ -566,4 +573,5 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them
 - Arithmetic on literals that raises (`1 / 0`) or is too large to compute (`9**9**9`), and chains with a comparison of two literals that raises (`x < 1 < "a"`): treated as a fixed yes/no without error
 - Over the budget, nothing is tried if one name alone has more than 50,000 values (an object with about 15 attributes): `UNKNOWN`
+- The similarity rule is skipped if the unpaired conditions of one function would need more than 250,000 comparisons.
 - Conditions rewritten so much that their texts are less than 0.6 alike, unless they have the same parts in another order or are the only ones left and share a part: `diff` lists them as removed and added, and `blame` says `possibly rewritten`

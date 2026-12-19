@@ -16,6 +16,8 @@ def values_for_uses(uses: Sequence[Use], has_steps: bool = False) -> list[Value]
     `has_steps` tells that the reference is also followed by attributes or keys.
     """
     if not has_steps and all(use.kind == "truth" and not use.with_len for use in uses):
+        # Used only for its truth value, every value acts as True or as False, so
+        # those two stand for all of them (SPEC.md 4.3).
         return ranked([True, False])
     direct = [use for use in uses if not use.with_len]
     literals = [literal for use in direct for literal in use.literals]
