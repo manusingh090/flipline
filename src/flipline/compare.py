@@ -95,11 +95,11 @@ def _search(
     checked = 0
     for combination in islice(cases([lists[name] for name in names]), limit):
         checked += 1
-        chosen = dict(zip(names, combination))
-        values = {name: value.py for name, value in chosen.items()}
+        values = dict(zip(names, [value.py for value in combination]))
         old = evaluate_model(pair.old, values, values)
         new = evaluate_model(pair.new, values, values)
         if old != new:
+            chosen = dict(zip(names, combination))
             findings.add({name: chosen[name] for name in lists}, old, new)
             if findings.complete:
                 break

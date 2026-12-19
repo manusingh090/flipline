@@ -172,7 +172,7 @@ See [the Celery story](#the-celery-story) above. `--case` gives the input, and `
 
 ## How it works
 
-**One value per piece is enough.** In `age > 18`, every number above 18 gives the same answer. The literals in both conditions cut the number line into a few such pieces, so one value from each piece stands for all of them. Flipline does the same for text, lengths, `None`, missing attributes and keys, and values of the wrong type. It then evaluates both conditions on every combination of these values. If the number of combinations goes over a budget, the answer is `UNKNOWN`.
+**One value per piece is enough.** In `age > 18`, every number above 18 gives the same answer. The literals in both conditions cut the number line into a few such pieces, so one value from each piece stands for all of them. Flipline does the same for text, lengths, `None`, missing attributes and keys, and values of the wrong type. It then evaluates both conditions on every combination of these values. If the number of combinations goes over a budget, Flipline still tries the 20,000 simplest ones: a difference found there is shown as usual, and otherwise the answer is `UNKNOWN`, never `SAME`. A part made only of literals, such as `0`, `1 < 2` or `[] in {1}`, gets the answer Python gives it, including the error.
 
 **Its own evaluator instead of an SMT solver.** Users have nothing extra to install. A solver encoding would have to reimplement Python's behaviour for `NaN`, type errors and short-circuiting. Flipline's inputs are ordinary Python values, so they can be replayed in plain Python.
 
@@ -188,6 +188,8 @@ Every further decision is in [docs/NOTES.md](docs/NOTES.md), and the full rules 
 |---|---|
 | `DIFFERENT` comes with an input that gives different answers in real Python | `test_verdicts_hold_in_real_python`, `test_case_55_replay` |
 | `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_loads_nothing_from_the_current_folder`, `test_verify_never_runs_a_call_of_the_condition` |
+| `SAME` holds in plain Python for every combination of tricky values: `NaN`, `-0.0`, infinities, `None`, `True`, `""`, `[]`, `{}`, `()`, objects that count as false | `test_same_holds_on_every_tricky_value`, which does not import Flipline's value model, and `test_the_values_find_known_differences` |
+| Every example in this README prints what is shown | `scripts/check_readme.py`, run by `scripts/acceptance.sh` |
 | The test written by `--emit-test` passes without Flipline | `test_emitted_test_passes_without_flipline` |
 | The playground runs the same source as the command line | `test_the_bundle_holds_every_source_file_as_it_is_now` |
 | Labels, the order of the inputs shown and the `only if` notes follow `SPEC.md` | `test_verdicts_hold_in_real_python`, `test_reported_outcomes_are_pythons_own` |
@@ -210,6 +212,7 @@ Realistic conditions with several variables, such as an access guard that loses 
 | Group | Example | Tests |
 |---|---|---|
 | NaN and negation | `x < 5` against `not x >= 5` differ only for `NaN`; `x == x` is false for `NaN` | `test_case_2_only_nan`, `test_case_5_negated_comparison`, `test_case_6_self_equality`, `test_case_71_every_witness_is_nan`, `test_case_104_nan_note_with_one_witness`, `test_only_nan_separates_a_negated_comparison` |
+| Literals | `0` against `False` and `x and 0` against `False` are `SAME` with no assumption; `1 < "a"` and `[] in {1}` raise `TypeError` | `test_case_116_constant`, `test_case_117_constant_operand`, `test_case_118_comparison_of_constants`, `test_case_119_constant_comparison_raises`, `test_literal_operands_are_pythons_own` |
 | Neighbouring floats | nothing lies between `1.0` and `1.0000000000000002`, so `x > 1.0` and `x >= 1.0000000000000002` are `SAME` | `test_case_44_neighbouring_floats`, `test_nothing_lies_between_neighbouring_floats`, `test_case_34_huge_float`, `test_case_35_infinity` |
 | Ints past 2^53 | `x > 9007199254740993` against `x >= 9007199254740994` is `SAME`; an int above every float is still exact | `test_case_45_ints_past_2_to_53`, `test_big_ints_are_exact`, `test_case_113_int_past_every_float` |
 | Short-circuit crashes: `AttributeError` | a `None` guard moved after `x.flag`, or a `None` inside a path | `test_case_11_guard_after_use`, `test_case_96_none_inside_path` |
@@ -233,7 +236,10 @@ Realistic conditions with several variables, such as an access guard that loses 
 | Not a condition: empty, `a and`, `if x:`, `a = 1`, null bytes | error with line and column, exit code 64 | `test_not_a_condition` |
 | `:=`, `await`, `yield`, `lambda`, comprehensions | `UNSUPPORTED`, names the part and its place | `test_unsupported_syntax_is_named` |
 | 500 nested brackets, 20,000 `or`s, a number of 100,000 digits | `UNSUPPORTED`, at once | `test_too_big_is_refused` |
+| A condition of 200,000 characters, or a `match` statement, in a file given to `diff` | `UNSUPPORTED: input too long` for that condition; the `if`s inside `match` cases are compared | `test_huge_condition_in_a_file`, `test_match_statement_in_a_file` |
+| A changed file that does not parse, or is over 5 MB | listed as skipped, exit code 3 | `test_diff_skipped_file_alone_exits_3` |
 | 35 independent variables (34 billion cases) | `UNKNOWN: over budget`, in under a second | `test_too_many_cases_is_unknown_at_once` |
+| `v0 or v1 or ... or v19` against `v0` (a million cases) | `DIFFERENT`, found among the 20,000 simplest cases | `test_case_120_short_search_over_budget`, `test_over_budget_the_simplest_cases_are_still_tried` |
 | `len(x) > 10000000000` | `UNKNOWN`, such a value can't be built | `test_a_length_no_computer_can_build` |
 | `f(x)` against `g(x)`, or `eval(x)` against `x` | `MAYBE`, the call is never run | `test_an_unknown_part_gives_maybe` |
 | `is_valid(x) and y` against `y and is_valid(x)` | `SAME`, and prints that it assumes a fixed answer of `is_valid(x)` | `test_same_with_a_call_always_prints_its_assumption` |
@@ -246,6 +252,7 @@ Realistic conditions with several variables, such as an access guard that loses 
 - Whether code ever reaches a condition (earlier `elif`s, reassigned variables).
 - Comparing two variables, arithmetic, text ordering, substring `in` and similar parts in `check` and `diff`. They are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE`. `blame` evaluates them for real.
 - Custom objects with their own `==`, and values outside the value model.
+- An object that counts as false and has no length, when the pair uses `len()` on it and rules out `None`, `0` and `False`. `s not in (0, None) and not s and len(s) == 0` against `s not in (0, None) and not s` gives `SAME`, although such an object makes the first raise `TypeError`.
 - A value compared with a number or text that also has attributes or keys in the same pair (`x > 0 and x.real == 5`) is `UNSUPPORTED`, because no value in the model is both.
 - Unknown calls that raise, have side effects, or return different answers on repeated calls.
 - Conditions moved between functions, or between files beyond what `git log --follow` tracks.
@@ -257,20 +264,24 @@ Realistic conditions with several variables, such as an access guard that loses 
 
 | Command | What it does | Time |
 |---|---|---|
-| `python3 -m pytest` | all 1,395 tests except the slow fuzz run | about 100 s in CI, on Python 3.11 and 3.14 |
-| `python3 -m pytest tests/test_hostile.py -v` | 60 tests with hostile input and broken repositories | 3.4 s in CI, together with the 43 `--verify` and realistic tests |
-| `python3 -m pytest -m slow` | compares 120,000 random condition pairs with Python's `eval`, including the label, order and notes of the inputs shown | 7 minutes on the laptop with its 20 parts split over 7 processes |
-| `python3 scripts/planted_bugs.py` | plants 16 bugs in a copy of the source, one at a time, and checks that the tests notice | 79 s on the laptop |
-| `bash scripts/acceptance.sh --quick` | fresh clone and environment, the hostile-input, `--verify` and realistic tests, then each command for real | 20 s in CI |
+| `python3 -m pytest` | all 1,575 tests except the slow fuzz run | 67 to 124 s in CI, on Python 3.11, 3.12, 3.13 and 3.14 |
+| `python3 -m pytest tests/test_hostile.py -v` | 63 tests with hostile input and broken repositories | 4.4 s in CI, together with the 43 `--verify` and realistic tests |
+| `coverage run -m pytest && coverage report` | the same tests, counting the lines and branches of `src/` they reach | 148 s in CI, where it fails under 95% |
+| `python3 -m pytest -m slow` | compares 120,000 random condition pairs with Python's `eval`, including the label, order and notes of the inputs shown | 6 minutes on the laptop with its 20 parts split over 14 processes |
+| `python3 scripts/planted_bugs.py` | plants 18 bugs in a copy of the source, one at a time, and checks that the tests notice | 36 s in CI, in a job of its own |
+| `python3 scripts/check_readme.py` | runs every `$ flipline` example in this README and compares the output with the one shown | 9 s on the laptop |
+| `bash scripts/acceptance.sh --quick` | fresh clone and environment, the hostile-input, `--verify` and realistic tests, the README examples, then each command for real | 20 s in CI |
 | `bash scripts/acceptance.sh` | the same with all tests | |
 
 ## Numbers
 
 Measured on 19 December 2026 with Python 3.11 on one Windows laptop.
 
-- **Random pairs:** the slow fuzz run found no wrong answer.
-- **Planted bugs:** 16 of 16 caught. They include `>=` evaluated as `>`, `NaN` never tried, every object counted as true, and a missing assumption.
-- **Real commits:** `python3 scripts/real_world.py --commits 500 --jobs 8 django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. It needs a clone of each project in the current folder, made with `git clone --no-checkout`.
+- **Random pairs:** the slow fuzz run found one wrong answer: a `SAME` that misses an object which counts as false and has no length. It is listed under [Not handled](#not-handled) until it is fixed.
+- **Performance:** a file of 20,000 lines with 10,000 `if`s takes 3 s for `diff` of a commit that changes one of them, and 4 s for `blame` on that line (`test_ten_thousand_conditions_in_one_file`).
+- **Coverage:** 98% of the lines and branches in `src/`, measured in CI, which fails under 95%.
+- **Planted bugs:** 18 of 18 caught. They include `>=` evaluated as `>`, `NaN` never tried, every object counted as true, a literal treated as unknown, and a missing assumption.
+- **Real commits:** `python3 scripts/real_world.py --commits 500 --jobs 8 django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. It needs a clone of each project in the current folder, made with `git clone --no-checkout`. A smaller sample runs with the normal tests and needs no network: `test_diff_of_every_real_commit` runs `diff` on every bundled version of the Celery and Django files, and `test_every_real_condition_agrees_with_itself` checks each of their conditions against itself.
 
 Three real changes, as Flipline reports them:
 
@@ -288,13 +299,22 @@ A difference is not always a bug: these three were intended. Flipline shows what
 | Celery | 0 | 12 | 23 | 0 | 1 |
 | pytest | 3 | 23 | 67 | 0 | 10 |
 | Flask | 0 | 25 | 48 | 0 | 2 |
-| Black | 2 | 14 | 185 | 8 | 18 |
+| Black | 2 | 14 | 193 | 0 | 18 |
 | httpx | 0 | 36 | 49 | 0 | 0 |
 | Requests | 0 | 30 | 68 | 0 | 1 |
 | Scrapy | 0 | 31 | 71 | 0 | 5 |
-| **Total** | 5 | 203 | 567 | 8 | 49 |
+| **Total** | 5 | 203 | 575 | 0 | 49 |
 
-Of these 832 changed conditions, 55.9% are fully modelled, 38.2% contain parts treated as a fixed yes/no, and 5.9% are unsupported, mostly because of generator expressions and `:=`. Conditions that were rewritten too much to pair up are not compared: `diff` listed 6,753 as added, 4,075 as removed and 542 as ambiguous or duplicate.
+69% of these answers are `MAYBE`, because real conditions are full of calls that Flipline does not run. So `check` and `blame` are the precise tools, and `diff` is a list of what to look at. By what they contain, the 832 changed conditions split like this:
+
+| Part | Count | Share |
+|---|---|---|
+| no unknown parts, so the answer is definite or over budget | 206 | 24.8% |
+| only unknown calls | 259 | 31.1% |
+| other parts treated as a fixed yes/no (`a < b`, `x in "abc"`) | 318 | 38.2% |
+| unsupported, mostly generator expressions and `:=` | 49 | 5.9% |
+
+Conditions that were rewritten too much to pair up are not compared: `diff` listed 6,753 as added, 4,075 as removed and 542 as ambiguous or duplicate.
 
 ## Using it in CI
 

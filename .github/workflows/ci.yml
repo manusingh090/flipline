@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -25,6 +25,51 @@ jobs:
       - run: ruff format --check .
       - run: mypy --strict src
       - run: python -m pytest
+
+  coverage:
+    # Fails under the limit in pyproject.toml. Tracing makes the code slower, so
+    # the one test with a time limit of a second runs only in the other jobs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: >-
+          coverage run -m pytest
+          --deselect tests/test_hostile.py::TestScale::test_too_many_cases_is_unknown_at_once
+      - run: coverage report
+
+  macos:
+    # macOS minutes count ten times on a private repository, so only on main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest
+
+  planted-bugs:
+    # Kept out of the default test run: it adds over a minute.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e ".[dev]"
+      - run: python scripts/planted_bugs.py --jobs 4
 
   ubuntu-24-04:
     # Ubuntu's own Git (2.43), older than the one on GitHub's runners.

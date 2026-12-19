@@ -67,6 +67,9 @@ echo "== tests"
 # An empty list means every test; older versions of Bash call that unset.
 "$python" -m pytest -q ${tests[@]+"${tests[@]}"} || fail "tests"
 
+echo "== README examples"
+"$python" scripts/check_readme.py || fail "an example in the README prints something else"
+
 echo "== check"
 expect 1 "DIFFERENT (boundary)
   age=18, banned=False
