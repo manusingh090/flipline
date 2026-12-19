@@ -480,7 +480,8 @@ def test_case_56_internal_error(
     ids=" ".join,
 )
 def test_case_57_bad_command(tmp_path: Path, args: list[str]) -> None:
-    result = run_cli(*args, cwd=tmp_path)
+    # The usage message and exit code of `python -m flipline` itself.
+    result = run_cli(*args, cwd=tmp_path, new_process=True)
     assert result.code == 64
     assert "usage" in result.text.lower()
 
@@ -1355,14 +1356,15 @@ def test_case_68_exit_codes(repo: Repo) -> None:
     repo.commit({"a.py": module(steady=same, changed=after, fresh="x > 5") + "#\n"})
     repo.commit({"a.py": "def f(:\n"})
 
-    assert repo.diff("HEAD~1").code == 0
-    assert repo.diff("HEAD~3").code == 1
-    assert repo.diff("HEAD").code == 3
+    # The exit codes as the shell sees them, so each command runs in its own process.
+    assert repo.diff("HEAD~1", new_process=True).code == 0
+    assert repo.diff("HEAD~3", new_process=True).code == 1
+    assert repo.diff("HEAD", new_process=True).code == 3
 
     at = ("--rev", "HEAD~1")
-    assert repo.blame("a.py:2", "x=18", *at).code == 0
-    assert repo.blame("a.py:7", "x=18", *at).code == 1
-    assert repo.blame("a.py:12", "x=18", *at).code == 3
+    assert repo.blame("a.py:2", "x=18", *at, new_process=True).code == 0
+    assert repo.blame("a.py:7", "x=18", *at, new_process=True).code == 1
+    assert repo.blame("a.py:12", "x=18", *at, new_process=True).code == 3
 
 
 WITH_CALL = "x > 0 and x < 100 and is_valid(x)"

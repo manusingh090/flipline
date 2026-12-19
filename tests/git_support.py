@@ -77,16 +77,21 @@ class Repo:
         self.git("clone", "--quiet", "--depth=1", self.path.as_uri(), str(path))
         return Repo(path, self.dates)
 
-    def diff(self, revisions: str, *options: str) -> Result:
+    def diff(self, revisions: str, *options: str, new_process: bool = False) -> Result:
         return run_cli(
-            "diff", revisions, "--repo", str(self.path), *options, cwd=self.path.parent
+            *("diff", revisions, "--repo", str(self.path), *options),
+            cwd=self.path.parent,
+            new_process=new_process,
         )
 
-    def blame(self, place: str, case: str, *options: str) -> Result:
+    def blame(
+        self, place: str, case: str, *options: str, new_process: bool = False
+    ) -> Result:
         return run_cli(
             *("blame", place, "--case", case, "--repo", str(self.path)),
             *options,
             cwd=self.path.parent,
+            new_process=new_process,
         )
 
 
