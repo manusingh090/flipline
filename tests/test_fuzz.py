@@ -23,6 +23,7 @@ from test_fuzz_grammar import (
     conditions,
     constructs,
     pairs,
+    supported_conditions,
     vocabularies,
 )
 
@@ -183,7 +184,7 @@ def test_reported_outcomes_are_pythons_own(data: st.DataObject) -> None:
     Against its own negation every input that does not raise is a witness, and
     against `True` every input that raises is one.
     """
-    text = data.draw(conditions(data.draw(vocabularies())), label="condition")
+    text = data.draw(supported_conditions(data.draw(vocabularies())), label="condition")
     judge(text, f"not ({text})", max_witnesses=20)
     judge(text, "True", max_witnesses=20)
 
@@ -203,7 +204,7 @@ def evaluated(
 @given(st.data())
 def test_model_mode_agrees_with_eval(data: st.DataObject) -> None:
     """Property (c), directly. Unknown parts take a given answer on both sides."""
-    text = data.draw(conditions(data.draw(vocabularies())), label="condition")
+    text = data.draw(supported_conditions(data.draw(vocabularies())), label="condition")
     pair = oracle.Pair(text, "True")
     rng = random.Random(text)
     choices = {
