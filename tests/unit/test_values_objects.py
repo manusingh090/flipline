@@ -116,6 +116,15 @@ def test_missing_parts_rank_after_present_ones() -> None:
     assert found.index("N(age=18, active=True)") < found.index("N(active=False)")
 
 
+def test_objects_rank_between_none_and_fractions() -> None:
+    # SPEC.md 6.1: the kind of value counts first, missing children only after it.
+    plain = {value.replay: value.rank for value in candidates("x", "x == 1.5")}
+    none, *objects = candidates("x", "x.a", "x.b.c == 1.5")
+    assert none.replay == "None"
+    assert none.rank < objects[0].rank
+    assert objects[-1].rank < plain["1.5"]
+
+
 def behaviour(parts: tuple[str, ...], value: object) -> tuple[object, ...]:
     outcomes: list[object] = []
     for part in parts:

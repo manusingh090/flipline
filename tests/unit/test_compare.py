@@ -141,3 +141,8 @@ def test_texts_that_python_cannot_write_back() -> None:
     )
     nested = "f(" + "{1: " * 165 + "x" + "}" * 165 + ")"
     assert check(nested, f"not {nested}").kind == "MAYBE"
+
+
+def test_an_object_is_simpler_than_a_fraction() -> None:
+    old, new = "x == 1.5 or x.a or x.b or True", "x.a or True"
+    assert shown(old, new, 2) == ["x=N(a=False)", "x=1.5"]
