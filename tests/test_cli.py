@@ -1,5 +1,6 @@
 """Exit codes, error handling, JSON shape and repeatability of the three commands."""
 
+import json
 import re
 from pathlib import Path
 
@@ -596,3 +597,61 @@ def test_diff_and_blame_are_repeatable(repo: Repo, options: list[str]) -> None:
         where = ["--repo", str(repo.path)]
         result = run_twice(*command, *where, *options, cwd=repo.path.parent)
         assert result.code == 1
+
+
+# --- errors with --json (6.4) -----------------------------------------------------
+
+
+def assert_error_object(out: str, err: str, code: int) -> None:
+    data = json.loads(out)
+    assert set(data) == {"verdict", "error", "exit_code"}, data
+    assert data["verdict"] == "ERROR"
+    assert data["exit_code"] == code
+    assert isinstance(data["error"], str)
+    assert data["error"]
+    # The same message as on standard error, which for a bad argument also holds
+    # the usage line.
+    assert data["error"] in err, (data["error"], err)
+
+
+def test_errors_with_json(tmp_path: Path, repo: Repo) -> None:
+    # Line 1 of a.py is `def f(x):`, which holds no condition (section 8).
+    repo.commit({"a.py": module(f="x > 18")})
+    where = ["--repo", str(repo.path)]
+    errors = [
+        (["check", "x <", "x"], 64),
+        (["check", "x", "y", "--budget", "abc"], 64),
+        (["check", "x > 18", "x >= 18", "--emit-test", "missing/out.py"], 73),
+        (["diff", "a..b..c", *where], 64),
+        (["diff", "HEAD", "--repo", str(tmp_path / "missing")], 66),
+        (["blame", "a.py:1", "--case", "x=1", *where], 64),
+        (["blame", "a.py:2", "--case", "x=1", *where, "--rev", "nosuchrev"], 66),
+    ]
+    for args, code in errors:
+        plain = run_cli(*args, cwd=tmp_path)
+        as_json = run_cli(*args, "--json", cwd=tmp_path)
+        assert (plain.code, as_json.code) == (code, code), (args, as_json.text)
+        # The message on standard error doesn't change.
+        assert as_json.err == plain.err, args
+        assert_error_object(as_json.out, as_json.err, code)
+
+
+def test_internal_error_with_json(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Exit 70 can't be caused from outside, so check is replaced, as in row 56.
+    from flipline import cli, compare
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise ZeroDivisionError("broken on purpose")
+
+    repo.commit({"a.py": module(f="x > 18")})
+    repo.commit({"a.py": module(f="x >= 18")})
+    monkeypatch.setattr(compare, "check", broken)
+    for command in (["check", "x", "y"], ["diff", "HEAD", "--repo", str(repo.path)]):
+        assert cli.main(command) == 70
+        plain = capsys.readouterr()
+        assert cli.main([*command, "--json"]) == 70
+        as_json = capsys.readouterr()
+        assert as_json.err == plain.err, command
+        assert_error_object(as_json.out, as_json.err, 70)
