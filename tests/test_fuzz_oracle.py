@@ -29,6 +29,12 @@ ALWAYS_AGREE = [
     ("a < b", "b > a"),
     ("a < b and x", "x and b > a"),
     ("x + y > 10", "10 < x + y"),
+    ("0", "False"),  # SPEC.md rows 116 to 118
+    ("x and 0", "False"),
+    ("1 < 2", "True"),
+    ("not ()", "[None] and {0: 0}"),
+    ("[] in [1] or 'a' in ''", "None"),
+    ("{1, True} == {1}", "(1, 'a') < (2,)"),
 ]
 
 CAN_DISAGREE = [
@@ -67,6 +73,11 @@ CAN_DISAGREE = [
         "x is not None and not x and x.a and (x.b or True)",
         "x is not None and not x and x.a",
     ),
+    ("1 < 'a'", "False"),  # SPEC.md row 119
+    ("{[]}", "True"),
+    ("[] in {1}", "[] in [1]"),
+    ("x and 1 < 'a'", "x and False"),
+    ("x or {[]: 1}", "x"),
 ]
 # Only an object that counts as false shows the difference (SPEC.md row 114).
 NEEDS_FALSE_OBJECT = [
@@ -119,6 +130,12 @@ def test_the_judge_repeats_itself() -> None:
         ("x['a']", {"x": {}}, oracle.Outcome(None, "KeyError")),
         ("x in {1}", {"x": []}, oracle.Outcome(None, "TypeError")),
         ("len(x) == 2", {"x": "ab"}, oracle.Outcome(True)),
+        ("1 < 'a'", {}, oracle.Outcome(None, "TypeError")),
+        ("{[]}", {}, oracle.Outcome(None, "TypeError")),
+        ("{([],): 0}", {}, oracle.Outcome(None, "TypeError")),
+        ("-'a'", {}, oracle.Outcome(None, "TypeError")),
+        ("not {0: 0}", {}, oracle.Outcome(False)),
+        ("-0.0", {}, oracle.Outcome(False)),
     ],
 )
 def test_outcomes_are_pythons_own(
@@ -163,6 +180,12 @@ def test_replay_texts_become_values() -> None:
         ("x < None", {"None > x"}),
         ("0 < x in (1, 2)", {"0 < x in (1, 2)"}),
         ("x in 'abc'", {"x in 'abc'"}),
+        ("0 or None or 'a' or -1.5 or -'a'", set()),
+        ("1 < 2 < 'a' and (1, [not 0]) and {(): {None}} != {}", set()),
+        ("[] in {1} or not {[]}", set()),
+        ("1 + 1 == 2", {"1 + 1 == 2"}),  # arithmetic is not included
+        ("(x,) == (1,)", {"(1,) == (x,)"}),
+        ("x in {'a': 1}", {"x in {'a': 1}"}),
     ],
 )
 def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
