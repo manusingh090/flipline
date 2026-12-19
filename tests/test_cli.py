@@ -8,6 +8,7 @@ from git_support import (
     Repo,
     assert_skipped,
     assert_timeline,
+    function,
     module,
     reported_pairs,
 )
@@ -272,11 +273,26 @@ def test_diff_skipped_file_alone_exits_3(repo: Repo, content: str, reason: str) 
     assert repo.diff("HEAD", "--json").code == 3
 
 
-def test_diff_ambiguous_match_exit_code(repo: Repo) -> None:
+@pytest.mark.parametrize(
+    ("old", "line"),
+    [
+        (["user.is_admin"], "UNKNOWN: possibly rewritten, not compared"),
+        (["user.is_admin", "retries"], "UNKNOWN: ambiguous condition match"),
+    ],
+    ids=["one_each_side", "two_removed_one_added"],
+)
+def test_diff_unmatched_conditions_exit_code(
+    repo: Repo, old: list[str], line: str
+) -> None:
+    # Section 7 rule 6. Both lines are UNKNOWN, which outranks the UNSUPPORTED of g.
     unsupported = PAIRS["UNSUPPORTED"]
-    repo.commit({"a.py": module(f="user.is_admin", g=unsupported[0])})
+    repo.commit({"a.py": function(*old) + module(g=unsupported[0])})
     repo.commit({"a.py": module(f="len(queue) > 40", g=unsupported[1])})
-    assert repo.diff("HEAD").code == 3
+    result = repo.diff("HEAD")
+    assert result.code == 3, result.text
+    assert line in result.out
+    assert result.out.count("UNKNOWN: ") == 1
+    assert result.out.count("removed: ") == len(old)
 
 
 def test_diff_removed_or_added_alone_exits_0(repo: Repo) -> None:

@@ -263,7 +263,10 @@ def test_diff_of_every_real_commit(commits: dict[str, Commit], fixture: str) -> 
     ambiguous = {
         b.function for b in items if "ambiguous condition match" in str(b.lines)
     }
-    unpaired: dict[str, set[str]] = {}
+    rewritten = {
+        b.function for b in items if "possibly rewritten, not compared" in str(b.lines)
+    }
+    unpaired: dict[str, Counter[str]] = {}
     reported_old: dict[str, Counter[str]] = {}
     reported_new: dict[str, Counter[str]] = {}
     for block in items:
@@ -286,7 +289,7 @@ def test_diff_of_every_real_commit(commits: dict[str, Commit], fixture: str) -> 
             assert (block.function, added, block.line) in places, block
         for side, text in (("removed", removed), ("added", added)):
             if text is not None:
-                unpaired.setdefault(block.function, set()).add(side)
+                unpaired.setdefault(block.function, Counter())[side] += 1
         for text, seen in ((was, reported_old), (removed, reported_old)):
             if text is not None:
                 seen.setdefault(block.function, Counter())[norm(text)] += 1
@@ -303,9 +306,12 @@ def test_diff_of_every_real_commit(commits: dict[str, Commit], fixture: str) -> 
         assert reported_old.get(function, Counter()) == gone, function
         assert reported_new.get(function, Counter()) == came, function
 
-    # SPEC 7, pairing step 3.
-    both = {f for f, sides in unpaired.items() if sides == {"removed", "added"}}
-    assert ambiguous == both
+    # SPEC 7, pairing step 6: unpaired conditions on both sides of a function are an
+    # ambiguous match, except exactly one on each side, which is a possible rewrite.
+    both = {f for f, sides in unpaired.items() if sides["removed"] and sides["added"]}
+    one_each = {f for f in both if unpaired[f] == Counter(removed=1, added=1)}
+    assert rewritten == one_each
+    assert ambiguous == both - one_each
 
     if fixture in KNOWN:
         function, was_text, now_text = KNOWN[fixture]
