@@ -85,6 +85,14 @@ def module(**conditions: str) -> str:
     )
 
 
+def function(*conditions: str) -> str:
+    """One function `f` with an `if` per condition, on lines 2, 4, 6 and so on."""
+    body = "".join(
+        f"    if {condition}:\n        return 1\n" for condition in conditions
+    )
+    return f"def f(x):\n{body}    return 0\n"
+
+
 # --- diff -------------------------------------------------------------------------
 
 

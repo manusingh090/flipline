@@ -5,6 +5,7 @@ from typing import Final
 EXIT_INPUT: Final = 64
 EXIT_GIT_OR_FILE: Final = 66
 EXIT_INTERNAL: Final = 70
+EXIT_OUTPUT: Final = 73
 EXIT_INTERRUPTED: Final = 130
 
 SHOWN_TEXT: Final = 60
@@ -43,6 +44,10 @@ class GitError(FliplineError):
     """Not a Git repository, unknown commit, missing file, or Git failing."""
 
 
+class OutputError(FliplineError):
+    """A file, such as the one for `--emit-test`, or the output can't be written."""
+
+
 class Unsupported(Exception):
     """Syntax outside SPEC.md section 3; becomes the UNSUPPORTED verdict."""
 
@@ -74,6 +79,8 @@ def exit_code(error: Exception) -> int:
         return EXIT_INPUT
     if isinstance(error, GitError):
         return EXIT_GIT_OR_FILE
+    if isinstance(error, OutputError):
+        return EXIT_OUTPUT
     return EXIT_INTERNAL
 
 

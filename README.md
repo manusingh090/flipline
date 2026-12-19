@@ -12,7 +12,7 @@ Flipline reads the `if`, `elif` and `while` conditions of Python code. It checks
 <!-- The link works once GitHub Pages is on: Settings > Pages > Deploy from a branch > main, /docs. -->
 - **Demo video:** _link to be added_
 
-[Tour](#five-minute-tour) · [Real commits](#on-4000-real-commits) · [Commands](#the-three-commands) · [How it works](#how-it-works) · [Compared with other tools](#compared-with-other-tools) · [Guarantees](#guarantees-and-the-tests-behind-them) · [Not handled](#not-handled) · [Numbers](#numbers) · [AI use](#how-ai-tools-were-used) · [Licence](#licence)
+[Tour](#five-minute-tour) · [Real commits](#on-4000-real-commits) · [Commands](#the-three-commands) · [How it works](#how-it-works) · [Compared with other tools](#compared-with-other-tools) · [Guarantees](#guarantees) · [Not handled](#not-handled) · [Numbers](#numbers) · [AI use](#how-ai-tools-were-used) · [Licence](#licence) · [Tests and measurements](docs/TESTS.md)
 
 ## The Celery story
 
@@ -90,18 +90,18 @@ To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both
 
 ## On 4,000 real commits
 
-Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, pytest, Flask, Black, httpx, Requests and Scrapy) and compared the 832 conditions that changed. What that shows:
+Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, pytest, Flask, Black, httpx, Requests and Scrapy) and compared the 908 conditions that changed. What that shows:
 
-- **A quarter can be decided completely.** 24.8% have no unknown part, so the answer is `SAME`, `DIFFERENT` or, for a few, over budget.
-- **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`, so Flipline answers `MAYBE` and prints what it assumed: 69% of all the answers.
-- **Every difference is real.** 203 answers were `DIFFERENT`, and plain Python confirmed all 203 with `--verify`.
+- **A quarter can be decided completely.** 23.7% have no unknown part, so the answer is `SAME`, `DIFFERENT` or, for a few, over budget.
+- **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`, so Flipline answers `MAYBE` and prints what it assumed: 70% of all the answers.
+- **Every difference is real.** 212 answers were `DIFFERENT`, and plain Python confirmed all 212 with `--verify`.
 - **Little is refused.** Only 5.9% were `UNSUPPORTED`, mostly generator expressions and `:=`.
 
 So `check` and `blame` are the precise tools, and `diff` is a list of what to look at. The tables and the command are under [Numbers](#numbers).
 
 ## What the answers promise
 
-`DIFFERENT` always comes with a real input, and the replay shows the difference in plain Python. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It is not a proof for every Python object. Custom `==`, unknown calls that raise, and the other cases under [Not handled](#not-handled) can make it wrong, and an answer that relies on an assumption prints it.
+`DIFFERENT` always comes with a real input, and the replay shows the difference in plain Python. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It covers `int`, `float`, `bool`, text, `None`, objects and dicts, and can be wrong for `complex`, `Decimal` and `Fraction`. It is not a proof for every Python object. Custom `==`, unknown calls that raise, and the other cases under [Not handled](#not-handled) can make it wrong, and an answer that relies on an assumption prints it.
 
 ## The three commands
 
@@ -118,52 +118,25 @@ DIFFERENT (NaN), only if age is NaN
   old: True
   new: False
   replay: python3 -c 'import types; N = types.SimpleNamespace
-def r(f):
-  try: return bool(f())
-  except Exception as e: return f"ERROR({type(e).__name__})"
-age = float("nan")
-banned = False
-print(r(lambda: (not (age < 18 or banned))))
-print(r(lambda: (age >= 18 and not banned)))'
+...
 ```
 
 `only if age is NaN` says that every input where the two differ has a `NaN` age, so for ordinary numbers they agree.
 
-Moving a `None` guard after the attribute it protects turns `False` into a crash:
+Moving a `None` guard after the attribute it protects turns `False` into a crash. **You don't have to trust Flipline for this.** The `replay` command runs both conditions in plain Python, without Flipline. `--verify` does that for you, in a separate Python process that can't load Flipline or your project, and exits with 70 if the answers are not the ones shown. `--emit-test PATH` writes the same input as a pytest file, which needs only `pytest`:
 
 ```
-$ flipline check "x is not None and x.flag" "x.flag and x is not None"
+$ flipline check "x is not None and x.flag" "x.flag and x is not None" --verify --emit-test test_guard.py
 DIFFERENT (crash)
   x=None
   old: False
   new: ERROR(AttributeError)
   replay: python3 -c 'import types; N = types.SimpleNamespace
-def r(f):
-  try: return bool(f())
-  except Exception as e: return f"ERROR({type(e).__name__})"
-x = None
-print(r(lambda: (x is not None and x.flag)))
-print(r(lambda: (x.flag and x is not None)))'
-```
-
-**You don't have to trust Flipline for this.** The `replay` command runs both conditions in plain Python, without Flipline. `--verify` does that for you, in a separate Python process that can't load Flipline or your project, and exits with 70 if the answers are not the ones shown. `--emit-test PATH` writes the same input as a pytest file, which needs only `pytest`:
-
-```
-$ flipline check "x is not None and x.flag" "x.flag and x is not None" --verify --emit-test test_guard.py
-DIFFERENT (crash)
-  ...
+...
   verified: OK, Python gives False and ERROR(AttributeError)
 wrote 1 test to test_guard.py
 $ cat test_guard.py
-"""Regression tests written by `flipline check`, one per witness it showed."""
-
-import types
-
-import pytest
-
-N = types.SimpleNamespace
-
-
+...
 def test_witness_1() -> None:
     x = None
     assert bool((x is not None and x.flag)) is False
@@ -213,7 +186,7 @@ See [the Celery story](#the-celery-story) above. `--case` gives the input, and `
 | `UNKNOWN` | Flipline cannot decide, and says why | 3 |
 | `UNSUPPORTED` | the condition uses syntax Flipline does not handle, and it says which | 4 |
 
-`diff` exits with the first of 1, 2, 3 and 4 that applies to any condition. It also exits with 3 for a skipped file (one that does not parse or is over 5 MB) and for conditions it cannot pair with certainty (`UNKNOWN: ambiguous condition match` or `duplicate conditions`). `blame` exits with 1 if the answer ever flipped. Errors use 64 (bad input), 66 (Git) and 70 (a bug in Flipline).
+`diff` exits with the first of 1, 2, 3 and 4 that applies to any condition. It also exits with 3 for a skipped file (one that does not parse or is over 5 MB) and for conditions it cannot pair with certainty (`UNKNOWN: ambiguous condition match`, `possibly rewritten, not compared` or `duplicate conditions`). `blame` exits with 1 if the answer ever flipped. Errors use 64 (bad input), 66 (Git), 70 (a bug in Flipline) and 73 (a file such as the one for `--emit-test` can't be written).
 
 ## How it works
 
@@ -223,7 +196,7 @@ What is new here, in three points:
 - **Answers that say what they assume.** Besides `SAME` and `DIFFERENT` there are `MAYBE`, `UNKNOWN` and `UNSUPPORTED`, and `only if` notes say which inputs a difference needs.
 - **Inputs that plain Python confirms.** Every `DIFFERENT` comes with an input that runs without Flipline (`--verify`, `--emit-test`).
 
-**One value per piece is enough.** In `age > 18`, every number above 18 gives the same answer. The literals in both conditions cut the number line into a few such pieces, so one value from each piece stands for all of them. Flipline does the same for text, lengths, `None`, missing attributes and keys, and values of the wrong type. It then evaluates both conditions on every combination of these values. If the number of combinations goes over a budget, Flipline still tries the 20,000 simplest ones: a difference found there is shown as usual, and otherwise the answer is `UNKNOWN`, never `SAME`. A part made only of literals, such as `0`, `1 < 2` or `[] in {1}`, gets the answer Python gives it, including the error.
+**One value per piece is enough.** In `age > 18`, every number above 18 gives the same answer. The literals in both conditions cut the number line into a few such pieces, so one value from each piece stands for all of them. Flipline does the same for text, lengths, `None`, missing attributes and keys, and values of the wrong type. It then evaluates both conditions on every combination of these values. If the number of combinations goes over a budget, Flipline still tries the 20,000 simplest ones, unless one name alone has more than 50,000 values, such as an object with 15 attributes: a difference found there is shown as usual, and otherwise the answer is `UNKNOWN`, never `SAME`. A part made only of literals, such as `0`, `1 < 2` or `[] in {1}`, gets the answer Python gives it, including the error.
 
 **Its own evaluator instead of an SMT solver.** Users have nothing extra to install. A solver encoding would have to reimplement Python's behaviour for `NaN`, type errors and short-circuiting. Flipline's inputs are ordinary Python values, so they can be replayed in plain Python.
 
@@ -267,70 +240,22 @@ To be fair: with a 64-bit float encoding (`Float64`), z3 does find `age = NaN`. 
 
 A solver can do what Flipline cannot: it can prove that two conditions agree for every value of the types it models, and it handles arithmetic and comparisons between two variables, which Flipline treats as fixed yes/no answers.
 
-## Guarantees and the tests behind them
+## Guarantees
 
 | Guarantee | Test |
 |---|---|
 | `DIFFERENT` comes with an input that gives different answers in real Python | `test_verdicts_hold_in_real_python`, `test_case_55_replay` |
-| `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_loads_nothing_from_the_current_folder`, `test_verify_never_runs_a_call_of_the_condition` |
-| `SAME` holds in plain Python for every combination of tricky values: `NaN`, `-0.0`, infinities, `None`, `True`, `""`, `[]`, `{}`, `()`, objects that count as false | `test_same_holds_on_every_tricky_value`, which does not import Flipline's value model, and `test_the_values_find_known_differences` |
-| Every example in this README prints what is shown | `scripts/check_readme.py`, run by `scripts/acceptance.sh` |
-| The test written by `--emit-test` passes without Flipline | `test_emitted_test_passes_without_flipline` |
-| The playground runs the same source as the command line | `test_the_bundle_holds_every_source_file_as_it_is_now` |
-| Labels, the order of the inputs shown and the `only if` notes follow `SPEC.md` | `test_verdicts_hold_in_real_python`, `test_reported_outcomes_are_pythons_own` |
-| The evaluator gives the same answers and errors as Python's `eval` | `test_model_mode_agrees_with_eval`, `test_concrete_mode_agrees_with_eval` |
-| The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_no_source_file_can_run_text_as_code` |
-| A `git` program inside the analysed project is never run | `test_a_git_program_in_the_analysed_folder_never_runs` |
-| Nothing but the standard library is needed at runtime | `test_runtime_has_no_dependencies` |
-| The same question always gives the same output | `test_check_is_repeatable`, `test_diff_and_blame_are_repeatable` |
-| Bad input gives an error message, not a traceback | every test in `tests/test_hostile.py`, `test_random_text_never_crashes` |
-| Exit codes are as listed above | `test_case_68_exit_codes`, `test_check_exit_code`, `test_diff_exit_code` |
+| `SAME` holds in plain Python for every combination of tricky values: `NaN`, `-0.0`, infinities, `None`, `True`, `""`, `[]`, `{}`, `()`, objects that count as false | `test_same_holds_on_every_tricky_value`, which does not import Flipline's value model |
+| `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_never_runs_a_call_of_the_condition` |
+| The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_a_git_program_in_the_analysed_folder_never_runs` |
 
 **Tested, not proven:** `SAME` means that every case in the value model agreed. That the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`). In plain words, `test_candidates_cover_every_behaviour` checks this: for a random condition, every random value that is not in Flipline's list must give the same result as some value in the list. The known exceptions are listed under "Not handled".
 
-**Assumptions:** an unknown call such as `is_valid(x)` is assumed to return the same answer every time and not to raise. A comparison written both ways in one pair, such as `a < b` and `b > a`, is assumed to give the same answer both ways. Every answer that relies on this prints it.
+Every other guarantee with its tests, the assumptions Flipline prints, and the edge cases are in [docs/TESTS.md](docs/TESTS.md).
 
-## Edge cases covered
+## Edge cases
 
-Realistic conditions with several variables, such as an access guard that loses its brackets or a retry limit that is off by one, are in `tests/test_real_bugs.py`. Each row below names the tests that check it. Rows called `test_case_<n>` are row `n` of the edge-case matrix in [SPEC.md](SPEC.md), section 10.
-
-| Group | Example | Tests |
-|---|---|---|
-| NaN and negation | `x < 5` against `not x >= 5` differ only for `NaN`; `x == x` is false for `NaN` | `test_case_2_only_nan`, `test_case_5_negated_comparison`, `test_case_6_self_equality`, `test_case_71_every_witness_is_nan`, `test_case_104_nan_note_with_one_witness`, `test_only_nan_separates_a_negated_comparison` |
-| Literals | `0` against `False` and `x and 0` against `False` are `SAME` with no assumption; `1 < "a"` and `[] in {1}` raise `TypeError` | `test_case_116_constant`, `test_case_117_constant_operand`, `test_case_118_comparison_of_constants`, `test_case_119_constant_comparison_raises`, `test_literal_operands_are_pythons_own` |
-| Neighbouring floats | nothing lies between `1.0` and `1.0000000000000002`, so `x > 1.0` and `x >= 1.0000000000000002` are `SAME` | `test_case_44_neighbouring_floats`, `test_nothing_lies_between_neighbouring_floats`, `test_case_34_huge_float`, `test_case_35_infinity` |
-| Ints past 2^53 | `x > 9007199254740993` against `x >= 9007199254740994` is `SAME`; an int above every float is still exact | `test_case_45_ints_past_2_to_53`, `test_big_ints_are_exact`, `test_case_113_int_past_every_float` |
-| Short-circuit crashes: `AttributeError` | a `None` guard moved after `x.flag`, or a `None` inside a path | `test_case_11_guard_after_use`, `test_case_96_none_inside_path` |
-| Short-circuit crashes: `KeyError` | `data["a"] and data["b"]` against the reverse order | `test_case_40_missing_key` |
-| Short-circuit crashes: `TypeError` | `0 < x < 1` with text, `x < 5 or x is None` with `None`, `len(x)` of `False` or `True` | `test_case_4_text_before_fraction`, `test_case_87_none_check_after_use`, `test_case_78_length_of_bool`, `test_case_93_truthy_without_length` |
-| Unhashable values in sets | `x in {1, 2}` raises `TypeError` for `[]`, `x in (1, 2)` does not | `test_case_41_unhashable_in_set`, `test_case_52_not_in_set`, `test_case_105_length_and_set`, `test_case_111_set_and_key` |
-| Objects that count as false | `x.a and x` against `x.a` differs for an object with `a=True` that is false; `len(s)` raises for a false object without a length | `test_case_114_object_that_counts_as_false`, `test_case_121_false_object_without_length`, `test_an_object_used_alone_also_counts_as_false`, `test_replay_defines_the_false_class_when_used` |
-| Numbers and text with attributes | `x > 0 and x.real == 5` is `UNSUPPORTED`, since no stand-in object is also a number | `test_case_115_number_or_text_with_steps`, `test_numbers_compared_with_keyed_values_are_unsupported` |
-| Nested paths | `self.user.age`, `self.user["x"]`, objects and dicts with each child missing in turn | `test_case_32_attribute_path`, `test_case_92_attribute_then_key`, `test_case_36_two_attributes`, `test_case_83_int_key`, `test_case_98_attribute_and_key`, `test_five_children_give_all_present_and_each_one_missing` |
-| Hostile input | a million characters, `not` 5,000 times, null bytes, random text, too many cases, a length of 10^10 | `test_case_50_huge_condition`, `test_case_22_deep_nesting`, `test_case_23_bad_input`, `test_case_20_over_budget`, `test_case_33_length_too_large`, `test_hostile_condition_never_crashes`, `test_random_text_never_crashes` |
-| Shallow clones | `blame` says the history is cut short; `diff` asks for `git fetch --unshallow` | `test_case_47_shallow_clone`, `test_case_85_diff_in_shallow_clone`, `test_shallow_clone` |
-| Merge commits | a flip made on a merged branch shows at the merge, on the first-parent line | `test_case_64_merge_commit`, `test_a_flip_on_a_merged_branch_shows_at_the_merge`, `test_file_history_follows_renames_and_first_parents` |
-| Renamed files | `blame` goes on before the rename; `diff` compares the old path with the new one | `test_case_66_file_rename`, `test_case_76_renamed_file`, `test_a_multi_line_condition_and_a_renamed_file` |
-| Odd file names and encodings | names with escape codes, newlines, `*` or `[1]`; Latin-1 with a coding cookie; invalid UTF-8 | `test_file_names_that_are_not_plain_text`, `test_a_path_is_never_a_pattern`, `test_case_86_source_encodings`, `test_encodings` |
-| A `git` program planted in the project | a `git` program in the analysed folder is never started; a slow `git` is stopped after the timeout | `test_a_git_program_in_the_analysed_folder_never_runs`, `test_case_67_git_timeout`, `test_the_analysed_project_is_never_run` |
-
-### When Flipline refuses to guess
-
-| Input | Answer | Test |
-|---|---|---|
-| Not a condition: empty, `a and`, `if x:`, `a = 1`, null bytes | error with line and column, exit code 64 | `test_not_a_condition` |
-| `:=`, `await`, `yield`, `lambda`, comprehensions | `UNSUPPORTED`, names the part and its place | `test_unsupported_syntax_is_named` |
-| 500 nested brackets, 20,000 `or`s, a number of 100,000 digits | `UNSUPPORTED`, at once | `test_too_big_is_refused` |
-| A condition of 200,000 characters, or a `match` statement, in a file given to `diff` | `UNSUPPORTED: input too long` for that condition; the `if`s inside `match` cases are compared | `test_huge_condition_in_a_file`, `test_match_statement_in_a_file` |
-| A changed file that does not parse, or is over 5 MB | listed as skipped, exit code 3 | `test_diff_skipped_file_alone_exits_3` |
-| 35 independent variables (34 billion cases) | `UNKNOWN: over budget`, in under a second | `test_too_many_cases_is_unknown_at_once` |
-| `v0 or v1 or ... or v19` against `v0` (a million cases) | `DIFFERENT`, found among the 20,000 simplest cases | `test_case_120_short_search_over_budget`, `test_over_budget_the_simplest_cases_are_still_tried` |
-| `len(x) > 10000000000` | `UNKNOWN`, such a value can't be built | `test_a_length_no_computer_can_build` |
-| `f(x)` against `g(x)`, or `eval(x)` against `x` | `MAYBE`, the call is never run | `test_an_unknown_part_gives_maybe` |
-| `is_valid(x) and y` against `y and is_valid(x)` | `SAME`, and prints that it assumes a fixed answer of `is_valid(x)` | `test_same_with_a_call_always_prints_its_assumption` |
-| Two old conditions that could both be the changed one | `UNKNOWN: ambiguous condition match` | `test_diff_ambiguous_match_exit_code` |
-| A file that is not Python, next to one that is | the first is listed as skipped, the second is compared | `test_files_that_are_not_python_text` |
-| A missing folder, no repository, no commits, an unknown revision | one error line, exit code 66 | `test_places_that_are_no_repository`, `test_a_repository_without_commits`, `test_bad_revisions_and_places` |
+The tests cover `NaN`, crashes from short-circuiting, huge numbers, hostile input, shallow clones, merges and renames, and the cases where Flipline refuses to guess. The [table of edge cases](docs/TESTS.md#edge-cases-covered) names the test for each.
 
 ## Not handled
 
@@ -344,104 +269,24 @@ Realistic conditions with several variables, such as an access guard that loses 
 - Unknown calls in `blame` need their answer in `--case`. Without it the walk stops with `UNKNOWN`. Test: `test_case_89_call_answer`.
 - Unknown calls compared with numbers are tried with fractions too, so they usually give `MAYBE`. Test: `test_case_81_call_compared_with_ints`.
 - `len()` together with a key or attribute of the same reference is `UNSUPPORTED`. Tests: `test_case_101_length_and_key`, `test_case_110_length_and_attribute`.
+- Complex numbers, `Decimal` and `Fraction` are not in the value model, so `SAME` can be wrong for them: `x == 1 or x > 1` against `x >= 1` differs for `1+0j`, and `x == x and x >= 1` against `x >= 1` for `Decimal("NaN")`. Test: `test_not_handled_other_number_types`.
+- Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them, and says `no if, elif or while condition changed`. Test: `test_not_handled_conditions_outside_if_elif_while`.
+- Arithmetic on literals (`1 / 0`, `2**64`) and chains with a comparison of two literals (`x < 1 < 2`) are treated as a fixed yes/no without error, although `1 / 0` always fails. Test: `test_not_handled_arithmetic_on_literals`.
+- Conditions rewritten so much that their texts are less than 0.6 alike, unless they have the same parts in another order or are the only ones left and share a part: `diff` lists them as removed and added, and `blame` says `possibly rewritten`. Tests: `test_not_handled_conditions_rewritten_beyond_pairing`, `test_a_rewritten_condition_names_what_it_may_come_from`.
+- Over the budget, nothing is tried if one name alone has more than 50,000 values, such as an object with 15 attributes: the answer is `UNKNOWN`. Test: `test_over_budget_nothing_is_tried_for_a_very_long_list`.
 - `b if a else c`, `x > float("nan")`, and membership in a dict, an empty collection, a text or a list of lists (`x in {"a": 1}`, `x in {}`, `x in set()`, `x in ""`, `x in [[]]`), and `x == []`: each is treated as one fixed yes/no answer, so the result is `SAME` with that assumption printed, or `MAYBE`. Test: `test_not_handled_parts_treated_as_a_fixed_answer`.
 
-The real output of each, cut with `...`:
-
-```
-$ flipline check 'len(d) > 0 and d["a"]' 'd["a"]'
-UNSUPPORTED: d used both with len() and with a key: d["a"] at line 1, column 16
-$ flipline check 'a if c else b' 'a'
-MAYBE (boundary)
-...
-  assumes a if c else b gives a fixed yes/no without error
-$ flipline check 'x > float("nan")' 'False'
-MAYBE (boundary)
-...
-  assumes x > float('nan') gives a fixed yes/no without error
-$ flipline check 'x in {"a": 1}' 'x == "a"'
-MAYBE (membership)
-...
-  assumes x in {'a': 1} gives a fixed yes/no without error
-$ flipline check 'x in {}' 'False'
-MAYBE (membership)
-...
-  assumes x in {} gives a fixed yes/no without error
-$ flipline check 'x in set()' 'False'
-MAYBE (membership)
-...
-  assumes x in set() gives a fixed yes/no without error
-$ flipline check 'x in ""' 'False'
-MAYBE (membership)
-...
-  assumes x in '' gives a fixed yes/no without error
-$ flipline check 'x in [[]]' 'False'
-MAYBE (membership)
-...
-  assumes x in [[]] gives a fixed yes/no without error
-$ flipline check 'x == []' 'False'
-MAYBE (boundary)
-...
-  assumes x == [] gives a fixed yes/no without error
-```
-
-`x in {}` is not simply `False`: `[] in {}` raises `TypeError`, because a list can't be hashed. Treating it as a fixed answer keeps Flipline from giving a wrong `SAME`.
-
-## Testing it yourself
-
-| Command | What it does | Time |
-|---|---|---|
-| `python3 -m pytest` | all 1,592 tests except the slow fuzz run | 80 to 131 s in CI, on Python 3.11, 3.12, 3.13 and 3.14 |
-| `python3 -m pytest tests/test_hostile.py -v` | 63 tests with hostile input and broken repositories | 4.4 s in CI, together with the 43 `--verify` and realistic tests |
-| `coverage run -m pytest && coverage report` | after `pip install -e ".[dev]"`: the same tests, counting the lines and branches of `src/` they reach | 112 s in CI, where it fails under 95% |
-| `python3 -m pytest -m slow` | compares 120,000 random condition pairs with Python's `eval`, including the label, order and notes of the inputs shown | 6 minutes on the laptop with its 20 parts split over 14 processes. In CI, one pair part (7,500 pairs) and one soundness part run on every push, in 70 s, and all 20 parts can be started by hand |
-| `python3 scripts/planted_bugs.py` | plants 18 bugs in a copy of the source, one at a time, and checks that the tests notice | 39 s in CI, in a job of its own |
-| `python3 scripts/check_readme.py` | runs every `$ flipline` example in this README and compares the output with the one shown | 9 s on the laptop |
-| `bash scripts/acceptance.sh --quick` | fresh clone and environment, the hostile-input, `--verify` and realistic tests, the README examples, then each command for real | 14 s in CI |
-| `bash scripts/acceptance.sh` | the same with all tests | |
+What Flipline prints for each of the last ones is in [docs/TESTS.md](docs/TESTS.md#not-handled-the-real-output-of-each).
 
 ## Numbers
 
-Measured on 19 December 2026 with Python 3.11 on one Windows laptop.
+Measured on 19 December 2026; each number's command, and the tables, are in [docs/TESTS.md](docs/TESTS.md#numbers).
 
-- **Random pairs:** the slow fuzz run found one wrong answer: a `SAME` that missed an object which counts as false and has no length. It is fixed and is row 121 of the matrix. After the fix, all 20 parts passed: 120,000 pairs with no wrong answer.
-- **Performance:** a file of 20,000 lines with 10,000 `if`s takes 3 s for `diff` of a commit that changes one of them, and 4 s for `blame` on that line (`test_ten_thousand_conditions_in_one_file`).
-- **Coverage:** 98% of the lines and branches in `src/`, measured in CI, which fails under 95%.
-- **Planted bugs:** 18 of 18 caught. They include `>=` evaluated as `>`, `NaN` never tried, every object counted as true, a literal treated as unknown, and a missing assumption.
-- **Real commits:** `python3 scripts/real_world.py --commits 500 --jobs 12 --verify django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. With `--verify`, plain Python confirmed all 203 `DIFFERENT` answers, and none failed. It needs a clone of each project in the current folder, made with `git clone --no-checkout`. A smaller sample runs with the normal tests and needs no network: `test_diff_of_every_real_commit` runs `diff` on every bundled version of the Celery and Django files, and `test_every_real_condition_agrees_with_itself` checks each of their conditions against itself.
-
-Three real changes, as Flipline reports them:
-
-| Commit | Before | After | Input where they differ |
-|---|---|---|---|
-| Django `4996eaa7b5` | `batch_size is not None and batch_size < 0` | `batch_size is not None and batch_size <= 0` | `batch_size=False`, which counts as `0` |
-| Celery `b32915afe` | `self.host and self.port` | `self.host and self.port and (self.port != 8091)` | `self=N(host=True, port=8091)` |
-| pytest `32f60ccfe` | `len(data) != 24` | `len(data) != 16` | `data="aaaaaaaaaaaaaaaa"` (16 letters) |
-
-A difference is not always a bug: these three were intended. Flipline shows what changed, and you decide.
-
-| Changed conditions | `SAME` | `DIFFERENT` | `MAYBE` | `UNKNOWN` | `UNSUPPORTED` |
-|---|---|---|---|---|---|
-| Django | 0 | 32 | 56 | 0 | 12 |
-| Celery | 0 | 12 | 23 | 0 | 1 |
-| pytest | 3 | 23 | 67 | 0 | 10 |
-| Flask | 0 | 25 | 48 | 0 | 2 |
-| Black | 2 | 14 | 193 | 0 | 18 |
-| httpx | 0 | 36 | 49 | 0 | 0 |
-| Requests | 0 | 30 | 68 | 0 | 1 |
-| Scrapy | 0 | 31 | 71 | 0 | 5 |
-| **Total** | 5 | 203 | 575 | 0 | 49 |
-
-69% of these answers are `MAYBE`, because real conditions are full of calls that Flipline does not run. By what they contain, the 832 changed conditions split like this:
-
-| Part | Count | Share |
-|---|---|---|
-| no unknown parts, so the answer is definite or over budget | 206 | 24.8% |
-| only unknown calls | 259 | 31.1% |
-| other parts treated as a fixed yes/no (`a < b`, `x in "abc"`) | 318 | 38.2% |
-| unsupported, mostly generator expressions and `:=` | 49 | 5.9% |
-
-Conditions that were rewritten too much to pair up are not compared: `diff` listed 6,753 as added, 4,075 as removed and 542 as ambiguous or duplicate.
+- **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 -m pytest -m slow`): no wrong answer after the one fixed as row 121.
+- **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 212 `DIFFERENT` answers (`python3 scripts/real_world.py --verify`).
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; all 1,592 tests run in 80 to 131 s in CI.
+- **Coverage:** 98% of the lines and branches in `src/`; CI fails under 95%.
+- **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
 
 ## Using it in CI
 

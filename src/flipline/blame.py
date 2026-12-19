@@ -14,7 +14,15 @@ from flipline.case import (
 from flipline.errors import FliplineError, GitError, InputError, Undecided, Unsupported
 from flipline.evaluate import MissingValue, evaluate_concrete, unknown_calls
 from flipline.history import Commit, Repository, Version
-from flipline.match import DoesNotParse, Found, Source, by_function, follow, read
+from flipline.match import (
+    DoesNotParse,
+    Found,
+    Rewritten,
+    Source,
+    by_function,
+    follow,
+    read,
+)
 from flipline.parse import normalised_text, parse
 from flipline.types import Outcome
 from flipline.witness import outcome_text
@@ -22,6 +30,7 @@ from flipline.witness import outcome_text
 MAX_COMMITS: Final = 2000
 TRUNCATED: Final = "history truncated, run git fetch --unshallow"
 
+# "introduced" is any start of the condition; its reason may be `possibly rewritten`.
 StopKind = Literal["introduced", "UNKNOWN", "UNSUPPORTED", "end"]
 
 
@@ -95,7 +104,7 @@ def blame(repo: str, location: str, case_text: str, rev: str) -> Blame:
     commit = repository.commit(rev)
     blob = repository.blob(commit.full, path)
     if blob is None:
-        raise GitError(f"{path} is not in {rev}")
+        raise GitError(f"{path} is not in {rev}{_path_hint(repository, commit, path)}")
     if repository.is_folder(blob):
         raise GitError(f"{path} is a folder in {rev}, not a file")
     try:
@@ -151,6 +160,11 @@ class _Walk:
             )
             if found == "introduced":
                 return Stop("introduced", "introduced", version.commit)
+            if isinstance(found, Rewritten):
+                reason = "possibly rewritten"
+                if len(found.unpaired) == 1:
+                    reason += f" from: {found.unpaired[0]}"
+                return Stop("introduced", reason, version.commit)
             if found == "ambiguous":
                 reason = f"ambiguous condition match at {short}"
                 return Stop("UNKNOWN", reason, version.commit)
@@ -214,7 +228,7 @@ def blame_lines(result: Blame) -> list[str]:
     lines = []
     for item in shown:
         remark = "<- answer flipped" if item.flipped else ""
-        remark = "introduced" if item.introduced else remark
+        remark = result.stop.reason if item.introduced else remark
         commit = item.row.version.commit
         answer = outcome_text(item.row.outcome).ljust(width)
         lines.append(f"{commit.date}  {commit.short}  {answer}   {remark}".rstrip())
@@ -250,7 +264,7 @@ def blame_json(result: Blame) -> list[dict[str, object]]:
             _item(
                 verdict,
                 entry,
-                "introduced" if item.introduced else None,
+                result.stop.reason if item.introduced else None,
                 item.row.version.path,
                 item.row.line,
                 item.row.version.commit,
@@ -290,3 +304,11 @@ def _item(
         "commit": commit.full if commit else None,
         "date": commit.date if commit else None,
     }
+
+
+def _path_hint(repository: Repository, commit: Commit, path: str) -> str:
+    # Paths start at the top of the repository, unlike `git blame` in a subfolder.
+    prefix = repository.prefix()
+    if prefix and repository.blob(commit.full, prefix + path) is not None:
+        return f" (paths start at the top of the repository: {prefix}{path})"
+    return ""
