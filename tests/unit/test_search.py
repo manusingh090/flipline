@@ -138,9 +138,9 @@ def test_values_come_simplest_first_then_from_the_conditions() -> None:
 def test_every_name_gets_its_own_nan() -> None:
     leaves = search._searchable(parse_pair("a == b", "a != b"))
     assert leaves is not None
-    built = search._build(leaves, [math.nan, math.nan])
+    built = search.build(leaves, [math.nan, math.nan])
     assert built["a"] is not built["b"]
-    nested = search._build(leaves, [[math.nan], [math.nan]])
+    nested = search.build(leaves, [[math.nan], [math.nan]])
     assert nested["a"] == nested["a"]  # one list holds one object
     assert nested["a"] != nested["b"]
 

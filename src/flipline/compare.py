@@ -10,6 +10,7 @@ from flipline import search
 from flipline.enumerate import cases, count_cases
 from flipline.errors import Undecided, Unsupported
 from flipline.evaluate import evaluate_model
+from flipline.odd import ODD_NOTE, odd_objects_differ
 from flipline.parse import Pair, Reference, Unknown, normalised_text, parse_pair
 from flipline.values import count_values, values_for, values_for_uses
 from flipline.values.objects import wide_paths
@@ -106,7 +107,11 @@ def _same_notes(pair: Pair) -> tuple[str, ...]:
         for uses in pair.references.values()
         for use in uses
     )
-    return (NUMBER_NOTE,) if ordered else ()
+    notes = [NUMBER_NOTE] if ordered else []
+    # The same text can't answer differently, however odd the objects.
+    if ast.dump(pair.old.tree) != ast.dump(pair.new.tree) and odd_objects_differ(pair):
+        notes.append(ODD_NOTE)
+    return tuple(notes)
 
 
 def _as_written(pair: Pair, witness: Witness) -> Witness:
