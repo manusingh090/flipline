@@ -70,7 +70,9 @@ To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both
 
 ## Five-minute tour
 
-1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime. From a clone of this repository:
+1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime.
+
+Test command, from a clean checkout: `python3 scripts/test.py` (`python scripts/test.py` on Windows). It makes `.venv` if it is missing, installs `.[test]` into it, runs 2,322 tests with pytest and ends with pytest's exit code. From a fresh clone on a Windows laptop that took 9 minutes, making `.venv` included. The long random runs are left out because they are slow: `python3 scripts/test.py --all` runs everything, 2,342 tests, and its 20 random parts add about 50 minutes on the laptop (their times added up). Other arguments go to pytest. The same steps by hand:
 
 ```
 python3 -m venv .venv
@@ -79,7 +81,7 @@ pip install -e ".[test]"
 python3 -m pytest
 ```
 
-That is over 2,100 tests: 2 to 3 minutes in CI, and 5 to 9 minutes on a Windows laptop, depending on what else it is doing. pytest prints a dot for each test as it goes.
+The tests take 2 to 3 minutes in CI, and 5 to 9 minutes on a Windows laptop, depending on what else it is doing. pytest prints a dot for each test as it goes.
 
 `.[test]` installs only `pytest` and `hypothesis`; `.[dev]` adds the linters and `coverage` that CI uses. `python3 scripts/check_all.py` runs the tests and every other check (linters, README examples, the playground bundle, planted bugs) and prints one line for each.
 
@@ -134,7 +136,7 @@ Four of the 212 confirmed changes. A difference is not always a bug: the last th
 
 ## The three commands
 
-The examples use a POSIX shell. Every command also takes `--json`.
+The examples use a POSIX shell. Every command also takes `--json`, and `flipline --version` prints the version.
 
 ### `check`: do two conditions always agree?
 
@@ -300,7 +302,7 @@ Measured on 19 and 20 December 2026; each number's command, and the tables, are 
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 -m pytest -m slow`): no wrong answer after the one fixed as row 121. They run in 20 parts. One of them, `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"` (7,500 pairs), takes about 3 minutes on a laptop, and CI runs that part on every push to `main`; all 20 can be started by hand.
 - **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 212 `DIFFERENT` answers (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the over 2,100 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,322 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the three tests with a time limit, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
 
