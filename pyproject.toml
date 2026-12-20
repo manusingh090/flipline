@@ -37,7 +37,7 @@ addopts = "--strict-markers -m 'not slow'"
 markers = ["slow: long fuzz runs, excluded by default; run with -m slow"]
 # Conditions with `x is 5` are given to Python on purpose; 3.11 says "a literal",
 # later versions name its type.
-filterwarnings = ["ignore:\"is\" with (a|'\\w+') literal:SyntaxWarning"]
+filterwarnings = ["ignore:\"is( not)?\" with (a|'\\w+') literal:SyntaxWarning"]
 
 [tool.coverage.run]
 branch = true
