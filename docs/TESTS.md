@@ -35,6 +35,7 @@ Realistic conditions with several variables, such as an access guard that loses 
 |---|---|---|
 | NaN and negation | `x < 5` against `not x >= 5` differ only for `NaN`; `x == x` is false for `NaN` | `test_case_2_only_nan`, `test_case_5_negated_comparison`, `test_case_6_self_equality`, `test_case_71_every_witness_is_nan`, `test_case_104_nan_note_with_one_witness`, `test_only_nan_separates_a_negated_comparison` |
 | Literals | `0` against `False` and `x and 0` against `False` are `SAME` with no assumption; `1 < "a"` and `[] in {1}` raise `TypeError` | `test_case_116_constant`, `test_case_117_constant_operand`, `test_case_118_comparison_of_constants`, `test_case_119_constant_comparison_raises`, `test_literal_operands_are_pythons_own` |
+| `bool()` and literals that raise | `bool(x)` against `not not x` is `SAME`; `x in {[]}` and `x == 1/0` against `False` are `DIFFERENT (crash)`, with `TypeError` and `ZeroDivisionError`; in `x.a == 1/0` the left side fails first. `bool(x) == True`, `x == 9**9**9` and `x + 1 == 1/0` stay unknown parts | `test_bool_stands_for_its_operand`, `test_bool_compared_with_a_literal_stays_an_unknown_call`, `test_comparison_with_a_raising_literal_gives_its_error`, `test_verify_confirms_each_raising_comparison`, `test_left_operand_is_evaluated_first`, `test_parts_that_stay_unknown`, `test_blame_needs_the_operand_of_bool` |
 | Neighbouring floats | no `int` or `float` lies between `1.0` and `1.0000000000000002`, so `x > 1.0` and `x >= 1.0000000000000002` are `SAME` | `test_case_44_neighbouring_floats`, `test_nothing_lies_between_neighbouring_floats`, `test_case_34_huge_float`, `test_case_35_infinity` |
 | Ints past 2^53 | `x > 9007199254740993` against `x >= 9007199254740994` is `SAME`; an int above every float is still exact | `test_case_45_ints_past_2_to_53`, `test_big_ints_are_exact`, `test_case_113_int_past_every_float` |
 | Short-circuit crashes: `AttributeError` | a `None` guard moved after `x.flag`, or a `None` inside a path | `test_case_11_guard_after_use`, `test_case_96_none_inside_path` |
@@ -103,7 +104,7 @@ MAYBE (boundary)
   assumes x == [] gives a fixed yes/no without error
 ```
 
-`x in {}`, `x in set()`, `float("nan")`, `float("inf")`, arithmetic on number literals and a step between two literals in a chain are no longer on this list: they stand for their value. That doesn't make them simply `False`. A list can't be hashed, text can't be compared with a number, and in a chain `x` is compared first:
+`x in {}`, `x in set()`, `float("nan")`, `float("inf")`, arithmetic on number literals and a step between two literals in a chain are no longer on this list: they stand for their value. Nor is a comparison with a literal that always raises (`x == 1/0`, `x in {[]}`), which gives that error. That doesn't make them simply `False`. A list can't be hashed, text can't be compared with a number, and in a chain `x` is compared first:
 
 ```
 $ flipline check 'x in set()' 'False'
@@ -137,12 +138,12 @@ SAME
 
 | Command | What it does | Time |
 |---|---|---|
-| `python3 -m pytest` | over 1,800 tests, all but the slow fuzz run | 2 to 3 minutes in CI, on Python 3.11, 3.12, 3.13 and 3.14; 513 s on a Windows laptop (1,919 tests on 19 December; 626 s before most of them ran the command in the test process) |
+| `python3 -m pytest` | over 2,100 tests, all but the slow fuzz run | 2 to 3 minutes in CI, on Python 3.11, 3.12, 3.13 and 3.14; 5 to 9 minutes on a Windows laptop: 320 s for 2,127 tests on 20 December, 533 s for about as many the night before, when the laptop was short of memory (626 s for 1,919 tests before most of them ran the command in the test process) |
 | `python3 -m pytest tests/test_hostile.py -v` | 63 tests with hostile input and broken repositories | 4.4 s in CI, together with the 43 `--verify` and realistic tests |
 | `coverage run -m pytest && coverage report` | after `pip install -e ".[dev]"`: the same tests, counting the lines and branches of `src/` they reach; 98% on 19 December | 158 s in CI, where it fails under 95% and leaves out the test with a time limit of a second; 12 minutes on a Windows laptop, where tracing can also push the 5-second limit of `test_huge_condition_in_a_file` over |
 | `python3 -m pytest -m slow` | compares 120,000 random condition pairs with Python's `eval`, including the label, order and notes of the inputs shown | 6 minutes on the laptop with its 20 parts split over 14 processes. One pair part (7,500 pairs), `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"`, takes 140 s on the laptop. In CI, that part and one soundness part run on every push to `main`, in about 2 minutes, and all 20 parts can be started by hand |
 | `python3 scripts/planted_bugs.py` | plants 19 bugs in a copy of the source, one at a time, and checks that the tests notice | 57 s in CI, in a job of its own; 70 s on the laptop |
-| `python3 scripts/check_all.py` | ruff, `ruff format --check`, `mypy --strict src`, the README examples and the playground bundle check at the same time, then the tests, then the planted bugs; one line for each with `OK` or `FAILED` and the seconds, the full output of a failed one, and exit code 1 if any failed. Without `pip install -e ".[dev]"` it says `skipped` for the tools it lacks. | 10 minutes on the laptop: 13 s for the quick checks, 513 s for the tests, 78 s for the planted bugs |
+| `python3 scripts/check_all.py` | ruff, `ruff format --check`, `mypy --strict src`, the README examples and the playground bundle check at the same time, then the tests, then the planted bugs; one line for each with `OK` or `FAILED` and the seconds, the full output of a failed one, and exit code 1 if any failed. Without `pip install -e ".[dev]"` it says `skipped` for the tools it lacks. | 6 and a half minutes on the laptop on 20 December: 9 s for the quick checks, 321 s for the tests, 54 s for the planted bugs; 10 minutes on 19 December |
 | `python3 scripts/check_readme.py` | runs every `$ flipline` example in the README and in this file, and compares the output with the one shown | 13 s on the laptop |
 | `bash scripts/acceptance.sh --quick` | fresh clone and environment, the hostile-input, `--verify` and realistic tests, the README examples, then each command for real | 14 s in CI |
 | `bash scripts/acceptance.sh` | the same with all tests | |

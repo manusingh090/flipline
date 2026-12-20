@@ -70,7 +70,7 @@ def label(pair: Pair, values: Mapping[str, Value], old: Outcome, new: Outcome) -
 def _used_alone(pair: Pair, name: str) -> bool:
     unknown = pair.unknowns.get(name)
     uses = unknown.uses if unknown else pair.references.get(Reference(name), ())
-    return any(use.kind == "truth" and not use.with_len for use in uses)
+    return any(use.kind == "truth" and use.alone and not use.with_len for use in uses)
 
 
 def _membership_differs(pair: Pair, values: Mapping[str, object]) -> bool:
@@ -105,6 +105,9 @@ def _operands(node: ast.expr) -> Iterator[ast.expr]:
                 yield from _operands(operand)
         case ast.UnaryOp(op=ast.Not(), operand=operand):
             yield from _operands(operand)
+        case ast.IfExp(test=test, body=body, orelse=orelse):
+            for part in (test, body, orelse):
+                yield from _operands(part)
         case _:
             yield node
 
@@ -134,6 +137,13 @@ def _reached(
                     return
         case ast.UnaryOp(op=ast.Not(), operand=operand):
             yield from _reached(condition, operand, values)
+        case ast.IfExp(test=test, body=body, orelse=orelse):
+            yield from _reached(condition, test, values)
+            outcome = _outcome(condition, test, values)
+            if isinstance(outcome, Ok):
+                yield from _reached(
+                    condition, body if outcome.value else orelse, values
+                )
         case _:
             yield node, _outcome(condition, node, values)
 

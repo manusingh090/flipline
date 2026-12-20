@@ -79,6 +79,27 @@ def test_bad_cases_name_the_bad_part(case: str, named: str) -> None:
     assert named in str(raised.value)
 
 
+START = "--case needs a name or a call before '=': "
+
+
+@pytest.mark.parametrize(
+    ("case", "message"),
+    [
+        ("user.age=18", START + "user.age (for an attribute, write user=N(age=...))"),
+        ("a.b.c=1", START + "a.b.c (for an attribute, write a=N(b=N(c=...)))"),
+        ("x + 1=2", START + "x + 1"),
+        ("<img src=x>", START + "<img src"),
+        ("f().a=1", START + "f().a"),
+        ("a.b[0]=1", START + "a.b[0]"),
+        ("True.x=1", START + "True.x"),
+    ],
+)
+def test_an_attribute_before_the_sign_gets_a_hint(case: str, message: str) -> None:
+    with pytest.raises(InputError) as raised:
+        parse_case(case)
+    assert str(raised.value) == message
+
+
 def names(condition: str, case: str) -> None:
     check_needed(parse_case(case), condition)
     check_used(parse_case(case), names_in(condition))

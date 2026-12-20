@@ -262,22 +262,15 @@ def test_not_handled_conditions_outside_if_elif_while(repo: Repo, source: str) -
 
 
 # Section 3: arithmetic on number literals stands for its value, and a step between
-# two literals in a chain is decided at once (tests/test_literal_values.py). Section
-# 13 lists what is left: arithmetic that raises or is too large to compute, and a
-# literal step that raises. Each stays an opaque part (3.1), a fixed yes/no without
-# error keyed by its text. `9 ** 9 ** 9 > x` is already in the order of 3.1, so its
-# key is its own text. The verdicts follow the MAYBE rule of 5.4.
+# two literals in a chain is decided at once (tests/test_literal_values.py). A
+# comparison with a literal operand that always raises gives that error
+# (tests/test_bool_and_raising_literals.py). Section 13 lists what is left: a bare
+# operand of arithmetic that raises, arithmetic too large to compute, and a literal
+# step that raises. Each stays an opaque part (3.1), a fixed yes/no without error
+# keyed by its text. The verdicts follow the MAYBE rule of 5.4.
 @pytest.mark.parametrize(
     ("old", "new", "part", "verdict", "values", "error"),
     [
-        (
-            "x and 1 / 0 > 0",
-            "x",
-            "1 / 0 > 0",
-            "MAYBE",
-            {"x": True},
-            "ZeroDivisionError",
-        ),
         (
             "1 / 0 and x",
             "x and 1 / 0",
@@ -290,7 +283,7 @@ def test_not_handled_conditions_outside_if_elif_while(repo: Repo, source: str) -
         ("9 ** 9 ** 9 > x", "x > 1", "9 ** 9 ** 9 > x", "MAYBE", None, None),
         ('x < 1 < "a"', "x < 1", 'x < 1 < "a"', "MAYBE", {"x": 0}, "TypeError"),
     ],
-    ids=["division_by_zero", "division_reordered", "too_large", "chain_that_raises"],
+    ids=["division_reordered", "too_large", "chain_that_raises"],
 )
 def test_not_handled_arithmetic_on_literals(
     tmp_path: Path,
