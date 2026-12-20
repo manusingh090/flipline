@@ -42,7 +42,7 @@ Step = tuple[str, str | int]  # ("attribute", name) or ("key", value)
 
 
 @dataclass(frozen=True)
-class _Leaf:
+class Leaf:
     root: str
     steps: tuple[Step, ...]
 
@@ -71,7 +71,7 @@ def differences(pair: Pair, wanted: int, budget: int) -> tuple[int, Findings] | 
     tried = 0
     for combination in islice(cases([pool] * len(leaves)), limit):
         tried += 1
-        values = _build(leaves, [value.py for value in combination])
+        values = build(leaves, [value.py for value in combination])
         try:
             old = evaluate_concrete(pair.old, values, {})
             new = evaluate_concrete(pair.new, values, {})
@@ -88,14 +88,24 @@ def differences(pair: Pair, wanted: int, budget: int) -> tuple[int, Findings] | 
     return tried, findings
 
 
-def _searchable(pair: Pair) -> list[_Leaf] | None:
+def _searchable(pair: Pair) -> list[Leaf] | None:
     """Return the names and paths to give values to, or None if not searchable."""
-    leaves: dict[str, _Leaf] = {}
     for condition in (pair.old, pair.new):
         tree = condition.tree
         if next(unknown_calls(tree), None) is not None or not _plain_identity(tree):
             return None
-        for leaf in _leaves(tree):
+    return leaves_of(pair)
+
+
+def leaves_of(pair: Pair) -> list[Leaf] | None:
+    """Return each name and path of constant steps that gets a value of its own.
+
+    None if one value would have to be both a leaf and an object, or an object
+    would need both attributes and keys.
+    """
+    leaves: dict[str, Leaf] = {}
+    for condition in (pair.old, pair.new):
+        for leaf in _leaves(condition.tree):
             if leaf is None:
                 return None
             leaves[leaf.text] = leaf
@@ -136,7 +146,7 @@ def _is_singleton(node: ast.expr) -> bool:
     )
 
 
-def _leaves(node: ast.AST) -> Iterator[_Leaf | None]:
+def _leaves(node: ast.AST) -> Iterator[Leaf | None]:
     """Yield each name or path of constant steps, or None for one that can't be built."""
     chain = _chain(node)
     if chain is not None:
@@ -144,7 +154,7 @@ def _leaves(node: ast.AST) -> Iterator[_Leaf | None]:
         if root in _FIXED or any(step in _FIXED for _, step in steps):
             yield None
         else:
-            yield _Leaf(root, steps)
+            yield Leaf(root, steps)
         return
     if isinstance(node, ast.Call):
         children: list[ast.AST] = [*node.args, *node.keywords]
@@ -230,7 +240,7 @@ def _small(value: object) -> bool:
     return value is None or isinstance(value, (bool, float))
 
 
-def _build(leaves: Sequence[_Leaf], chosen: Sequence[object]) -> dict[str, object]:
+def build(leaves: Sequence[Leaf], chosen: Sequence[object]) -> dict[str, object]:
     """Return the value of each root, with each leaf set to its own fresh copy."""
     roots: dict[str, object] = {}
     for leaf, value in zip(leaves, chosen, strict=True):

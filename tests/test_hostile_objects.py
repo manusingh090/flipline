@@ -18,12 +18,13 @@ The outcome is the truth value of the result, or the type name of the error, as 
   other class agrees on both sides, with `y` and `z` in every mix.
 """
 
+import ast
 from collections.abc import Mapping
 from itertools import product
 from pathlib import Path
 
 import pytest
-from support import check
+from support import ODD_NOTE, check
 
 
 class AlwaysEqual:
@@ -225,10 +226,57 @@ def plain_python(condition: str, kind: type, others: Mapping[str, bool]) -> str:
         return type(error).__name__
 
 
+# SPEC 5.4: the five kinds of stand-in that a SAME is tried with, in concrete mode,
+# for one name at a time while the others are True or False. `ChangingTruth` is
+# left out on purpose, and so are the classes that only bend `==` the other way, the
+# order or `len()`.
+FIVE_KINDS: list[type] = [
+    AlwaysEqual,
+    EqualityRaises,
+    EqualAndUnequal,
+    ArrayLike,
+    TruthRaises,
+]
+
+
+def names_in(*conditions: str) -> list[str]:
+    found = {
+        node.id
+        for condition in conditions
+        for node in ast.walk(ast.parse(condition, mode="eval"))
+        if isinstance(node, ast.Name)
+    }
+    return sorted(found - {"bool", "len"})
+
+
+def outcome_with(condition: str, scope: Mapping[str, object]) -> str:
+    try:
+        return str(bool(eval(condition, {}, dict(scope))))
+    except Exception as error:  # noqa: BLE001 - any error is a valid outcome
+        return type(error).__name__
+
+
+def broken_by_a_stand_in(old: str, new: str) -> bool:
+    """Whether one of the five kinds, in place of one name, tells the sides apart."""
+    names = names_in(old, new)
+    for kind, name in product(FIVE_KINDS, names):
+        others = [other for other in names if other != name]
+        for answers in product((True, False), repeat=len(others)):
+            scope = {name: kind(), **dict(zip(others, answers, strict=True))}
+            # A new object for each side, as each side would be run on its own.
+            again = {**scope, name: kind()}
+            if outcome_with(old, scope) != outcome_with(new, again):
+                return True
+    return False
+
+
 def assert_same(old: str, new: str, cwd: Path) -> None:
     result = check(old, new, cwd=cwd, verdict="SAME")
     # No unknown call or opaque part: the answer rests on the value model alone.
     assert result.data["assumptions"] == []
+    noted = broken_by_a_stand_in(old, new)
+    assert (ODD_NOTE in result.data["notes"]) == noted, result.data["notes"]
+    assert (f"  note: {ODD_NOTE}" in result.text.out.splitlines()) == noted
 
 
 def assert_agree(old: str, new: str, kind: type) -> None:
@@ -241,6 +289,7 @@ def assert_agree(old: str, new: str, kind: type) -> None:
 def test_same_holds_for_these_hostile_objects(
     tmp_path: Path, old: str, new: str
 ) -> None:
+    assert not broken_by_a_stand_in(old, new)
     assert_same(old, new, tmp_path)
     for kind in HOSTILE:
         assert_agree(old, new, kind)
@@ -250,6 +299,10 @@ def test_same_holds_for_these_hostile_objects(
 def test_same_fails_for_some_hostile_objects(
     tmp_path: Path, old: str, new: str, broken_by: dict[type, tuple[str, str]]
 ) -> None:
+    # The note (5.4) comes with the pairs that one of the five kinds breaks; a pair
+    # broken only by `ChangingTruth` gets none.
+    noted = any(kind in FIVE_KINDS for kind in broken_by)
+    assert broken_by_a_stand_in(old, new) == noted
     assert_same(old, new, tmp_path)
     for kind, expected in broken_by.items():
         assert expected[0] != expected[1]

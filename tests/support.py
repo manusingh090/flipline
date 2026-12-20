@@ -49,6 +49,13 @@ NUMBER_NOTE = (
     "holds for int, float and bool, not checked for complex, Decimal or Fraction"
 )
 
+# SPEC 5.4: the note of a SAME verdict that one of Flipline's five stand-in objects,
+# with their own == or truth value, would make the two conditions answer apart.
+ODD_NOTE = (
+    "holds for built-in values, not for objects with their own == or truth value,"
+    " such as NumPy arrays"
+)
+
 # SPEC 5.4: a DIFFERENT found by trying real values before MAYBE says so, in the words
 # of matrix rows 18, 28, 30 and 94.
 TRIED_NOTE = "found by trying values"
