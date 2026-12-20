@@ -120,16 +120,16 @@ Every other guarantee with its tests, and the assumptions Flipline prints, are i
 
 Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, pytest, Flask, Black, httpx, Requests and Scrapy) and compared the 908 conditions that changed. What that shows:
 
-![Answers for 908 changed conditions: MAYBE 636, DIFFERENT 212, UNSUPPORTED 54, SAME 6, UNKNOWN 0](docs/images/real-commits.svg)
+![Answers for 908 changed conditions: MAYBE 494, DIFFERENT 351, UNSUPPORTED 54, SAME 9, UNKNOWN 0](docs/images/real-commits.svg)
 
 - **A quarter can be decided completely.** 23.7% have no unknown part, so the answer is a definite `SAME` or `DIFFERENT`. None of them went over the budget.
-- **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`, so Flipline answers `MAYBE` and prints what it assumed: 70% of all the answers.
-- **Every difference is real.** 212 answers were `DIFFERENT`, and plain Python confirmed all 212 with `--verify`.
+- **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`. Without a call, Flipline first tries real values, which found 139 differences. Otherwise it answers `MAYBE` and prints what it assumed: 54% of all the answers.
+- **Every difference is real.** 351 answers were `DIFFERENT`, and plain Python confirmed all 351 with `--verify`.
 - **Little is refused.** Only 5.9% were `UNSUPPORTED`, mostly generator expressions and `:=`.
 
 So `check` and `blame` are the precise tools, and `diff` is a list of what to look at. The tables and the command are under [Numbers](#numbers).
 
-Three more of the 212 confirmed changes, besides Django's above. A difference is not always a bug: these were intended.
+Three more of the 351 confirmed changes, besides Django's above. A difference is not always a bug: these were intended.
 
 | Project | Commit | Before | After | Input where they differ |
 |---|---|---|---|---|
@@ -241,9 +241,11 @@ Tests: `test_case_62_object_dict_and_list`, `test_case_89_call_answer`.
 
 ## How it works
 
-What is new here: one value per piece of the number line, answers that say what they assume, and inputs that plain Python confirms.
+What is new here: one value per piece of the number line, answers that say what they assume, real values tried before `MAYBE`, and inputs that plain Python confirms.
 
 **One value per piece is enough.** In `age > 18`, every number above 18 gives the same answer. The literals in both conditions cut the number line into a few such pieces, so one value from each piece stands for all of them. Flipline does the same for text, lengths, `None`, missing attributes and keys, and values of the wrong type. It then evaluates both conditions on every combination of these values. If the number of combinations goes over a budget, Flipline still tries the 20,000 simplest ones, unless one name alone has more than 50,000 values, such as an object with 15 attributes: a difference found there is shown as usual, and otherwise the answer is `UNKNOWN`, never `SAME`. A part made only of literals, such as `0`, `1 < 2` or `[] in {1}`, gets the answer Python gives it, including the error. Arithmetic on number literals (`60 * 60`, `2**64`), `float("inf")` and `float("nan")` stand for their value, `x in {}` and `x in set()` are a set without elements, and a step between two literals in a chain (`x < 1 < 2`) is decided at once, after `x` is compared.
+
+**Real values before `MAYBE`.** If the only parts Flipline can't model are ones like `a < b`, `x + y > 10` or `s < "b"`, with no call, it first tries a fixed list of real values, simplest first: 0, 1, -1 and 2, the literals of both conditions and their neighbours, then text, `None`, `NaN`, tuples, lists and dicts. It makes at most 4,000 tries and runs both conditions for real on each. If both answer and disagree, the answer is `DIFFERENT` with that input and the note `found by trying values`; otherwise it stays `MAYBE`. The list never changes, so every computer gives the same answer.
 
 **First-parent history.** `blame` follows the main line, so it shows when an answer changed for the people using that branch, even if the commit was written earlier on another one.
 
@@ -270,7 +272,7 @@ Tried with `z3-solver` 5.5.0, using [docs/z3_comparison.py](docs/z3_comparison.p
 
 To be fair: with a 64-bit float encoding (`Float64`), z3 does find `age = NaN`. The point is that someone must first write Python's rules into the encoding. The installed `z3` package takes 22 MB; Flipline's source is 170 KB with no dependencies.
 
-A solver can do what Flipline cannot: it can prove that two conditions agree for every value of the types it models, and it handles arithmetic on variables and comparisons between two variables, which Flipline treats as fixed yes/no answers.
+A solver can do what Flipline cannot: it can prove that two conditions agree for every value of the types it models, also with arithmetic on variables and comparisons between two variables. Flipline finds a difference there only if one of the values it tries shows it, and its `SAME` still rests on the assumption it prints.
 
 ## Edge cases
 
@@ -292,7 +294,7 @@ All of them, with every test, are in the [table of edge cases](docs/TESTS.md#edg
 ## Not handled
 
 - Whether code ever reaches a condition (earlier `elif`s, reassigned variables). Test: `test_not_handled_reachability_is_not_checked`.
-- Comparing two variables, arithmetic on variables, text ordering, substring `in` and similar parts in `check` and `diff`. They are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE`. `blame` evaluates them for real. Tests: `test_case_17_mirrored_opaque_part`, `test_case_18_arithmetic_is_opaque`, `test_case_28_text_ordering_is_opaque`, `test_case_30_substring_is_opaque`, `test_case_107_opaque_parts_are_evaluated`.
+- Comparing two variables, arithmetic on variables, text ordering, substring `in` and similar parts in `check` and `diff`. A difference is found only if a tried value shows it (`a < b` against `a <= b` is `DIFFERENT` for `a=0, b=0`); otherwise they are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE`. `blame` evaluates them for real. Tests: `test_case_17_mirrored_opaque_part`, `test_case_18_arithmetic_found_by_trying`, `test_case_28_text_ordering_found_by_trying`, `test_case_30_substring_found_by_trying`, `test_case_107_opaque_parts_are_evaluated`.
 - Custom objects with their own `==` or truth value, and values outside the value model. For example, `x != None` against `x is not None` is `SAME`, but a NumPy array with several elements raises `ValueError` for the first one. Tests: `test_not_handled_custom_equality_can_make_same_wrong`, and the pairs in `tests/test_hostile_objects.py`.
 - A value compared with a number or text that also has attributes or keys in the same pair (`x > 0 and x.real == 5`) is `UNSUPPORTED`, because no value in the model is both. Test: `test_case_115_number_or_text_with_steps`.
 - Unknown calls that raise, have side effects, or return different answers on repeated calls. Test: `test_not_handled_unknown_calls_that_raise_or_change_their_answer`.
@@ -306,7 +308,7 @@ All of them, with every test, are in the [table of edge cases](docs/TESTS.md#edg
 - Arithmetic on literals that raises outside a comparison (`x or 1 / 0`) or is too large to compute (`9**9**9`) is treated as a fixed yes/no without error, although `1 / 0` always fails. In a comparison, `x == 1 / 0` gives its `ZeroDivisionError`. Tests: `test_not_handled_arithmetic_on_literals`, `test_comparison_with_a_raising_literal_gives_its_error`.
 - Conditions rewritten so much that their texts are less than 0.6 alike, unless they have the same parts in another order or are the only ones left and share a part: `diff` lists them as removed and added, and `blame` says `possibly rewritten`. Tests: `test_not_handled_conditions_rewritten_beyond_pairing`, `test_a_rewritten_condition_names_what_it_may_come_from`.
 - Over the budget, nothing is tried if one name alone has more than 50,000 values, such as an object with 15 attributes: the answer is `UNKNOWN`. Test: `test_over_budget_nothing_is_tried_for_a_very_long_list`.
-- Membership in a dict, a text or a list of lists (`x in {"a": 1}`, `x in ""`, `x in [[]]`), and `x == []`: each is treated as one fixed yes/no answer, so the result is `SAME` with that assumption printed, or `MAYBE`. Test: `test_not_handled_parts_treated_as_a_fixed_answer`.
+- Membership in a dict, a text or a list of lists (`x in {"a": 1}`, `x in ""`, `x in [[]]`), and `x == []`: each is treated as one fixed yes/no answer unless a tried value shows a difference, so `x in ""` against `x == ""` is `MAYBE`, although the two agree whenever both answer. Tests: `test_not_handled_parts_treated_as_a_fixed_answer`, `test_not_handled_parts_found_by_trying`.
 
 What Flipline prints for each of the last ones is in [docs/TESTS.md](docs/TESTS.md#not-handled-the-real-output-of-each).
 
@@ -315,7 +317,7 @@ What Flipline prints for each of the last ones is in [docs/TESTS.md](docs/TESTS.
 Measured on 19 and 20 December 2026; each number's command, and the tables, are in [docs/TESTS.md](docs/TESTS.md#numbers).
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 -m pytest -m slow`): no wrong answer after the one fixed as row 121. They run in 20 parts. One of them, `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"` (7,500 pairs), takes about 3 minutes on a laptop, and CI runs that part on every push to `main`; all 20 can be started by hand.
-- **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 212 `DIFFERENT` answers (`python3 scripts/real_world.py --verify`).
+- **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 351 `DIFFERENT` answers, 139 of them found by trying values (`python3 scripts/real_world.py --verify`).
 - **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,322 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the three tests with a time limit, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
@@ -344,6 +346,8 @@ jobs:
           # 2, 3 and 4 mean "cannot tell"; 64 and above are errors.
           [ "$code" -ne 1 ] && [ "$code" -lt 64 ]
 ```
+
+Since Flipline tries real values for parts such as `a < b` before it says `MAYBE`, this step fails on more pull requests than a check of the model alone would. Each failure comes with an input that shows the difference.
 
 ## How AI tools were used
 
