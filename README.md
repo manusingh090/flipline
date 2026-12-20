@@ -81,7 +81,7 @@ pip install -e ".[test]"
 python3 -m pytest
 ```
 
-That is over 1,800 tests: 2 to 3 minutes in CI, and 8 and a half on a Windows laptop. pytest prints a dot for each test as it goes.
+That is over 2,100 tests: 2 to 3 minutes in CI, and 5 to 9 minutes on a Windows laptop, depending on what else it is doing. pytest prints a dot for each test as it goes.
 
 `.[test]` installs only `pytest` and `hypothesis`; `.[dev]` adds the linters and `coverage` that CI uses. `python3 scripts/check_all.py` runs the tests and every other check (linters, README examples, the playground bundle, planted bugs) and prints one line for each.
 
@@ -114,7 +114,7 @@ Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, p
 
 ![Answers for 908 changed conditions: MAYBE 636, DIFFERENT 212, UNSUPPORTED 54, SAME 6, UNKNOWN 0](docs/images/real-commits.svg)
 
-- **A quarter can be decided completely.** 23.7% have no unknown part, so the answer is `SAME`, `DIFFERENT` or, for a few, over budget.
+- **A quarter can be decided completely.** 23.7% have no unknown part, so the answer is a definite `SAME` or `DIFFERENT`. None of them went over the budget.
 - **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`, so Flipline answers `MAYBE` and prints what it assumed: 70% of all the answers.
 - **Every difference is real.** 212 answers were `DIFFERENT`, and plain Python confirmed all 212 with `--verify`.
 - **Little is refused.** Only 5.9% were `UNSUPPORTED`, mostly generator expressions and `:=`.
@@ -207,6 +207,19 @@ Flipline shows the simplest input it finds, and to Python `False` is simpler tha
 
 See [the Celery story](#the-celery-story) above. `--case` gives the input, and `--rev` the revision that the line number refers to.
 
+`--case` takes one `name=value` for each name in the condition, separated by commas:
+
+| The condition uses | Write |
+|---|---|
+| a number, a text, `None` | `age=18, role="admin", owner=None` |
+| an attribute, `user.age` | `user=N(age=18)`, where `N(...)` is an object with these attributes |
+| a key, `data["event"]` | `data={"event": "push"}` |
+| a list | `tags=["a", "b"]` |
+| `NaN` or infinity | `age=float("nan")`, `age=float("inf")` |
+| a call, `is_valid(x)` | `is_valid(x)=True`: its answer, since Flipline never runs it |
+
+Tests: `test_case_62_object_dict_and_list`, `test_case_89_call_answer`.
+
 ### Answers and exit codes
 
 | Answer | Meaning | Exit code |
@@ -285,11 +298,11 @@ What Flipline prints for each of the last ones is in [docs/TESTS.md](docs/TESTS.
 
 ## Numbers
 
-Measured on 19 December 2026; each number's command, and the tables, are in [docs/TESTS.md](docs/TESTS.md#numbers).
+Measured on 19 and 20 December 2026; each number's command, and the tables, are in [docs/TESTS.md](docs/TESTS.md#numbers).
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 -m pytest -m slow`): no wrong answer after the one fixed as row 121. They run in 20 parts. One of them, `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"` (7,500 pairs), takes 140 s on a laptop, and CI runs that part on every push to `main`; all 20 can be started by hand.
 - **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 212 `DIFFERENT` answers (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the over 1,800 tests take 2 to 3 minutes in CI and 8 and a half on a Windows laptop.
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the over 2,100 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the one test with a time limit of a second, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
 
