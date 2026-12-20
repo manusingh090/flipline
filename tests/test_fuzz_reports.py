@@ -720,6 +720,111 @@ def check_report(
     check_notes(old, new, verdict.notes, shown, fixed, cut)
 
 
+FOUND = "found by trying values"  # the note on a `DIFFERENT` of SPEC.md 5.4
+
+
+def check_tried(old: str, new: str, verdict, max_witnesses: int) -> None:
+    """A `DIFFERENT` that real values showed before `MAYBE` (SPEC.md 5.4).
+
+    Values are tried only where no unknown call is, and count only where both
+    conditions answer. Their list and order are Flipline's own, so of the labels
+    only what the values themselves decide is checked.
+    """
+    assert list(verdict.notes) == [FOUND], verdict.notes
+    assert not oracle.unknown_calls(old, new), oracle.unknown_calls(old, new)
+    assert not oracle.loose_identities(old, new), oracle.loose_identities(old, new)
+    assert not oracle.mixed_names(old, new), oracle.mixed_names(old, new)
+    assert not verdict.assumptions, verdict.assumptions
+    assert 1 <= len(verdict.witnesses) <= max_witnesses
+    assert verdict.witness == verdict.witnesses[0]
+    listed = {_listed(value) for value in oracle.tried_values(old, new)}
+    steps = references(old, new)
+    shown = set()
+    for witness in verdict.witnesses:
+        replays = tuple(sorted((name, v.replay) for name, v in witness.values.items()))
+        assert replays not in shown, f"shown twice: {replays}"
+        shown.add(replays)
+        values = {name: oracle.rebuild(replay) for name, replay in replays}
+        for name, value in values.items():
+            check_listed(value, steps.get(name, {}), name, listed)
+        for text in (old, new):
+            outcome = oracle.real_outcome(text, values)
+            assert outcome.error is None, f"{text} raises {outcome.error}: {values}"
+        possible = tried_labels(old, new, values)
+        assert witness.label in possible, f"{witness.label!r}, not {possible}: {values}"
+
+
+def _listed(value: object) -> tuple[str, str]:
+    """Tells apart `0`, `0.0` and `False`, and finds NaN again."""
+    return type(value).__name__, repr(value)
+
+
+def references(old: str, new: str) -> dict:
+    """The steps that the pair takes below each name, as a tree."""
+    found: dict = {}
+    for text in (old, new):
+        for node in ast.walk(_tree(text.strip())):
+            reference = oracle.path(node)
+            if reference:
+                below = found.setdefault(reference[0], {})
+                for _, step in reference[1]:
+                    below = below.setdefault(step, {})
+    return found
+
+
+def check_listed(value: object, below: dict, where: str, listed: set) -> None:
+    """A value from the list of SPEC.md 5.4, or an object or dict holding them
+    where the pair looks up attributes or keys."""
+    if below and isinstance(value, dict | SimpleNamespace):
+        items = value if isinstance(value, dict) else vars(value)
+        for step, child in items.items():
+            if step in below:
+                check_listed(child, below[step], f"{where}[{step!r}]", listed)
+        return
+    assert _listed(value) in listed, f"{where} = {value!r} is not on the list of 5.4"
+
+
+def tried_labels(old: str, new: str, values: Values) -> set[str]:
+    """Section 5.5 where both conditions answer, so rule 1 cannot match.
+
+    Rules 2 to 4 read the values alone. Which comparison differs (rule 5) and
+    which references are used alone (rule 6) are left open here.
+    """
+    lacking = lacks_a_step(old, new, values)
+    if lacking:
+        return {MISSING}
+    found = set() if lacking is False else {MISSING}
+    if contains(values, oracle.is_nan):
+        return found | {NAN}
+    if contains(values, oracle.is_fraction):
+        return found | {FRACTION}
+    return found | {MEMBERSHIP, TRUTHINESS, BOUNDARY}
+
+
+def lacks_a_step(old: str, new: str, values: Values) -> bool | None:
+    """Whether the values lack an attribute or key that the pair looks up.
+
+    Read as `missing` reads it: certainly where an object or dict lacks it, and
+    maybe below anything else, such as `None`. Lists are no dicts here.
+    """
+    answer: bool | None = False
+    for text in (old, new):
+        for node in ast.walk(_tree(text.strip())):
+            reference = oracle.path(node)
+            if not reference or reference[0] not in values:
+                continue
+            value = values[reference[0]]
+            for _, step in reference[1]:
+                if not isinstance(value, dict | SimpleNamespace):
+                    answer = None
+                    break
+                items = value if isinstance(value, dict) else vars(value)
+                if step not in items:
+                    return True
+                value = items[step]
+    return answer
+
+
 # --- each check catches a mistake --------------------------------------------
 
 
@@ -991,3 +1096,69 @@ def test_fixed_values_follow_section_4(text: str, expected: str) -> None:
     (variable,) = oracle.Pair(text, "True").variables.values()
     found = ", ".join(shape(value) for value in fixed_values(variable))
     assert found == expected
+
+
+def tried(
+    old: str, new: str, *found: tuple, notes: tuple = (FOUND,), assumptions=()
+) -> SimpleNamespace:
+    """A made-up `DIFFERENT` found by trying values, its outcomes from Python."""
+    witnesses = []
+    for label, replays in found:
+        values = {name: oracle.rebuild(text) for name, text in replays.items()}
+        said = []
+        for text in (old, new):
+            real = oracle.real_outcome(text, values)
+            error = SimpleNamespace(type_name=real.error)
+            said.append(error if real.error else SimpleNamespace(value=real.value))
+        replayed = {
+            name: SimpleNamespace(replay=text) for name, text in replays.items()
+        }
+        witnesses.append(
+            SimpleNamespace(values=replayed, old=said[0], new=said[1], label=label)
+        )
+    return SimpleNamespace(
+        witness=witnesses[0], witnesses=witnesses, notes=notes, assumptions=assumptions
+    )
+
+
+# Values that real Python answers on both sides, their label, and a wrong one.
+TRIED_LABELLED = [
+    ("x + y > 10", "x > 10", {"x": "1", "y": "10"}, BOUNDARY, FRACTION),
+    ("x + y > 10", "x > 10", {"x": "1.5", "y": "10"}, FRACTION, BOUNDARY),
+    ("x + y > 10", "x > 10", {"x": "11", "y": "float('nan')"}, NAN, FRACTION),
+    ("u.a + 1 > 1 or u.b", "u.a > 5", {"u": "N(a=1)"}, MISSING, BOUNDARY),
+    ("u.a + 1 > 1 or u.b", "u.a > 5", {"u": "N(a=1.5)"}, MISSING, FRACTION),
+    ("k in d", "False", {"k": "0", "d": "[0]"}, MEMBERSHIP, NAN),
+]
+
+
+@pytest.mark.parametrize(("old", "new", "replays", "right", "wrong"), TRIED_LABELLED)
+def test_a_wrong_label_of_a_tried_value_is_caught(
+    old: str, new: str, replays: dict[str, str], right: str, wrong: str
+) -> None:
+    check_tried(old, new, tried(old, new, (right, replays)), 3)
+    with pytest.raises(AssertionError, match="not"):
+        check_tried(old, new, tried(old, new, (wrong, replays)), 3)
+
+
+SUM = ("x + y > 10", "x > 10")
+FIRST_SUM = (BOUNDARY, {"x": "1", "y": "10"})
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "found", "changes"),
+    [
+        (*SUM, [FIRST_SUM], {"notes": ()}),
+        (*SUM, [FIRST_SUM], {"notes": (FOUND, ONLY_FRACTIONS)}),
+        (*SUM, [FIRST_SUM], {"assumptions": ("assumes x + y > 10 gives a yes/no",)}),
+        (*SUM, [FIRST_SUM, FIRST_SUM], {}),  # shown twice
+        ("x + 1 > 2", "x == 'a'", [(BOUNDARY, {"x": "'a'"})], {}),  # one side raises
+        ("x is y", "x == y", [(BOUNDARY, {"x": "1.0", "y": "1"})], {}),
+        ("len(x + y) > 1", "x == y", [(BOUNDARY, {"x": "'a'", "y": "'b'"})], {}),
+    ],
+)
+def test_a_wrong_difference_found_by_trying_values_is_caught(
+    old: str, new: str, found: list, changes: dict
+) -> None:
+    with pytest.raises(AssertionError):
+        check_tried(old, new, tried(old, new, *found, **changes), 3)

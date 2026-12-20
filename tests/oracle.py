@@ -1048,6 +1048,137 @@ def _as_values(node: ast.expr) -> ast.expr:
     return type(node)(**parts)
 
 
+def unknown_calls(old: str, new: str) -> set[str]:
+    """The unknown calls of a pair (section 4.8), also those inside opaque parts.
+
+    Section 3 gives these a meaning, so they are no unknown calls: `len()` of a
+    reference, `bool()` where a yes/no is asked, `float("inf")`, `float("-inf")`
+    and `float("nan")`, and `set()` looked in. `bool` and `set` used as names of
+    the pair make their calls unknown again.
+    """
+    trees = [ast.parse(text.strip(), mode="eval").body for text in (old, new)]
+    bool_calls = not any(is_variable(tree, "bool") for tree in trees)
+    set_calls = not any(map(names_set, trees))
+    found = set()
+    for tree in trees:
+        known = {id(node) for node in _yes_no_bool_calls(tree)} if bool_calls else set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Compare):
+                for op, right in zip(node.ops, node.comparators, strict=True):
+                    if isinstance(op, (ast.In, ast.NotIn)):
+                        known |= (
+                            {id(right)} if is_empty_set(right, set_calls) else set()
+                        )
+        found |= {
+            ast.unparse(node)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and id(node) not in known
+            and _is_unknown_call(node)
+        }
+    return found
+
+
+def _yes_no_bool_calls(node: ast.expr) -> Iterator[ast.expr]:
+    if is_bool_call(node):
+        yield node
+        yield from _yes_no_bool_calls(node.args[0])  # type: ignore[attr-defined]
+    elif isinstance(node, ast.BoolOp):
+        for part in node.values:
+            yield from _yes_no_bool_calls(part)
+    elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        yield from _yes_no_bool_calls(node.operand)
+    elif isinstance(node, ast.IfExp):
+        for part in (node.test, node.body, node.orelse):
+            yield from _yes_no_bool_calls(part)
+
+
+def loose_identities(old: str, new: str) -> set[str]:
+    """Comparisons with `is` or `is not` and no `None`, `True` or `False` beside it.
+
+    Whether two numbers or texts are one object depends on the Python that runs
+    them, while the values tried before `MAYBE` give an answer that does not
+    depend on the computer (SPEC.md 5.4), so they never settle these.
+    """
+    found = set()
+    for text in (old, new):
+        for node in ast.walk(ast.parse(text.strip(), mode="eval")):
+            if not isinstance(node, ast.Compare):
+                continue
+            terms = [node.left, *node.comparators]
+            for left, op, right in zip(terms, node.ops, terms[1:], strict=False):
+                plain = not (_is_singleton(left) or _is_singleton(right))
+                if isinstance(op, (ast.Is, ast.IsNot)) and plain:
+                    found.add(ast.unparse(node))
+    return found
+
+
+def mixed_names(old: str, new: str) -> set[str]:
+    """Names used on their own and with an attribute or key, or with both kinds of
+    step: SPEC.md 5.4 tries no values for such a pair."""
+    uses: dict[str, set[str]] = {}
+    for text in (old, new):
+        tree = ast.parse(text.strip(), mode="eval")
+        called = {
+            id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)
+        }
+        stepped = {
+            id(node.value): "attr" if isinstance(node, ast.Attribute) else "key"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute | ast.Subscript)
+        }
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and id(node) not in called:
+                uses.setdefault(node.id, set()).add(stepped.get(id(node), "alone"))
+    return {name for name, kinds in uses.items() if len(kinds) > 1}
+
+
+# Tried after the pair's own literals, each once (SPEC.md 5.4).
+FIXED_TRIES = (
+    *("", "a", None, False, True, 1.5, math.nan, "b", "ab"),
+    *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
+)
+
+
+def tried_values(old: str, new: str) -> list[object]:
+    """The values that SPEC.md 5.4 tries for names, attributes and keys.
+
+    "Each literal" is read broadly: every literal of section 3 in the pair, and
+    every tuple or list made of them.
+    """
+    found: list[object] = [0, 1, -1, 2]
+    for text in (old, new):
+        for node in ast.walk(ast.parse(text.strip(), mode="eval")):
+            value = _tried_literal(node)
+            if value is None and not _is_singleton(node):
+                continue
+            found.append(value)
+            if is_number(value):
+                found += [value - 1, value + 1]  # type: ignore[operator]
+            elif isinstance(value, tuple | list) and value and is_number(value[-1]):
+                for step in (-1, 1):
+                    found.append(type(value)([*value[:-1], value[-1] + step]))
+            found.append([value])
+    return found + list(FIXED_TRIES)
+
+
+def _tried_literal(node: ast.expr) -> object:
+    if isinstance(node, ast.Tuple | ast.List):
+        items = [_tried_literal(element) for element in node.elts]
+        singles = [_is_singleton(element) for element in node.elts]
+        if all(item is not None or single for item, single in zip(items, singles)):
+            return tuple(items) if isinstance(node, ast.Tuple) else items
+        return None
+    known, value = literal(node)
+    return value if known else None
+
+
+def _is_singleton(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and any(
+        node.value is singleton for singleton in (None, True, False)
+    )
+
+
 def unknown_parts(old: str, new: str) -> set[str]:
     """The unknown calls and opaque parts of a pair, by normalised text."""
     return set(Pair(old, new).unknowns)
