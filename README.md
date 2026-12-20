@@ -6,6 +6,10 @@
 
 `git blame` shows who changed a line. Flipline shows which commit changed the answer.
 
+![The Celery condition in four commits: the answer is False, False, then True from September 2016, and False again from July 2017](docs/images/timeline.png)
+
+*One real Celery condition, one input, four commits. The answer flipped in September 2016 (the bug) and again in July 2017 (the repair). The commit names are Celery's own.*
+
 Flipline reads the `if`, `elif` and `while` conditions of Python code. It checks whether two versions of a condition agree for every value in its model of Python values, and if not, gives an input where they differ that you can run in plain Python.
 
 The tests take their expected answers from real Python, not from what Flipline prints: [`tests/oracle.py`](tests/oracle.py) runs both conditions with `eval` on values it makes up itself, and doesn't import Flipline.
@@ -77,7 +81,7 @@ pip install -e ".[test]"
 python3 -m pytest
 ```
 
-That is over 1,800 tests: 2 to 3 minutes in CI, and 8 and a half on a Windows laptop. pytest prints a dot for each test as it goes.
+That is over 2,100 tests: 2 to 3 minutes in CI, and 5 to 9 minutes on a Windows laptop, depending on what else it is doing. pytest prints a dot for each test as it goes.
 
 `.[test]` installs only `pytest` and `hypothesis`; `.[dev]` adds the linters and `coverage` that CI uses. `python3 scripts/check_all.py` runs the tests and every other check (linters, README examples, the playground bundle, planted bugs) and prints one line for each.
 
@@ -96,6 +100,9 @@ That is over 1,800 tests: 2 to 3 minutes in CI, and 8 and a half on a Windows la
 | `SAME` holds in plain Python for every combination of tricky values: `NaN`, `-0.0`, infinities, `None`, `True`, `""`, `[]`, `{}`, `()`, objects that count as false | `test_same_holds_on_every_tricky_value`, which does not import Flipline's value model, and `test_judge_fuzz` on 14,000 random pairs | `python3 -m pytest tests/test_same_brute_force.py tests/test_judge_fuzz.py` |
 | `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_never_runs_a_call_of_the_condition` | `python3 -m pytest tests/test_verify.py` |
 | The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_a_git_program_in_the_analysed_folder_never_runs` | `python3 -m pytest tests/git -k never_run` |
+| Hostile input gives a clear answer, never a crash | the 63 tests in `tests/test_hostile.py` | `python3 -m pytest tests/test_hostile.py` |
+| The tests notice when the code is wrong | 19 of 19 planted bugs caught | `python3 scripts/planted_bugs.py` |
+| The examples in this README are real output | `scripts/check_readme.py` runs them and compares | `python3 scripts/check_readme.py` |
 
 **Tested, not proven:** `SAME` means that every case in the value model agreed. That the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`). In plain words, `test_candidates_cover_every_behaviour` checks this: for a random condition, every random value that is not in Flipline's list must give the same result as some value in the list. The known exceptions are listed under "Not handled".
 
@@ -104,6 +111,8 @@ Every other guarantee with its tests, the assumptions Flipline prints, and the e
 ## On 4,000 real commits
 
 Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, pytest, Flask, Black, httpx, Requests and Scrapy) and compared the 908 conditions that changed. What that shows:
+
+![Answers for 908 changed conditions: MAYBE 636, DIFFERENT 212, UNSUPPORTED 54, SAME 6, UNKNOWN 0](docs/images/real-commits.svg)
 
 - **A quarter can be decided completely.** 23.7% have no unknown part, so the answer is `SAME`, `DIFFERENT` or, for a few, over budget.
 - **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`, so Flipline answers `MAYBE` and prints what it assumed: 70% of all the answers.
@@ -245,7 +254,7 @@ Tried with `z3-solver` 5.5.0, using [docs/z3_comparison.py](docs/z3_comparison.p
 | `not (age < 18 or banned)` against `age >= 18 and not banned` | `age` as a real number: equal | `DIFFERENT`, `age=NaN` |
 | `x is not None and x.flag` against `x.flag and x is not None` | the parts as booleans: equal | `DIFFERENT`, `AttributeError` for `x=None` |
 
-To be fair: with a 64-bit float encoding (`Float64`), z3 does find `age = NaN`. The point is that someone must first write Python's rules into the encoding. The installed `z3` package takes 22 MB; Flipline's source is 144 KB with no dependencies.
+To be fair: with a 64-bit float encoding (`Float64`), z3 does find `age = NaN`. The point is that someone must first write Python's rules into the encoding. The installed `z3` package takes 22 MB; Flipline's source is 170 KB with no dependencies.
 
 A solver can do what Flipline cannot: it can prove that two conditions agree for every value of the types it models, and it handles arithmetic on variables and comparisons between two variables, which Flipline treats as fixed yes/no answers.
 
@@ -276,11 +285,11 @@ What Flipline prints for each of the last ones is in [docs/TESTS.md](docs/TESTS.
 
 ## Numbers
 
-Measured on 19 December 2026; each number's command, and the tables, are in [docs/TESTS.md](docs/TESTS.md#numbers).
+Measured on 19 and 20 December 2026; each number's command, and the tables, are in [docs/TESTS.md](docs/TESTS.md#numbers).
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 -m pytest -m slow`): no wrong answer after the one fixed as row 121. They run in 20 parts. One of them, `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"` (7,500 pairs), takes 140 s on a laptop, and CI runs that part on every push to `main`; all 20 can be started by hand.
 - **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 212 `DIFFERENT` answers (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the over 1,800 tests take 2 to 3 minutes in CI and 8 and a half on a Windows laptop.
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the over 2,100 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the one test with a time limit of a second, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
 

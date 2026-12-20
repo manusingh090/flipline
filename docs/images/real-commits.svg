@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="332" viewBox="0 0 860 332" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+  <title id="t">Flipline's answers for 908 changed conditions in 4,000 real commits</title>
+  <desc id="d">MAYBE 636, DIFFERENT 212, UNSUPPORTED 54, SAME 6, UNKNOWN 0.</desc>
+  <rect x=".5" y=".5" width="859" height="331" rx="6" fill="#ffffff" stroke="#d3d9da"/>
+  <text x="24" y="38" font-size="18" font-weight="700" fill="#1b2326">212 real differences found, and no guess where Flipline can't know</text>
+  <text x="24" y="62" font-size="13" fill="#566166">Answers for the 908 conditions that changed in 4,000 commits of eight Python projects</text>
+  <path d="M150 94V314" stroke="#d3d9da"/>
+  <text x="138" y="119" text-anchor="end" font-family="ui-monospace, Consolas, Menlo, monospace" font-size="14" font-weight="600" fill="#1b2326">MAYBE</text>
+  <path d="M150 104h396a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-396z" fill="#0b6470"/>
+  <text x="560" y="119" font-size="14" font-weight="600" fill="#1b2326">636 <tspan font-weight="400" fill="#566166">(70.0%)</tspan></text>
+  <text x="150" y="142" font-size="13" fill="#566166">may differ, depends on a part Flipline can't evaluate</text>
+  <text x="138" y="181" text-anchor="end" font-family="ui-monospace, Consolas, Menlo, monospace" font-size="14" font-weight="600" fill="#1b2326">DIFFERENT</text>
+  <path d="M150 166h129.3a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-129.3z" fill="#0b6470"/>
+  <text x="293.3" y="181" font-size="14" font-weight="600" fill="#1b2326">212 <tspan font-weight="400" fill="#566166">(23.3%)  all confirmed by plain Python</tspan></text>
+  <text x="138" y="219" text-anchor="end" font-family="ui-monospace, Consolas, Menlo, monospace" font-size="14" font-weight="600" fill="#1b2326">UNSUPPORTED</text>
+  <path d="M150 204h30a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-30z" fill="#0b6470"/>
+  <text x="194" y="219" font-size="14" font-weight="600" fill="#1b2326">54 <tspan font-weight="400" fill="#566166">(5.9%)  syntax it doesn't handle</tspan></text>
+  <text x="138" y="257" text-anchor="end" font-family="ui-monospace, Consolas, Menlo, monospace" font-size="14" font-weight="600" fill="#1b2326">SAME</text>
+  <path d="M150 242h1.9a1.9 1.9 0 0 1 1.9 1.9v16.2a1.9 1.9 0 0 1 -1.9 1.9h-1.9z" fill="#0b6470"/>
+  <text x="163.8" y="257" font-size="14" font-weight="600" fill="#1b2326">6 <tspan font-weight="400" fill="#566166">(0.7%)  agrees for every value in the model</tspan></text>
+  <text x="138" y="295" text-anchor="end" font-family="ui-monospace, Consolas, Menlo, monospace" font-size="14" font-weight="600" fill="#1b2326">UNKNOWN</text>
+  <text x="160" y="295" font-size="14" font-weight="600" fill="#1b2326">0 <tspan font-weight="400" fill="#566166">(0%)  Flipline could not decide</tspan></text>
+</svg>
