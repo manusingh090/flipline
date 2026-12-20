@@ -287,7 +287,7 @@ The idea for Flipline and the direction of the project are mine. Claude Code wro
 - **The specification.** Every change to `SPEC.md` during the build needed my approval. The commits tagged `[human]` record only those and similar decisions.
 - **Quality and release.** I asked for strict reviews of finished versions, for the long random tests to be run and their findings fixed, and for no merge before the checks pass. I also chose the licence and what to publish.
 
-Flipline was built with Claude Code. The rules the sessions followed are in [docs/WORKING_RULES.md](docs/WORKING_RULES.md), and the plan in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md). Separate sessions had separate roles: builders wrote the code, a test writer wrote the matrix and command tests, an oracle session wrote the fuzz tests, and a reviewer read the result.
+The rules the sessions followed are in [docs/WORKING_RULES.md](docs/WORKING_RULES.md), and the plan in [docs/BUILD_STEPS.md](docs/BUILD_STEPS.md). Separate sessions had separate roles: builders wrote the code, a test writer wrote the matrix and command tests, an oracle session wrote the fuzz tests, and a reviewer read the result.
 
 - The test writer and oracle sessions worked from `SPEC.md` in folders without `src/`. One exception: a two-line fix in `tests/oracle.py` was made by a session that had read the code.
 - `--verify`, the playground and their tests, and the hostile-input and realistic tests, were written by one session that had read the code.
