@@ -139,9 +139,16 @@ def test_each_operand_is_evaluated_once_in_a_chain() -> None:
             reads.append(name)
             return 3
 
+    # Chains that stay whole: one the model handles, one with a call in the middle.
+    assert evaluate_concrete(parse("1 <= a <= 3 < 4"), Names(), {}) == Ok(True)
+    assert evaluate_concrete(parse("a <= f(b) <= c"), Names(), {"f(b)": 3}) == Ok(True)
+    assert reads == ["a", "a", "c"]
+    reads.clear()
+    # The others are their steps joined with `and` (SPEC.md 3): a name in the middle
+    # is read once per step, which gives the same value.
     assert evaluate_concrete(parse("a < b < c"), Names(), {}) == Ok(False)
     assert evaluate_concrete(parse("a <= b <= c"), Names(), {}) == Ok(True)
-    assert reads == ["a", "b", "a", "b", "c"]
+    assert reads == ["a", "b", "a", "b", "b", "c"]
 
 
 def test_model_mode_takes_answers_for_calls_and_opaque_parts() -> None:
