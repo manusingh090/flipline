@@ -20,7 +20,7 @@ DIFFERENT (boundary)
   verified: OK, Python gives True and False
 ```
 
-**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs 2,322 tests: 9 minutes on a Windows laptop from a fresh clone, 2 to 3 minutes in CI ([more](#five-minute-tour)).
+**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs 2,421 tests: 9 minutes on a Windows laptop from a fresh clone, 2 to 3 minutes in CI ([more](#five-minute-tour)).
 
 ![The Celery condition in four commits: the answer is False, False, then True from September 2016, and False again from July 2017](docs/images/timeline.png)
 
@@ -80,7 +80,7 @@ To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both
 
 1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime.
 
-Test command, from a clean checkout: `python3 scripts/test.py`, as above. It makes `.venv` if it is missing, installs `.[test]` into it, runs pytest with your arguments and ends with its exit code. The long random runs are left out because they are slow: `--all` runs all 2,342 tests, and its 20 random parts add about 50 minutes on the laptop (their times added up). By hand:
+Test command, from a clean checkout: `python3 scripts/test.py`, as above. It makes `.venv` if it is missing, installs `.[test]` into it, runs pytest with your arguments and ends with its exit code. The long random runs are left out because they are slow: `--all` runs all 2,441 tests, and its 20 random parts add about 50 minutes on the laptop (their times added up). By hand:
 
 ```
 python3 -m venv .venv
@@ -318,7 +318,7 @@ Measured on 19 and 20 December 2026; each number's command, and the tables, are 
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 -m pytest -m slow`): no wrong answer after the one fixed as row 121. They run in 20 parts. One of them, `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"` (7,500 pairs), takes about 3 minutes on a laptop, and CI runs that part on every push to `main`; all 20 can be started by hand.
 - **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 351 `DIFFERENT` answers, 139 of them found by trying values (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,322 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,421 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the three tests with a time limit, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
 
