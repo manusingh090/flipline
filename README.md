@@ -122,7 +122,15 @@ Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, p
 
 So `check` and `blame` are the precise tools, and `diff` is a list of what to look at. The tables and the command are under [Numbers](#numbers).
 
-More confirmed changes, and the counts for each project, are in [docs/TESTS.md](docs/TESTS.md#numbers). A difference is not always a bug: many were intended.
+Three of the confirmed changes, as Flipline reports them:
+
+| Commit | Before | After | Input where they differ |
+|---|---|---|---|
+| Django `4996eaa7b5` | `batch_size is not None and batch_size < 0` | `batch_size is not None and batch_size <= 0` | `batch_size=False`, which counts as `0` |
+| Celery `b32915afe` | `self.host and self.port` | `self.host and self.port and (self.port != 8091)` | `self=N(host=True, port=8091)` |
+| pytest `32f60ccfe` | `len(data) != 24` | `len(data) != 16` | `data="aaaaaaaaaaaaaaaa"` (16 letters) |
+
+A difference is not always a bug: these three, like many others, were intended. The counts for each project are in [docs/TESTS.md](docs/TESTS.md#numbers).
 
 ## What the answers promise
 
