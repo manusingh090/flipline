@@ -85,6 +85,9 @@ def test_several_witnesses_are_all_real() -> None:
         ("x and x.a < y", "x and x.a <= y", "MAYBE"),  # `x` with its own `x.a`
         ('d.a < d["a"]', 'd.a <= d["a"]', "MAYBE"),  # attribute and key on one name
         ("x.__class__ < y", "x.__class__ <= y", "MAYBE"),
+        # `items[-1]` is a constant key, as `items[1]` is.
+        ("items < items[-1] < 0", "not (items < items[-1] < 0)", "MAYBE"),
+        ("items < items[1] < 0", "not (items < items[1] < 0)", "MAYBE"),
     ],
 )
 def test_no_difference_is_claimed(old: str, new: str, kind: str) -> None:
@@ -188,3 +191,8 @@ def test_hostile_pairs_finish(old: str, new: str, kind: str) -> None:
     start = time.perf_counter()
     assert check(old, new).kind == kind
     assert time.perf_counter() - start < 20
+
+
+def test_a_negative_index_is_a_key_of_its_own() -> None:
+    verdict = found("d[-1] < m", "d[-1] <= m")
+    assert shown(verdict) == {"d": "{-1: 0}", "m": "0"}
