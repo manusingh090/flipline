@@ -10,9 +10,12 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from git_support import Repo
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from flipline import compare
 from flipline.cli import main
@@ -221,3 +224,148 @@ def test_emitted_test_passes_without_flipline(tmp_path: Path) -> None:
     )
     assert done.returncode == 0, done.stdout
     assert "1 passed" in done.stdout
+
+
+# --- random pairs, answered by plain Python ----------------------------------------
+
+# Names that the replay doesn't use itself (6.3: `N`, `F` and `r`).
+NAMES = ("x", "y", "z")
+
+# (value, replay text): the test makes the inputs, not Flipline.
+VALUES = st.sampled_from(
+    [
+        (0, "0"),
+        (1, "1"),
+        (-2, "-2"),
+        (2.5, "2.5"),
+        (float("nan"), 'float("nan")'),
+        (float("inf"), 'float("inf")'),
+        ("", '""'),
+        ("a", '"a"'),
+        (None, "None"),
+        (True, "True"),
+        (False, "False"),
+        ([], "[]"),
+        ({"a": 1}, '{"a": 1}'),
+    ]
+)
+
+
+@st.composite
+def inputs(draw: st.DrawFn) -> tuple[object, str]:
+    if draw(st.integers(0, 3)) == 0:
+        inner, text = draw(VALUES)
+        if draw(st.booleans()):
+            return SimpleNamespace(a=inner), f"N(a={text})"
+        return SimpleNamespace(), "N()"
+    return draw(VALUES)
+
+
+LITERALS = ["0", "1", "2.5", "-2", '"a"', '""', "None", "True", "(1, 2)", '["a"]']
+
+
+@st.composite
+def atoms(draw: st.DrawFn) -> str:
+    name = draw(st.sampled_from(NAMES))
+    if draw(st.booleans()):
+        name += ".a"
+    kind = draw(st.integers(0, 4))
+    if kind == 0:
+        return name
+    if kind == 1:
+        op = draw(st.sampled_from(["<", "<=", ">", ">=", "==", "!="]))
+        return f"{name} {op} {draw(st.sampled_from(LITERALS[:7]))}"
+    if kind == 2:
+        op = draw(st.sampled_from(["in", "not in"]))
+        return f"{name} {op} {draw(st.sampled_from(LITERALS[-2:]))}"
+    if kind == 3:
+        return f"{name} {draw(st.sampled_from(['is', 'is not']))} None"
+    return f"{name} {draw(st.sampled_from(['<', '==']))} {draw(st.sampled_from(NAMES))}"
+
+
+def random_conditions() -> st.SearchStrategy[str]:
+    return st.recursive(
+        atoms(),
+        lambda inner: st.one_of(
+            inner.map(lambda c: f"not ({c})"),
+            st.tuples(inner, st.sampled_from([" and ", " or "]), inner).map(
+                lambda t: f"({t[0]}){t[1]}({t[2]})"
+            ),
+        ),
+        max_leaves=4,
+    )
+
+
+def plain_outcome(condition: str, scope: dict[str, object]) -> Outcome:
+    try:
+        return Ok(bool(eval(condition, {}, dict(scope))))
+    except Exception as error:  # noqa: BLE001 - any error is a valid outcome
+        return Err(type(error).__name__)
+
+
+def changed(answer: Outcome, how: int) -> Outcome:
+    """Another answer: the opposite one, an error for an answer, or the reverse."""
+    if isinstance(answer, Ok):
+        return Err("KeyError") if how == 0 else Ok(not answer.value)
+    return Ok(how == 0)
+
+
+def verify_random_pairs(examples: int) -> None:
+    template = check("age > 18", "age >= 18").witness
+    assert template is not None
+
+    @settings(
+        max_examples=examples,
+        derandomize=True,
+        deadline=None,
+        database=None,
+        suppress_health_check=list(HealthCheck),
+    )
+    @given(
+        random_conditions(),
+        random_conditions(),
+        st.tuples(inputs(), inputs(), inputs()),
+        st.integers(0, 1),
+        st.booleans(),
+    )
+    def run(
+        old: str,
+        new: str,
+        drawn: tuple[tuple[object, str], ...],
+        how: int,
+        change_old: bool,
+    ) -> None:
+        scope = {name: value for name, (value, _) in zip(NAMES, drawn, strict=True)}
+        used = {node for node in NAMES if node in old + " " + new}
+        values = {
+            name: Value(None, text, 0)
+            for name, (_, text) in zip(NAMES, drawn, strict=True)
+            if name in used
+        }
+        answers = plain_outcome(old, scope), plain_outcome(new, scope)
+        true = replace(template, values=values, old=answers[0], new=answers[1])
+        result = verify_witness(old, new, true)
+        # 5.8: the printed answers must equal the reported ones and must differ.
+        assert result.ok == (answers[0] != answers[1]), (old, new, values, result)
+        if answers[0] == answers[1]:
+            assert "both give" in result.detail, result
+        wrong = (
+            (changed(answers[0], how), answers[1])
+            if change_old
+            else (answers[0], changed(answers[1], how))
+        )
+        assert wrong != answers
+        tampered = replace(template, values=values, old=wrong[0], new=wrong[1])
+        refused = verify_witness(old, new, tampered)
+        assert not refused.ok, (old, new, values, wrong, refused)
+
+    run()
+
+
+def test_verify_accepts_the_true_answers_of_random_pairs() -> None:
+    verify_random_pairs(30)
+
+
+@pytest.mark.slow
+def test_verify_accepts_the_true_answers_of_random_pairs_at_length() -> None:
+    verify_random_pairs(600)
