@@ -2,6 +2,7 @@ import ast
 import importlib.util
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType
 
@@ -149,3 +150,89 @@ def test_a_flipline_from_elsewhere_is_installed_over(
 
     monkeypatch.setattr(subprocess, "run", run)
     assert not script.installed(python)
+
+
+def node_ids(arguments: list[str]) -> list[str]:
+    listed = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+        + ["--collect-only", *arguments],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return [line for line in listed.stdout.splitlines() if "::" in line]
+
+
+def test_every_test_runs_exactly_once(script: ModuleType) -> None:
+    # The files come from the folder, so a new one can't be forgotten; the runs
+    # side by side and the run alone together hold what one pytest collects.
+    jobs, alone = script.plan(script.test_files())
+    with ThreadPoolExecutor(8) as pool:
+        lists = list(pool.map(node_ids, [[], alone, *(job.arguments for job in jobs)]))
+    everything, *parts = lists
+    planned = [node for part in parts for node in part]
+    assert len(everything) > 2_000
+    assert sorted(planned) == sorted(everything)
+
+
+def test_tests_that_check_time_run_alone(script: ModuleType) -> None:
+    jobs, alone = script.plan(script.test_files())
+    assert "tests/test_hostile.py" in alone  # its fixture checks the time
+    assert "tests/test_matrix.py::test_case_108_speed" in alone
+    assert (
+        "tests/unit/test_parse.py::test_case_50_a_million_characters_is_rejected_instantly"
+        in alone
+    )
+    # It only prints how long it took.
+    assert not [test for test in alone if "test_judge_fuzz" in test]
+    labels = [job.label for job in jobs]
+    assert labels[:3] == [
+        "tests/test_fuzz.py (part)",
+        "tests/test_fuzz.py",
+        "tests/test_cli.py",
+    ]
+    assert "tests/unit" in labels
+    assert not [label for label in labels if label.startswith("tests/unit/")]
+
+
+def test_a_longer_name_goes_with_the_shorter(script: ModuleType) -> None:
+    # --deselect leaves out every test whose name starts with the one given.
+    tests = ["f.py::test_a", "f.py::test_ab", "f.py::test_b"]
+    assert script.with_longer_names(["f.py::test_a"], tests) == tests[:2]
+
+
+def test_the_counts_and_the_total(script: ModuleType) -> None:
+    line = "1 failed, 996 passed, 9 deselected, 3 warnings in 49.81s"
+    assert script.counts("....\n" + line + "\n") == {"failed": 1, "passed": 996}
+    assert script.counts("no summary") == {}
+    assert (
+        script.collected("2481/2502 tests collected (21 deselected) in 1.21s") == 2481
+    )
+    assert script.collected("7 tests collected in 0.1s") == 7
+    found = {"passed": 2480, "skipped": 1}
+    assert script.total(found, 144.2) == "2,480 passed, 1 skipped in 2 min 24 s"
+    assert script.total({"passed": 3}, 9.6) == "3 passed in 10 s"
+
+
+def test_without_arguments_the_files_run_side_by_side(
+    script: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_python(script)
+    monkeypatch.setattr(script, "installed", lambda _: True)
+    runs = []
+
+    def run_files(python: Path, quick: bool = False, slow: bool = False) -> int:
+        runs.append((quick, slow))
+        return 0
+
+    monkeypatch.setattr(script, "run_files", run_files)
+    assert script.main([]) == 0
+    assert script.main(["--all"]) == 0
+    assert script.main(["--quick"]) == 0
+    assert script.main(["--quick", "-x"]) == 2
+    assert runs == [(False, False), (False, True), (True, False)]
+
+
+def test_quick_files_exist(script: ModuleType) -> None:
+    assert all((ROOT / path).is_file() for path in script.QUICK)
