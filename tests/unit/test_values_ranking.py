@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from flipline.values.ranking import ranked, replay
+from flipline.values.ranking import FalseObject, ranked, replay
 
 
 def test_rank_order_of_kinds() -> None:
@@ -25,6 +25,13 @@ def test_smaller_and_shorter_values_come_first() -> None:
     assert [value.replay for value in ranked(values)] == [
         *("False", "True", "2", "2.0", "-3", '"b"', '"ccc"', "-0.25", "0.5")
     ]
+
+
+def test_an_object_that_counts_as_false_comes_after_other_objects() -> None:
+    values = [FalseObject(), [0], SimpleNamespace(), []]
+    found = ranked(values)
+    assert [value.replay for value in found] == ["N()", "[]", "[0]", "F()"]
+    assert found[0].rank == found[1].rank < found[2].rank < found[3].rank
 
 
 def test_equal_sizes_share_a_rank() -> None:

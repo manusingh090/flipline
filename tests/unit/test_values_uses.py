@@ -141,6 +141,7 @@ def test_len_with_truthiness_adds_a_false_value_without_a_length() -> None:
     assert "F()" in texts("len(x) > 3", "not x")
     assert "F()" in texts("s not in (0, None) and not s and len(s) == 0")
     assert "F()" not in texts("len(x) > 3", "x is None")
+    assert texts("x in {} and len(x) > 0 and x")[-3:] == ["[]", "[0]", "F()"]
 
 
 def test_len_texts_differ_from_text_literals() -> None:
