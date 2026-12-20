@@ -201,7 +201,6 @@ def test_not_handled_list_indexing_is_a_dict_key(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "part",
     [
-        "b if a else c",
         'x in {"a": 1}',
         'x in ""',
         "x in [[]]",
@@ -262,12 +261,13 @@ def test_not_handled_conditions_outside_if_elif_while(repo: Repo, source: str) -
 
 
 # Section 3: arithmetic on number literals stands for its value, and a step between
-# two literals in a chain is decided at once (tests/test_literal_values.py). A
-# comparison with a literal operand that always raises gives that error
+# two literals in a chain is decided at once (tests/test_literal_values.py), with its
+# error if it raises (tests/test_if_expressions_and_chains.py). A comparison with a
+# literal operand that always raises gives that error
 # (tests/test_bool_and_raising_literals.py). Section 13 lists what is left: a bare
-# operand of arithmetic that raises, arithmetic too large to compute, and a literal
-# step that raises. Each stays an opaque part (3.1), a fixed yes/no without error
-# keyed by its text. The verdicts follow the MAYBE rule of 5.4.
+# operand of arithmetic that raises, and arithmetic too large to compute. Each stays
+# an opaque part (3.1), a fixed yes/no without error keyed by its text. The verdicts
+# follow the MAYBE rule of 5.4.
 @pytest.mark.parametrize(
     ("old", "new", "part", "verdict", "values", "error"),
     [
@@ -281,9 +281,8 @@ def test_not_handled_conditions_outside_if_elif_while(repo: Repo, source: str) -
         ),
         # 9 ** 9 ** 9 has 369,693,100 digits, so the test doesn't compute it either.
         ("9 ** 9 ** 9 > x", "x > 1", "9 ** 9 ** 9 > x", "MAYBE", None, None),
-        ('x < 1 < "a"', "x < 1", 'x < 1 < "a"', "MAYBE", {"x": 0}, "TypeError"),
     ],
-    ids=["division_reordered", "too_large", "chain_that_raises"],
+    ids=["division_reordered", "too_large"],
 )
 def test_not_handled_arithmetic_on_literals(
     tmp_path: Path,
