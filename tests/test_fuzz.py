@@ -90,6 +90,8 @@ SAID = (
 )
 # Where real values are tried, some pairs must show a difference and some not.
 TRIED_KINDS = ("tried values DIFFERENT", "tried values MAYBE")
+# `SAME` pairs that stand-in objects were checked on, with and without the note.
+ODD = ("SAME, odd note", "SAME, no odd note")
 
 
 def searching(examples: int, shard: int | None = None) -> Callable:
@@ -130,6 +132,8 @@ def judge(old: str, new: str, max_witnesses: int = 1):
         assert not verdict.assumptions, verdict.assumptions
     if verdict.kind != "DIFFERENT" or not unknown:
         assert FOUND not in verdict.notes, f"{verdict.kind}, {unknown}: {FOUND!r}"
+    if verdict.kind != "SAME":
+        assert oracle.ODD_NOTE not in verdict.notes, verdict.kind
     noted = HOLDS_FOR_NUMBERS in verdict.notes
     if verdict.kind == "SAME":
         due = oracle.orders_a_name(old, new)
@@ -156,6 +160,7 @@ def judge(old: str, new: str, max_witnesses: int = 1):
         assert mirrored(verdict) == oracle.mirrored_parts(old, new), verdict
         found = oracle.find_disagreement(old, new)
         assert found is None, f"SAME, but real Python disagrees: {found}"
+        check_odd(old, new, verdict)
     elif verdict.kind == "DIFFERENT":
         for witness in verdict.witnesses:
             check_witness(old, new, witness)
@@ -171,6 +176,35 @@ def judge(old: str, new: str, max_witnesses: int = 1):
         assert verdict.kind == "UNKNOWN", f"{verdict.kind}: {verdict.reason}"
         assert "over budget" in verdict.reason
     return verdict
+
+
+def check_odd(old: str, new: str, verdict) -> bool | None:
+    """SPEC.md 5.4: the note on objects with their own == or truth value.
+
+    Checked with stand-ins made here, each kind in every form the spec leaves
+    open. Without the note, no kind may differ in all its forms; with it, one form
+    of one kind must differ. None where it is left open.
+    """
+    noted = oracle.ODD_NOTE in verdict.notes
+    leaves = oracle.odd_leaves(old, new)
+    if leaves is None:
+        if old.strip() == new.strip() or oracle.mixed_names(old, new):
+            assert not noted, "the note, though nothing is tried"
+        return None
+    if oracle.odd_tries_count(leaves) > oracle.MAX_ODD_TRIES:
+        return None  # Flipline may not try them all
+    found = {
+        kind: [oracle.odd_difference(old, new, leaves, form) for form in forms]
+        for kind, forms in oracle.STAND_INS.items()
+    }
+    if noted:
+        assert any(any(each) for each in found.values()), (
+            "the note, but no stand-in differs"
+        )
+    else:
+        always = sorted(kind for kind, each in found.items() if all(each))
+        assert not always, f"no note, but these always differ: {always}"
+    return noted
 
 
 def mirrored(verdict) -> set[str]:
@@ -231,6 +265,9 @@ def judge_many(counts: Counter[str], examples: int, shard: int | None = None) ->
             said.add("holds for numbers")
         if FOUND in verdict.notes:
             counts["witnesses tried"] += len(verdict.witnesses)
+        if verdict.kind == "SAME" and oracle.odd_leaves(*pair):
+            odd = oracle.ODD_NOTE in verdict.notes
+            counts[ODD[0] if odd else ODD[1]] += 1
         counts.update(said & set(SAID))
         for name in names:
             counts[name] += 1
@@ -248,7 +285,8 @@ def table(counts: Counter[str]) -> str:
         cells = "".join(f"{counts[f'{name} {kind}']:>11}" for kind in kinds)
         share = f"{counts[name] / max(counts['pairs'], 1):>8.1%}"
         lines.append(f"{name:<20}{counts[name]:>9}{share}{cells}")
-    lines += [f"{name:<30}{counts[name]:>9}" for name in (*SAID, "witnesses tried")]
+    extra = ("witnesses tried", *ODD)
+    lines += [f"{name:<30}{counts[name]:>9}" for name in (*SAID, *extra)]
     lines.append(f"also {counts['UNSUPPORTED']} pairs expected to be UNSUPPORTED")
     return "\n".join(lines)
 
@@ -259,7 +297,7 @@ def assert_covered(counts: Counter[str], each: int) -> None:
     assert answered >= 0.8 * counts["pairs"], table(counts)
     assert counts["NaN"] >= max(1, each // 5), table(counts)
     assert counts["UNSUPPORTED"] >= max(1, each // 5), table(counts)
-    for name in (*SAID, "literals only SAME", "literals only DIFFERENT"):
+    for name in (*SAID, "literals only SAME", "literals only DIFFERENT", *ODD):
         assert counts[name] >= max(1, each // 5), f"{name}\n{table(counts)}"
     for name in (*CONSTRUCTS, *(f"pairs {kind}" for kind in ANSWERED), *TRIED_KINDS):
         assert counts[name] >= each, f"{name}\n{table(counts)}"
@@ -552,6 +590,30 @@ def test_the_note_on_numbers_is_printed_and_in_json(
     code, printed = cli("check", "--json", "--", old, new)
     assert code == 0, printed
     assert (HOLDS_FOR_NUMBERS in json.loads(printed)["notes"]) is due, printed
+
+
+# Whether a stand-in from SPEC.md 5.4 tells the two apart, reasoned in Python.
+ODD_NOTES = [
+    ("x != 1", "not x == 1", True),  # `!=` true as well as `==`
+    ("a and b", "b and a", True),  # `a` without a truth value, `b` false
+    ("x == 1 and y", "y and x == 1", True),
+    ("x == 1", "1 == x", False),  # Python asks `x` either way
+    ("u.a > 1", "1 < u.a", False),
+    ("x > 1 and x", "x > 1 and x", False),  # the same text: nothing is tried
+]
+
+
+@pytest.mark.parametrize(("old", "new", "due"), ODD_NOTES)
+def test_the_note_on_odd_objects(old: str, new: str, due: bool) -> None:
+    from flipline.compare import check
+
+    verdict = check(old, new, budget=BUDGET)
+    assert verdict.kind == "SAME"
+    assert (oracle.ODD_NOTE in verdict.notes) is due, verdict.notes
+    assert bool(check_odd(old, new, verdict)) is due
+    code, printed = cli("check", "--json", "--", old, new)
+    assert code == 0, printed
+    assert (oracle.ODD_NOTE in json.loads(printed)["notes"]) is due, printed
 
 
 @pytest.mark.parametrize("due", [True, False])

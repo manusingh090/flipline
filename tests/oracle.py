@@ -1273,3 +1273,172 @@ def conflicts(old: str, new: str) -> set[str]:
         if len(kinds) > 1:
             found.add("attr and key")
     return found
+
+
+# --- objects with their own == or truth value (SPEC.md 5.4) --------------------
+
+ODD_NOTE = (
+    "holds for built-in values, not for objects with their own == or truth value,"
+    " such as NumPy arrays"
+)
+# Kept far below Flipline's 4,000, so a pair this small is tried whole and the
+# normal run stays quick.
+MAX_ODD_TRIES = 200
+
+
+# SPEC.md 5.4 does not say which exception a stand-in raises, nor whether it can
+# be hashed, so each kind is tried in every such form.
+_ERRORS = (TypeError, ValueError)
+
+
+def _no_truth(error: type[Exception]) -> type:
+    def refuse(self: object) -> bool:
+        raise error("the truth value is ambiguous")
+
+    return type("NoTruth", (), {"__bool__": refuse})
+
+
+def _equals_all() -> Iterator[dict[str, object]]:
+    yield {"__eq__": lambda self, other: True}
+
+
+def _equal_raises() -> Iterator[dict[str, object]]:
+    for error in _ERRORS:
+
+        def refuse(self: object, other: object, error: type = error) -> bool:
+            raise error("cannot compare")
+
+        yield {"__eq__": refuse}
+
+
+def _equal_and_unequal() -> Iterator[dict[str, object]]:
+    yield {"__eq__": lambda self, other: True, "__ne__": lambda self, other: True}
+
+
+def _array_like() -> Iterator[dict[str, object]]:
+    """Like a NumPy array: comparisons give a value with no truth value."""
+    for error in _ERRORS:
+        result = _no_truth(error)
+        compare = lambda self, other, result=result: result()
+        yield {
+            name: compare
+            for name in ("__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__")
+        }
+
+
+def _truth_raises() -> Iterator[dict[str, object]]:
+    for error in _ERRORS:
+        yield {"__bool__": _no_truth(error).__bool__}
+
+
+ODD_KINDS = {
+    "== always true": _equals_all,
+    "== raises": _equal_raises,
+    "!= true as well as ==": _equal_and_unequal,
+    "comparisons without a truth value": _array_like,
+    "truth value raises": _truth_raises,
+}
+STAND_INS = {
+    kind: tuple(
+        type("StandIn", (), {**methods, "__hash__": hashing})
+        for methods in forms()
+        for hashing in (None, object.__hash__)
+    )
+    for kind, forms in ODD_KINDS.items()
+}
+
+
+def odd_leaves(old: str, new: str) -> list[Path] | None:
+    """The references that a stand-in can replace, or None where none is tried.
+
+    Nothing is tried for the same text on both sides, nor where a node is used
+    alone and with steps, or with attributes and keys. Pairs with an unknown call
+    are left out here: each call would need an answer.
+    """
+    if old.strip() == new.strip() or unknown_calls(old, new) or mixed_names(old, new):
+        return None
+    if _runs_too_long(old) or _runs_too_long(new):
+        return None
+    paths: set[Path] = set()
+    for text in (old, new):
+        tree = ast.parse(text.strip(), mode="eval")
+        called = {
+            id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)
+        }
+        inside = {
+            id(node.value)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute | ast.Subscript) and path(node)
+        }
+        for node in ast.walk(tree):
+            reference = path(node)
+            if reference and id(node) not in called | inside:
+                paths.add(reference)
+    kinds: dict = {}
+    for root, steps in paths:
+        for index, (kind, _) in enumerate(steps):
+            kinds.setdefault((root, steps[:index]), set()).add(kind)
+    if any(len(found) > 1 for found in kinds.values()):
+        return None
+    if any((root, steps) in kinds for root, steps in paths):
+        return None  # one value cannot be both a stand-in and hold steps
+    return sorted(paths)
+
+
+def _runs_too_long(text: str) -> bool:
+    """Arithmetic on number literals that real Python can't finish quickly."""
+    for node in ast.walk(ast.parse(text.strip(), mode="eval")):
+        if (
+            isinstance(node, ast.BinOp)
+            and not any(isinstance(part, ast.Name) for part in ast.walk(node))
+            and not literal(node)[0]
+        ):
+            return True
+    return False
+
+
+def _odd_roots(leaves: list[Path], values: list[object]) -> dict[str, object]:
+    """Roots holding each leaf's value: objects for attributes, dicts for keys."""
+    roots: dict = {}
+    for (root, steps), value in zip(leaves, values, strict=True):
+        holder: object = roots
+        name: object = root
+        for kind, step in steps:
+            items = holder if isinstance(holder, dict) else vars(holder)
+            if name not in items:
+                _odd_put(holder, name, {} if kind == "key" else SimpleNamespace())
+                items = holder if isinstance(holder, dict) else vars(holder)
+            holder, name = items[name], step
+        _odd_put(holder, name, value)
+    return roots
+
+
+def _odd_put(holder: object, name: object, value: object) -> None:
+    if isinstance(holder, dict):
+        holder[name] = value
+    else:
+        setattr(holder, str(name), value)
+
+
+def odd_tries(leaves: list[Path], stand_in: type) -> Iterator[dict[str, object]]:
+    """One reference as the stand-in, the others `True` or `False`."""
+    for place in range(len(leaves)):
+        for others in itertools.product((True, False), repeat=len(leaves) - 1):
+            values = [*others[:place], stand_in(), *others[place:]]
+            yield _odd_roots(leaves, values)
+
+
+def odd_difference(
+    old: str, new: str, leaves: list[Path], stand_in: type
+) -> dict | None:
+    """Values with the stand-in on which the two texts answer differently."""
+    codes = [compile(text.strip(), "<condition>", "eval") for text in (old, new)]
+    for values in odd_tries(leaves, stand_in):
+        if run(codes[0], values) != run(codes[1], values):
+            return values
+    return None
+
+
+def odd_tries_count(leaves: list[Path]) -> int:
+    """Flipline's tries: each reference with each of the five kinds."""
+    return len(leaves) * len(ODD_KINDS) * 2 ** max(len(leaves) - 1, 0)
