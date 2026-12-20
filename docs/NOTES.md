@@ -2,7 +2,7 @@
 
 Decisions not already in `SPEC.md`, one line each.
 
-- Step 1: dev tools are capped at the next breaking release, so a new `ruff` or `mypy` cannot turn CI red on its own. The lower bounds are the oldest versions the checks were tried with; `ruff` 0.4 and `mypy` 1.10 report errors here, and `setuptools` before 77 does not accept the short `license = "MIT"` (before 64 it couldn't do `pip install -e` either). `pip` fetches a new enough one by itself for the build.
+- Step 1: dev tools are capped at the next breaking release, so a new `ruff` or `mypy` cannot turn CI red on its own. The lower bounds are the oldest versions the checks were tried with; `ruff` 0.4 and `mypy` 1.10 report errors here, and `setuptools` before 64 can't do `pip install -e`. `pyproject.toml` has no `license` line: the short `license = "MIT"` needs `setuptools` 77, and `{text = "MIT"}` gives a warning from 77 on. The `LICENSE` file goes into the package without it. `pip` fetches a new enough `setuptools` by itself for the build; with `--no-build-isolation`, 64 or newer works.
 - Step 1: `ruff` skips Markdown; it would otherwise reformat the code blocks in `SPEC.md`, which nobody may edit.
 - Step 1: CI runs on every push to any branch, on Python 3.11 (the minimum) and 3.14.
 - Step 1: internal errors use the common `error: ` prefix too: `error: internal error, please report`.
