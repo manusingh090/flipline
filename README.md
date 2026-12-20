@@ -22,9 +22,9 @@ DIFFERENT (boundary)
 
 **Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs 2,432 tests: 9 minutes on a Windows laptop from a fresh clone, 2 to 3 minutes in CI ([more](#five-minute-tour)).
 
-![The Celery condition in four commits: the answer is False, False, then True from September 2016, and False again from July 2017](docs/images/timeline.png)
+![The playground in a browser: the Celery condition gives DIFFERENT for exchange=False, routing_key=False, exchange_type=False with the replay checked; the NaN example gives DIFFERENT for age=float("nan"); the timeline tab shows the Celery condition in four commits, flipping in September 2016 and back in July 2017](docs/images/demo.gif)
 
-*One real Celery condition, one input, four commits. The answer flipped in September 2016 (the bug) and again in July 2017 (the repair). The commit names are Celery's own.*
+*The [playground](https://manusingh090.github.io/flipline/), recorded in headless Chrome: two `check` examples, then the commits where the Celery answer flipped.*
 
 [Tour](#five-minute-tour) · [Real commits](#on-4000-real-commits) · [Commands](#the-three-commands) · [How it works](#how-it-works) · [Compared with other tools](#compared-with-other-tools) · [Guarantees](#guarantees) · [Not handled](#not-handled) · [Numbers](#numbers) · [AI use](#how-ai-tools-were-used) · [Licence](#licence) · [Tests and measurements](docs/TESTS.md)
 
