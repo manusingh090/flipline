@@ -141,4 +141,6 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      # The test command the README gives, as a new user runs it.
+      - run: python3 scripts/test.py
       - run: bash scripts/acceptance.sh --quick
