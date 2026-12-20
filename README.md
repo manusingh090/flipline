@@ -6,6 +6,10 @@
 
 `git blame` shows who changed a line. Flipline shows which commit changed the answer.
 
+![The Celery condition in four commits: the answer is False, False, then True from September 2016, and False again from July 2017](docs/images/timeline.png)
+
+*One real Celery condition, one input, four commits. The answer flipped in September 2016 (the bug) and again in July 2017 (the repair). The commit names are Celery's own.*
+
 Flipline reads the `if`, `elif` and `while` conditions of Python code. It checks whether two versions of a condition agree for every value in its model of Python values, and if not, gives an input where they differ that you can run in plain Python.
 
 The tests take their expected answers from real Python, not from what Flipline prints: [`tests/oracle.py`](tests/oracle.py) runs both conditions with `eval` on values it makes up itself, and doesn't import Flipline.
@@ -96,6 +100,9 @@ That is over 1,800 tests: 2 to 3 minutes in CI, and 8 and a half on a Windows la
 | `SAME` holds in plain Python for every combination of tricky values: `NaN`, `-0.0`, infinities, `None`, `True`, `""`, `[]`, `{}`, `()`, objects that count as false | `test_same_holds_on_every_tricky_value`, which does not import Flipline's value model, and `test_judge_fuzz` on 14,000 random pairs | `python3 -m pytest tests/test_same_brute_force.py tests/test_judge_fuzz.py` |
 | `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_never_runs_a_call_of_the_condition` | `python3 -m pytest tests/test_verify.py` |
 | The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_a_git_program_in_the_analysed_folder_never_runs` | `python3 -m pytest tests/git -k never_run` |
+| Hostile input gives a clear answer, never a crash | the 63 tests in `tests/test_hostile.py` | `python3 -m pytest tests/test_hostile.py` |
+| The tests notice when the code is wrong | 19 of 19 planted bugs caught | `python3 scripts/planted_bugs.py` |
+| The examples in this README are real output | `scripts/check_readme.py` runs them and compares | `python3 scripts/check_readme.py` |
 
 **Tested, not proven:** `SAME` means that every case in the value model agreed. That the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`). In plain words, `test_candidates_cover_every_behaviour` checks this: for a random condition, every random value that is not in Flipline's list must give the same result as some value in the list. The known exceptions are listed under "Not handled".
 
@@ -104,6 +111,8 @@ Every other guarantee with its tests, the assumptions Flipline prints, and the e
 ## On 4,000 real commits
 
 Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, pytest, Flask, Black, httpx, Requests and Scrapy) and compared the 908 conditions that changed. What that shows:
+
+![Answers for 908 changed conditions: MAYBE 636, DIFFERENT 212, UNSUPPORTED 54, SAME 6, UNKNOWN 0](docs/images/real-commits.svg)
 
 - **A quarter can be decided completely.** 23.7% have no unknown part, so the answer is `SAME`, `DIFFERENT` or, for a few, over budget.
 - **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`, so Flipline answers `MAYBE` and prints what it assumed: 70% of all the answers.
@@ -245,7 +254,7 @@ Tried with `z3-solver` 5.5.0, using [docs/z3_comparison.py](docs/z3_comparison.p
 | `not (age < 18 or banned)` against `age >= 18 and not banned` | `age` as a real number: equal | `DIFFERENT`, `age=NaN` |
 | `x is not None and x.flag` against `x.flag and x is not None` | the parts as booleans: equal | `DIFFERENT`, `AttributeError` for `x=None` |
 
-To be fair: with a 64-bit float encoding (`Float64`), z3 does find `age = NaN`. The point is that someone must first write Python's rules into the encoding. The installed `z3` package takes 22 MB; Flipline's source is 144 KB with no dependencies.
+To be fair: with a 64-bit float encoding (`Float64`), z3 does find `age = NaN`. The point is that someone must first write Python's rules into the encoding. The installed `z3` package takes 22 MB; Flipline's source is 170 KB with no dependencies.
 
 A solver can do what Flipline cannot: it can prove that two conditions agree for every value of the types it models, and it handles arithmetic on variables and comparisons between two variables, which Flipline treats as fixed yes/no answers.
 
@@ -267,7 +276,7 @@ The tests cover `NaN`, crashes from short-circuiting, huge numbers, hostile inpu
 - `len()` together with a key or attribute of the same reference is `UNSUPPORTED`. Tests: `test_case_101_length_and_key`, `test_case_110_length_and_attribute`.
 - Complex numbers, `Decimal` and `Fraction` are not in the value model, so `SAME` can be wrong for them: `x == 1 or x > 1` against `x >= 1` differs for `1+0j`, and `x == x and x >= 1` against `x >= 1` for `Decimal("NaN")`. Test: `test_not_handled_other_number_types`.
 - Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them, and says `no if, elif or while condition changed`. Test: `test_not_handled_conditions_outside_if_elif_while`.
-- Arithmetic on literals that raises or is too large to compute (`1 / 0`, `9**9**9`), and a chain with a comparison of two literals that raises (`x < 1 < "a"`), are treated as a fixed yes/no without error, although `1 / 0` always fails. Test: `test_not_handled_arithmetic_on_literals`.
+- Arithmetic on literals that raises outside a comparison (`x or 1 / 0`) or is too large to compute (`9**9**9`), and a chain with a comparison of two literals that raises (`x < 1 < "a"`), are treated as a fixed yes/no without error, although `1 / 0` always fails. In a comparison, `x == 1 / 0` gives its `ZeroDivisionError`. Tests: `test_not_handled_arithmetic_on_literals`, `test_comparison_with_a_raising_literal_gives_its_error`.
 - Conditions rewritten so much that their texts are less than 0.6 alike, unless they have the same parts in another order or are the only ones left and share a part: `diff` lists them as removed and added, and `blame` says `possibly rewritten`. Tests: `test_not_handled_conditions_rewritten_beyond_pairing`, `test_a_rewritten_condition_names_what_it_may_come_from`.
 - Over the budget, nothing is tried if one name alone has more than 50,000 values, such as an object with 15 attributes: the answer is `UNKNOWN`. Test: `test_over_budget_nothing_is_tried_for_a_very_long_list`.
 - `b if a else c`, and membership in a dict, a text or a list of lists (`x in {"a": 1}`, `x in ""`, `x in [[]]`), and `x == []`: each is treated as one fixed yes/no answer, so the result is `SAME` with that assumption printed, or `MAYBE`. Test: `test_not_handled_parts_treated_as_a_fixed_answer`.

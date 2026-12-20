@@ -20,6 +20,11 @@ SOURCE = ROOT / "src"
 BUNDLE = ROOT / "docs" / "flipline_bundle.json"
 FIXTURES = ROOT / "tests" / "fixtures"
 
+# What the page says under a walk that ends where the condition first appears.
+INTRODUCED = "The oldest version shown is where the condition was introduced."
+# Only the commit before the Django change and the change itself are in the fixtures.
+OLDER = "Only these two versions are included. The condition itself is older."
+
 # A made-up history, so that one example shows an error as an answer.
 GUARD = [
     ("0000003", "2024-03-05", "user is not None and user.is_admin"),
@@ -67,6 +72,7 @@ def examples() -> str:
                 for name, _, _, committed in reversed(celery)
             ],
             "condition": "(not exchange or not routing_key) and exchange_type == 'direct'",
+            "oldest": INTRODUCED,
         },
         "django": {
             "case": "batch_size=0",
@@ -82,6 +88,7 @@ def examples() -> str:
                 for name, full, _, committed in reversed(django)
             ],
             "condition": "batch_size is not None and batch_size <= 0",
+            "oldest": OLDER,
         },
         "guard": {
             "case": "user=None",
@@ -94,6 +101,7 @@ def examples() -> str:
                 for commit, date, condition in GUARD
             ],
             "condition": GUARD[0][2],
+            "oldest": INTRODUCED,
         },
     }
     for example in found.values():

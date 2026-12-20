@@ -62,6 +62,21 @@ def candidate(root: str, old: str, new: str, replay: str) -> Value:
         ),
         ("x > 18", "x >= 18", {"x": 18}, (Ok(False), Ok(True)), "boundary"),
         ("True", "False", {}, (Ok(True), Ok(False)), "boundary"),
+        # Next to a literal that always raises, x is evaluated but not used alone.
+        (
+            "x == 1 / 0",
+            "x == 1 << -1",
+            {"x": False},
+            (Err("ZeroDivisionError"), Err("ValueError")),
+            "boundary",
+        ),
+        (
+            "1 / 0 == x",
+            "x and 1 / 0 == x",
+            {"x": False},
+            (Err("ZeroDivisionError"), Ok(False)),
+            "crash",
+        ),
     ],
 )
 def test_labels(

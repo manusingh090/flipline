@@ -92,6 +92,8 @@ class Use:
     `x == x` is an equality use with no literals. `with_len` means that `len(x)`
     is used, not `x` itself. Two uses may be equal although their literals are
     different candidates (`1`, `1.0` and `True`), so don't remove duplicates.
+    A truth use is not `alone` where it only stands for an operand next to a
+    literal that always raises, which is evaluated but never asked yes or no.
     """
 
     kind: UseKind
@@ -100,6 +102,7 @@ class Use:
     with_len: bool = False
     in_set: bool = False
     in_dict: bool = False
+    alone: bool = True
 
 
 @dataclass(frozen=True)
@@ -302,9 +305,10 @@ def _use(
     literals: tuple[LiteralValue, ...] = (),
     in_set: bool = False,
     in_dict: bool = False,
+    alone: bool = True,
 ) -> Use:
     with_len = _len_argument(node) is not None
-    return Use(kind, node, literals, with_len, in_set, in_dict)
+    return Use(kind, node, literals, with_len, in_set, in_dict, alone)
 
 
 _COMPARED: Final[dict[type[ast.cmpop], Callable[[Any, Any], bool]]] = {
@@ -336,7 +340,7 @@ def _comparison_uses(
             if index == 0 and not _is_fixed_literal(left):
                 if not _is_subject(left):
                     return None
-                uses.append(_use("truth", left))
+                uses.append(_use("truth", left, alone=False))
             rest = _unreached(operands[index + 2 :])
             return None if rest is None else uses + rest
         match _literal(left), _literal(right):
@@ -364,7 +368,7 @@ def _unreached(operands: list[ast.expr]) -> list[Use] | None:
     uses = []
     for operand in operands:
         if _is_subject(operand):
-            uses.append(_use("truth", operand))
+            uses.append(_use("truth", operand, alone=False))
         elif not _made_of_literals(operand):
             return None
     return uses

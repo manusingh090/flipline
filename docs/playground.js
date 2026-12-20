@@ -219,8 +219,7 @@ function showTimeline({ answer }) {
       return item;
     }),
   );
-  const last = rows.length ? "The oldest version shown is where the condition was introduced." : "";
-  el("timeline-stopped").textContent = answer.stopped ? `Stopped: ${answer.stopped}` : last;
+  el("timeline-stopped").textContent = answer.stopped ? `Stopped: ${answer.stopped}` : answer.oldest ?? "";
 }
 
 function runTimeline() {
