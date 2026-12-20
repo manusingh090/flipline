@@ -47,7 +47,7 @@ A condition is one Python expression. Allowed nodes:
 
 ### 3.1 Opaque parts
 
-Any other comparison or boolean operand that `check` cannot model, but that contains only names, attributes, subscripts, calls, literals, collections, arithmetic, f-strings and `if`-expressions, is an **opaque part**. Examples: `a < b`, `x + y > 10`, `s < "b"`, `x in "abc"`, `"." in name`, `x is SENTINEL`, `x < None`, `sys.version_info >= (3, 8)`. An opaque part is treated exactly like an unknown call (4.8): a yes/no answer keyed by its normalised text, with the same assumptions, so it can give `SAME` (assumption printed) or `MAYBE`, never `DIFFERENT`.
+Any other comparison or boolean operand that `check` cannot model, but that contains only names, attributes, subscripts, calls, literals, collections, arithmetic, f-strings and `if`-expressions, is an **opaque part**. Examples: `a < b`, `x + y > 10`, `s < "b"`, `x in "abc"`, `"." in name`, `x is SENTINEL`, `x < None`, `sys.version_info >= (3, 8)`. An opaque part is treated exactly like an unknown call (4.8): a yes/no answer keyed by its normalised text, with the same assumptions, so it can give `SAME` (assumption printed), `MAYBE`, or `DIFFERENT` when a tried input shows a difference (5.4).
 
 A boolean operand without names and calls, made only of constants, unary minus, `not`, tuples, lists, sets, dicts and comparisons of these, is not opaque. Its value is the one Python gives, including an error (`1 < "a"` is `ERROR(TypeError)`). Arithmetic is included only where section 3 gives it a value: on number literals, unless it raises or is too large to compute.
 
@@ -191,6 +191,8 @@ Error format: `error: <what> at line <l>, column <c>` (line/column omitted when 
 A `SAME` verdict for a pair that orders a name against a number carries the note `holds for int, float and bool, not checked for complex, Decimal or Fraction`.
 
 `MAYBE` rule: if no combination disagrees, the verdict is `SAME` (listing the unknown-call assumptions if any calls appear). If a combination disagrees and either condition contains an unknown call, the verdict is `MAYBE`, because no runnable replay exists without the real function. Otherwise `DIFFERENT`.
+
+Before `MAYBE` is given for conditions without an unknown call, `check` tries a fixed list of real values for their names, attributes and constant keys, evaluating both conditions in concrete mode. If both give `True` or `False` and the answers differ, the verdict is `DIFFERENT` with that input. The list and its order are fixed, so the answer doesn't depend on the computer. If nothing is found, the verdict stays `MAYBE`.
 
 ### 5.5 Labels
 
@@ -435,7 +437,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 15 | `is_valid(x) and y` | `y and is_valid(x)` | SAME, assumptions list the unknown-call rule |
 | 16 | `is_valid(x)` | `is_ok(x)` | MAYBE |
 | 17 | `a < b` | `b > a` | SAME, two assumptions printed: `a < b gives a fixed yes/no without error` and `b > a gives the same answer as a < b` |
-| 18 | `x + y > 10` | `x > 10` | MAYBE, opaque part `x + y > 10` |
+| 18 | `x + y > 10` | `x > 10` | DIFFERENT, found by trying values (5.4) |
 | 19 | `(n := 5) > 3` | `True` | UNSUPPORTED, names `:=` |
 | 20 | `a0 and a1 and ... and a24` | same names, reversed order | UNKNOWN over budget, in under 5 s |
 | 21 | identical text | identical text | SAME |
@@ -445,9 +447,9 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 25 | `x == "a"` | `x in ("a",)` | SAME |
 | 26 | `1 < x` | `x > 1` | SAME |
 | 27 | `x == 1` | `x == 1.0` | SAME |
-| 28 | `s < "b"` | `s <= "a"` | MAYBE, two opaque parts |
+| 28 | `s < "b"` | `s <= "a"` | DIFFERENT, found by trying values (5.4) |
 | 29 | `len(x) > 3` | `len(x) >= 4` | SAME (never reports length 3.5) |
-| 30 | `x in "abc"` | `x == "a"` | MAYBE, opaque part `x in 'abc'` |
+| 30 | `x in "abc"` | `x == "a"` | DIFFERENT, found by trying values (5.4) |
 | 31 | `data["event"] == "push"` | `data["event"] != "pull"` | DIFFERENT |
 | 32 | `self.user.age > 18` | `self.user.age >= 18` | DIFFERENT boundary, replay builds `self=N(user=N(age=18))` |
 | 33 | `len(x) > 10000000000` | `len(x) >= 10000000001` | UNKNOWN length too large, instantly |
@@ -511,7 +513,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 91 | `x < -5` | `x <= -6` | DIFFERENT fraction, witness x=-5.5 |
 | 92 | `self.user["x"] > 1` | `self.user["x"] >= 2` | DIFFERENT fraction, replay builds `self=N(user={"x": 1.5})` |
 | 93 | `not x or len(x) > 0` | `True` | DIFFERENT crash, witness x=True |
-| 94 | `x < None`; `x < True` | `x == 1` | MAYBE, opaque part |
+| 94 | `x < None`; `x < True` | `x == 1` | `x < None`: MAYBE, opaque part (it raises for every value); `x < True`: DIFFERENT, found by trying values (5.4) |
 | 95 | `0 < x in (1, 2)` | `x == 1` | DIFFERENT (membership), witness `x=2` |
 | 96 | `user.profile.age > 18` | `user.profile is not None and user.profile.age > 18` | DIFFERENT crash, witness user=N(profile=None) |
 | 97 | `x == 0` | `x == 0 and x is not False` | DIFFERENT, witness x=False (0, 0.0 and False are separate candidates) |
@@ -564,7 +566,7 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 ## 13. Not handled (README must list these)
 
 - Whether code ever reaches a condition (earlier `elif`s, reassigned variables)
-- Comparing two variables, arithmetic, text ordering, substring `in` and other opaque parts in `check`/`diff`: treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE` (section 3.1). `blame` evaluates them for real
+- Comparing two variables, arithmetic, text ordering, substring `in` and other opaque parts in `check`/`diff`: a difference is reported if a tried input shows it; otherwise they are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE` (section 3.1). `blame` evaluates them for real
 - Custom objects with their own `==`, and values outside the value model
 - Unknown calls that raise, have side effects, or return different answers on repeated calls
 - Conditions moved between functions or files beyond what `git log --follow` tracks
@@ -572,7 +574,7 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - Unknown calls in `blame` need their answer given in `--case`; without it the walk stops with `UNKNOWN` (section 8)
 - Unknown calls compared with numbers are given every numeric candidate, including fractions, so they usually give `MAYBE`
 - `len()` together with a key or attribute of the same reference: `len(d) > 0 and d["a"]` is `UNSUPPORTED` (3.2)
-- `x in {"a": 1}`, `x in ""`, `x == []`, `x in [[]]`: treated as fixed yes/no answers
+- `x in {"a": 1}`, `x in ""`, `x == []`, `x in [[]]`: treated as fixed yes/no answers, unless a tried input shows a difference (5.4)
 - Complex numbers, `Decimal` and `Fraction`: they are not in the value model, so `SAME` can be wrong for them. `x == 1 or x > 1` against `x >= 1` differs for `1+0j`, and `x == x and x >= 1` against `x >= 1` for `Decimal("NaN")`
 - Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them
 - Arithmetic on literals that raises (`1 / 0`) or is too large to compute (`9**9**9`): treated as a fixed yes/no without error
