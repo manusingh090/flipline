@@ -322,7 +322,7 @@ Measured on 19 and 20 December 2026; each number's command, and the tables, are 
 
 ## Using it in CI
 
-This GitHub Actions workflow fails a pull request if a condition gives a different answer for some input, and with `--format github` each such condition shows up next to its line in the pull request:
+This workflow fails a pull request if a condition gives a different answer for some input, and shows each such condition next to its line in the pull request:
 
 ```yaml
 name: conditions
@@ -334,16 +334,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - run: pip install git+https://github.com/manusingh090/flipline
-      - run: |
-          code=0
-          flipline diff "origin/${{ github.base_ref }}..HEAD" --format github || code=$?
-          # 2, 3 and 4 mean "cannot tell"; 64 and above are errors.
-          [ "$code" -ne 1 ] && [ "$code" -lt 64 ]
+      - uses: manusingh090/flipline@v1
 ```
+
+The action runs Flipline from its own files with the runner's Python (3.11 or later; add `actions/setup-python` for another), and installs nothing. Its inputs: `fail-on: maybe` also fails when Flipline can't tell, `fail-on: never` only reports, `verify: "true"` also runs each input in plain Python, and `revisions` names other commits. Its output `exit-code` is that of `flipline diff`: 1 for a changed answer, 2 to 4 for "cannot tell", 64 and above for an error, which always fails the step. CI runs it on this repository (`uses: ./`).
 
 ## How AI tools were used
 

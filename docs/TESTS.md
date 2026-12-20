@@ -156,6 +156,7 @@ SAME
 | `python3 scripts/planted_bugs.py` | plants 19 bugs in a copy of the source, one at a time, and checks that the tests notice | 57 s in CI, in a job of its own; 70 s on the laptop |
 | `python3 scripts/check_all.py` | ruff, `ruff format --check`, `mypy --strict src`, the README examples and the playground bundle check at the same time, then the tests, then the planted bugs; one line for each with `OK` or `FAILED` and the seconds, the full output of a failed one, and exit code 1 if any failed. Without `pip install -e ".[dev]"` it says `skipped` for the tools it lacks. | 6 and a half minutes on the laptop on 20 December: 9 s for the quick checks, 321 s for the tests, 54 s for the planted bugs; 10 minutes on 19 December |
 | `python3 scripts/check_readme.py` | runs every `$ flipline` example in the README and in this file, and compares the output with the one shown | 13 s on the laptop |
+| `python3 -m pytest tests/unit/test_action.py` | runs the step of `action.yml` with bash, as GitHub does, on a small repository: the exit codes, each `fail-on`, refused inputs, and a `flipline` package planted in the checked repository, which must not be imported. CI's `action` job also runs it with `uses: ./` on a commit of this repository | 20 s on the laptop |
 | `bash scripts/acceptance.sh --quick` | fresh clone and environment, the hostile-input, `--verify` and realistic tests, the README examples, then each command for real | 14 s in CI |
 | `bash scripts/acceptance.sh` | the same with all tests | |
 
