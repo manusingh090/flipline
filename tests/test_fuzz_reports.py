@@ -471,6 +471,11 @@ def reached(
             return outcome if outcome.error else oracle.Outcome(not outcome.value)
         if oracle.is_bool_call(node):  # left in the tree only as a yes/no (3)
             return walk(node.args[0])  # type: ignore[attr-defined]
+        if isinstance(node, ast.IfExp):  # only the branch that Python takes
+            outcome = walk(node.test)
+            if outcome.error:
+                return outcome
+            return walk(node.body if outcome.value else node.orelse)
         outcome = oracle.run(_code(node), values)
         seen.append((node, outcome))
         return outcome

@@ -54,6 +54,8 @@ CONCRETE = (
     *("b == float('nan')", "a in [float('nan')]", "x <= float('inf') - 1"),
     *("bool(a)", "not bool(x and b)", "a == 1 / 0", "x in [1 / 0]", "1 % 0 < a"),
     *("0 < a < 1 // 0", "x.a == {[]}", "a == (1, 1 << -1)", "len(x) != 10.0 ** 400"),
+    *("b if a else x", "x.a if x else not b", "a < b <= x", "0 <= a < len(x)"),
+    *("a < 1 < 'a'", "a is not None < b"),
 )
 # SPEC.md section 3 reads `{}` and `set()` as set literals with no elements.
 EMPTY_SETS = [
@@ -209,11 +211,14 @@ def judge_many(counts: Counter[str], examples: int, shard: int | None = None) ->
 
 
 def table(counts: Counter[str]) -> str:
+    """Pairs per construct, their share of all pairs, and the verdicts they got."""
     kinds = (*ANSWERED, "UNKNOWN")
-    lines = [f"{'construct':<20}{'pairs':>9}" + "".join(f"{k:>11}" for k in kinds)]
+    head = f"{'construct':<20}{'pairs':>9}{'share':>8}"
+    lines = [head + "".join(f"{k:>11}" for k in kinds)]
     for name in (*CONSTRUCTS, "literals only", "NaN", "pairs"):
         cells = "".join(f"{counts[f'{name} {kind}']:>11}" for kind in kinds)
-        lines.append(f"{name:<20}{counts[name]:>9}{cells}")
+        share = f"{counts[name] / max(counts['pairs'], 1):>8.1%}"
+        lines.append(f"{name:<20}{counts[name]:>9}{share}{cells}")
     lines += [f"{name:<30}{counts[name]:>9}" for name in SAID]
     lines.append(f"also {counts['UNSUPPORTED']} pairs expected to be UNSUPPORTED")
     return "\n".join(lines)
@@ -385,6 +390,32 @@ def test_bool_calls_and_raising_literals_give_these_verdicts(
         assert verdict.witness.label == label, verdict
 
 
+# SPEC.md 3: `b if a else c` where a yes/no is asked is a condition on its three
+# parts, and a chain with a step outside the rules is its steps joined with `and`
+# if every middle operand is a reference, a literal or `len()` of a reference.
+IF_EXPRESSIONS_AND_CHAINS = [
+    ("x if x else y", "x or y", "SAME"),
+    ("0 <= i < len(a)", "0 <= i and i < len(a)", "SAME"),
+    ("a < b < c", "a < b and b < c", "SAME"),
+    ("c > b > a", "a < b < c", "SAME"),  # mirrored steps
+    ("a if (b if c else d) else e", "a if (c and b or not c and d) else e", "SAME"),
+    ("x if y else z", "y and x or z", "DIFFERENT"),
+    ("x.a if x else y", "x.a", "DIFFERENT"),  # `x.a` raises where `x` is false
+    ("(x.a if x else y) if 1 < 'a' else z", "z", "DIFFERENT"),  # raises first
+    ("0 < x in (1, 2)", "x == 1", "DIFFERENT"),
+    ("x < 1 < 'a'", "x < 1 and False", "DIFFERENT"),  # `1 < 'a'` raises
+    ("a < b < c", "a < b and b <= c", "MAYBE"),
+    ("a < f(x) < c", "a < f(x) and f(x) < c", "MAYBE"),  # one opaque part
+]
+
+
+@pytest.mark.parametrize(("old", "new", "kind"), IF_EXPRESSIONS_AND_CHAINS)
+def test_if_expressions_and_chains_are_judged_by_python(
+    old: str, new: str, kind: str
+) -> None:
+    assert judge(old, new, max_witnesses=3).kind == kind
+
+
 # Pairs equal for every input. SPEC.md 5.4: only those that order a name against
 # a number say that `SAME` was not checked for complex, Decimal or Fraction.
 NUMBER_NOTES = [
@@ -398,6 +429,9 @@ NUMBER_NOTES = [
     ("a and b", "b and a", False),
     ("x + 1 > 3", "x + 1 > 3", False),  # an opaque part
     ("2 < 1 < x", "False", False),  # Python never compares `x`
+    ("0 < x in (1, 2)", "0 < x and x in (1, 2)", True),  # a chain read as its steps
+    ("x > 1 if y else z", "y and x > 1 or not y and z", True),
+    ("a < b < c", "b > a and c > b", False),  # only opaque steps
 ]
 
 

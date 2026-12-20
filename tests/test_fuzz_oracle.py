@@ -62,6 +62,18 @@ ALWAYS_AGREE = [
     ("1 / 0 < x", "1 / 0 > y"),  # before anything else
     ("x == 1 == 1 / 0", "x == 1 and 1 / 0 == 0"),
     ("x == (1, 1 / 0)", "x == (1, 1 // 0)"),  # ZeroDivisionError either way
+    ("x if x else y", "x or y"),  # SPEC.md 3: a condition on its three parts
+    ("y if x else x", "x and y"),
+    ("a if (b if c else d) else e", "a if (c and b or not c and d) else e"),
+    ("x.a if x else y", "x and x.a or not x and y"),
+    ("a if bool(x) else b", "a if x else b"),
+    ("0 <= i < len(a)", "0 <= i and i < len(a)"),  # a chain read as its steps
+    ("a < b < c", "a < b and b < c"),
+    ("c > b > a", "a < b and b < c"),
+    ("0 < x in (1, 2)", "0 < x and x in (1, 2)"),
+    ("x < 1 < 'a'", "x < 1 and 1 < 'a'"),
+    ("a < b < 1 / 0", "a < b and b < 1 // 0"),
+    ("x.a < y['k'] < -1.5 is None", "x.a < y['k'] and y['k'] < -1.5 and False"),
 ]
 
 CAN_DISAGREE = [
@@ -124,6 +136,13 @@ CAN_DISAGREE = [
     ("len(x) == 1 / 0", "x == 1 / 0"),
     ("0 < x < 1 % 0", "0 < x"),
     ("x == 1 << -1", "x == 10.0 ** 400"),  # ValueError and OverflowError
+    ("x if y else z", "y and x or z"),  # x=False, y=True, z=True
+    ("x.a if x else y", "x.a"),  # only `x.a` is evaluated where `x` is false
+    ("(x.a if x else y) if 1 < 'a' else z", "z"),  # the test raises first
+    ("0 < x in (1, 2)", "x == 1"),  # SPEC.md row 95, x=2
+    ("x < 1 < 'a'", "False"),
+    ("a < b < c", "a < b and b <= c"),  # other opaque steps
+    ("a < f(x) < c", "a < f(x) and f(x) < c"),  # one opaque part against two
 ]
 # Only an object that counts as false shows the difference (SPEC.md row 114).
 NEEDS_FALSE_OBJECT = [
@@ -200,6 +219,10 @@ def test_the_judge_repeats_itself() -> None:
         ("0 < x < 1 / 0", {"x": -1}, oracle.Outcome(False)),
         ("1 / 0 == x", {}, oracle.Outcome(None, "ZeroDivisionError")),
         ("x == 1 << -1", {"x": 1}, oracle.Outcome(None, "ValueError")),
+        ("x.a if x else y", {"x": None, "y": 1}, oracle.Outcome(True)),
+        ("x if y else z.a", {"x": 0, "y": 1}, oracle.Outcome(False)),
+        ("x < 1 < 'a'", {"x": 0}, oracle.Outcome(None, "TypeError")),
+        ("x < 1 < 'a'", {"x": 1}, oracle.Outcome(False)),
     ],
 )
 def test_outcomes_are_pythons_own(
@@ -245,7 +268,20 @@ def test_replay_texts_become_values() -> None:
         ("b > a or a < b", {"a < b"}),
         ("x + y > 10", {"10 < x + y"}),
         ("x < None", {"None > x"}),
-        ("0 < x in (1, 2)", {"0 < x in (1, 2)"}),
+        ("0 < x in (1, 2)", set()),  # SPEC.md 3: its steps, both modelled
+        ("a < b < 3", {"a < b"}),
+        ("c > b > a", {"b < c", "a < b"}),
+        ("0 <= i < len(a)", {"i < len(a)"}),
+        ("x < len(y) < z", {"len(y) > x", "len(y) < z"}),
+        ("x.a < y['k'] < -1.5 is None", {"x.a < y['k']"}),
+        ("x < None < 1", {"None > x"}),  # `None < 1` raises
+        ("x < 1 < 2 in y", {"2 in y"}),
+        ("a < f(x) < 3", {"a < f(x) < 3"}),  # an unknown call in the middle
+        ("x < [1] < y", {"x < [1] < y"}),  # no section 3 literal in the middle
+        ("x if y else z", set()),
+        ("not (x if x else y) or (a < b if c else f(x))", {"a < b", "f(x)"}),
+        ("(x if y else z) == 1", {"1 == (x if y else z)"}),  # no yes/no is asked
+        ("a if (b if c > 1 else 1 / 0) else d", {"1 / 0"}),
         ("x in 'abc'", {"x in 'abc'"}),
         ("0 or None or 'a' or -1.5 or -'a'", set()),
         ("1 < 2 < 'a' and (1, [not 0]) and {(): {None}} != {}", set()),
@@ -260,12 +296,12 @@ def test_replay_texts_become_values() -> None:
         ("x == ('a' * 999999, 1 / 0)", set()),
         ("x or 1 / 0", {"1 / 0"}),  # no comparison
         ("x + 1 == 1 / 0", {"1 / 0 == x + 1"}),  # no values for `x + 1`
-        ("a < b < 1 / 0", {"a < b < 1 / 0"}),  # nor for `a < b`
+        ("a < b < 1 / 0", {"a < b"}),  # nor for `a < b`, a step of its own now
         ("x == [1, 2] == 1 / 0", {"x == [1, 2] == 1 / 0"}),
         ("1 / 0 == x + 1", {"1 / 0 == x + 1"}),  # after it too
         ("x < 1 / 0 < y + 1", {"x < 1 / 0 < y + 1"}),
-        ("1 / 0 == x in (1, 2)", {"1 / 0 == x in (1, 2)"}),  # `in` in a chain
-        ("1 / 0 < x is None", {"1 / 0 < x is None"}),
+        ("1 / 0 == x in (1, 2)", set()),  # `in` in a chain: its steps
+        ("1 / 0 < x is None", set()),
         ("1 / 0 < a < b and x == 1 / 0 == 'a' * 3", set()),  # never evaluated
         ("1 / 0 == f(x) or 1 / 0 < set()", {"f(x)", "set()"}),
         ("x in (1, 2) == 1 / 0", {"x in (1, 2) == 1 / 0"}),
@@ -278,7 +314,7 @@ def test_replay_texts_become_values() -> None:
         ("x < 9 ** 9 ** 9", {"9 ** 9 ** 9 > x"}),  # too large to compute
         ("x == (-8) ** 0.5", {"(-8) ** 0.5 == x"}),  # complex
         ("x <= True + 1", {"True + 1 >= x"}),
-        ("x < 1 < 'a'", {"x < 1 < 'a'"}),
+        ("x < 1 < 'a'", set()),  # its steps; `1 < 'a'` raises
         ("(x,) == (1,)", {"(1,) == (x,)"}),
         ("x in {'a': 1}", {"x in {'a': 1}"}),
         ("x in {} or y.a not in set()", set()),
@@ -291,7 +327,8 @@ def test_replay_texts_become_values() -> None:
         ("bool(x) == True or bool(x) > 0", {"bool(x)"}),
         ("bool() or bool(x, y) or bool(x=1)", {"bool()", "bool(x, y)", "bool(x=1)"}),
         ("bool and bool(x)", {"bool(x)"}),  # `bool` is a variable in the pair
-        ("a if bool(x) else b", {"a if bool(x) else b"}),  # the test is no yes/no
+        ("a if bool(x) else b", set()),  # the test is a yes/no too
+        ("bool or (a if bool(x) else b)", {"bool(x)"}),
     ],
 )
 def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
@@ -324,6 +361,15 @@ def test_unknown_parts_follow_section_3_1(text: str, unknown: set[str]) -> None:
         ("is_valid(x)", "is_valid(x) and y", set()),
         ("0 < x in (1, 2)", "x in (1, 2) > 0", set()),
         ("x > 1", "1 < x", set()),
+        (
+            "c > b > a",
+            "a < b < c",
+            {
+                "c > b gives the same answer as b < c",
+                "b > a gives the same answer as a < b",
+            },
+        ),
+        ("a < b if x else c", "b > a or x", {"b > a gives the same answer as a < b"}),
     ],
 )
 def test_mirrored_parts_follow_section_3_1(
@@ -376,6 +422,11 @@ def test_mirrored_parts_follow_section_3_1(
         ("1 / 0 < x < 1", "x.a", set()),  # `x` is never compared there
         ("1 / 0 == x.a", "x > 0", {"number and attr"}),  # but it is a reference
         ("1 / 0 < len(x)", "x.a", {"len and attr"}),
+        ("0 < x in (1, 2)", "x.a", {"number and attr"}),  # a chain read as its steps
+        ("a < x < b", "x.a", set()),  # only opaque steps
+        ("0 <= i < len(x)", "x.a", set()),
+        ("x.a if x > 0 else y", "True", {"number and attr"}),
+        ("y if x['k'] else len(x) > 1", "True", {"len and key"}),
     ],
 )
 def test_conflicting_uses_follow_section_3_2(
@@ -400,11 +451,18 @@ def test_conflicting_uses_follow_section_3_2(
         ("x + 1 > 3", "-x < 0 or 1 < 2", False),
         ("2 < 1 < x", "1 < 'a' < x", False),  # Python never compares `x`
         ("x > float('1e5')", "x < y", False),
+        # A chain read as its steps (SPEC.md 3), or an `if`-expression's part.
+        ("x < 1 < 'a'", "True", True),
+        ("0 < x in (1, 2)", "True", True),
+        ("a < b < 3", "True", True),
+        ("a < b < c", "True", False),
+        ("x > 1 if y else z", "True", True),
+        ("y if x is None else z", "True", False),
         # Left open by the spec: an unknown call, or an opaque part.
         ("f() > 3", "True", None),
         ("len(f()) > 3", "True", None),
-        ("x < 1 < 'a'", "True", None),
-        ("0 < x in (1, 2)", "True", None),
+        ("a < f(x) < 3", "True", None),
+        ("(x if x > 1 else y) == 2", "True", None),
         ("x > 1 / 0", "True", False),  # `x` is never compared with it
         ("0 < x < 1 / 0", "True", True),
         ("x <= True + 1", "True", None),
