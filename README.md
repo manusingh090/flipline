@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/manusingh090/flipline/actions/workflows/ci.yml/badge.svg)](https://github.com/manusingh090/flipline/actions/workflows/ci.yml)
 
-Flipline checks whether two versions of a Python `if`, `elif` or `while` condition agree for every value in its model of Python values; where they don't, it gives an input you can run in plain Python, and it finds the commit where the answer for an input changed.
+`git blame` shows who last changed a line. Flipline shows which commit changed what an `if` decides. It checks whether two versions of a Python `if`, `elif` or `while` condition agree for every value in its model of Python values; where they don't, it gives an input you can run in plain Python, and it finds the commit where the answer for an input changed.
 
 **Try it in your browser, nothing to install:** <https://manusingh090.github.io/flipline/>, with a second tab that walks the real Celery and Django versions back to the commit that changed the answer.
 
@@ -24,7 +24,7 @@ DIFFERENT (boundary)
 
 Why the answers can be trusted:
 
-- **Planted bugs:** the tests catch all 19 bugs planted in the source one at a time ([how](#numbers)).
+- **Planted bugs:** the tests catch all 19 bugs planted in the source one at a time, such as `>=` evaluated as `>` or `NaN` never tried ([how](#numbers)).
 - **Random pairs:** 120,000 random condition pairs compared with Python's own `eval`, with no wrong answer after the one fixed as row 121 ([how](#numbers)).
 - **Real commits:** on 4,000 commits of eight projects, plain Python confirmed all 351 `DIFFERENT` answers ([the results](#on-4000-real-commits)).
 - **Coverage:** the tests reach 98% of the lines and branches in `src/`, measured on 20 December ([how it is measured](#numbers)).
@@ -33,7 +33,14 @@ Why the answers can be trusted:
 
 *The [playground](https://manusingh090.github.io/flipline/), recorded in headless Chrome: two `check` examples, then the commits where the Celery answer flipped.*
 
-[Tour](#five-minute-tour) · [Real commits](#on-4000-real-commits) · [Commands](#the-three-commands) · [How it works](#how-it-works) · [Compared with other tools](#compared-with-other-tools) · [Guarantees](#guarantees) · [Not handled](#not-handled) · [Numbers](#numbers) · [AI use](#how-ai-tools-were-used) · [Licence](#licence) · [Tests and measurements](docs/TESTS.md)
+| To judge | Look at |
+|---|---|
+| Functionality | [Five-minute tour](#five-minute-tour), [the three commands](#the-three-commands), [On 4,000 real commits](#on-4000-real-commits) |
+| Precision: hostile input and edge cases | [Try to break it](#try-to-break-it), [Guarantees](#guarantees), [Edge cases](#edge-cases), [Not handled](#not-handled), [every test](docs/TESTS.md) |
+| Code quality | [How it is built](docs/HOW_IT_IS_BUILT.md): one module for each step; CI runs `ruff` and `mypy --strict src` |
+| Innovation | [How it works](#how-it-works), [Compared with other tools](#compared-with-other-tools) |
+
+Also: [Numbers](#numbers) · [AI use](#how-ai-tools-were-used) · [Licence](#licence)
 
 ## The Celery story
 
@@ -85,11 +92,11 @@ To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both
 
 ## Five-minute tour
 
-1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, nothing else, so `cd src && python3 -m flipline check "x > 1" "x >= 1"` works without installing anything. `python3 scripts/test.py` makes `.venv`, installs `.[test]` (`pytest` and `hypothesis`) into it, and runs each test file in a pytest of its own, eight at a time, then the tests that check how long something takes, alone. The total must match what pytest collects. `--quick` runs 599 tests in 17 s, `--all` adds the 21 slow random parts, and other arguments go to one pytest. `python3 -m pytest` runs the same tests in one process, as CI does, and `python3 scripts/check_all.py` adds the linters, the README examples, the playground bundle and the planted bugs. [Installing by hand, and Windows](docs/COMMANDS.md#installing-by-hand).
+1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, nothing else, so `cd src && python3 -m flipline check "x > 1" "x >= 1"` works without installing anything. `python3 scripts/test.py` makes `.venv`, installs `pytest` and `hypothesis` into it and runs every test; `--quick` runs 599 tests in 17 s, and `--all` adds the 21 slow random parts. `python3 -m pytest` runs the same tests in one process, as CI does, and `python3 scripts/check_all.py` adds the linters, the README examples, the playground bundle and the planted bugs. [Installing by hand, and Windows](docs/COMMANDS.md#installing-by-hand).
 2. Check one pair, and let plain Python confirm the answer: `flipline check "x is not None and x.flag" "x.flag and x is not None" --verify`. The output is in [docs/COMMANDS.md](docs/COMMANDS.md#check-do-two-conditions-always-agree).
 3. Run `diff` on the small Celery repository from the story: `flipline diff HEAD --repo ../celery-demo --verify`. The output is under [`diff`](#diff-what-did-a-commit-change).
 4. `blame` is the command in the story above.
-5. Throw bad input at it: `python3 -m pytest tests/test_hostile.py -v` runs 63 tests with hostile input and broken repositories.
+5. Throw bad input at it: [Try to break it](#try-to-break-it) lists what to try, and `python3 -m pytest tests/test_hostile.py -v` runs its 63 tests.
 
 ## Guarantees
 
@@ -102,12 +109,27 @@ The tests take their expected answers from real Python, not from what Flipline p
 | `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_never_runs_a_call_of_the_condition` | `python3 -m pytest tests/test_verify.py` |
 | The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_a_git_program_in_the_analysed_folder_never_runs` | `python3 -m pytest tests/git -k never_run` |
 | Hostile input gives a clear answer, never a crash | the 63 tests in `tests/test_hostile.py` | `python3 -m pytest tests/test_hostile.py` |
-| The tests notice when the code is wrong | 19 of 19 planted bugs caught | `python3 scripts/planted_bugs.py` |
+| The tests notice when the code is wrong | 19 of 19 planted bugs caught, each a change that gives wrong answers, such as `--verify` accepting whatever Python prints or `blame` following merged branches | `python3 scripts/planted_bugs.py` |
 | The examples in this README are real output | `scripts/check_readme.py` runs them and compares | `python3 scripts/check_readme.py` |
 
 **Tested, not proven:** that the model misses no behaviour is checked with random conditions and random values (`test_candidates_cover_every_behaviour`, `test_no_value_is_missed_by_the_candidates`). The known exceptions are under "Not handled".
 
 Every other guarantee with its tests, and the assumptions Flipline prints, are in [docs/TESTS.md](docs/TESTS.md).
+
+## Try to break it
+
+Each of the 63 tests in [`tests/test_hostile.py`](tests/test_hostile.py) goes through the command line and checks the exit code, the message, that no traceback appears, and that the answer comes within 5 seconds.
+
+| Input | Examples | Answer | Test |
+|---|---|---|---|
+| Empty | `""`, only spaces and tabs | `error: empty condition` with its line and column, exit 64 | `test_not_a_condition` |
+| Malformed | only a comment, `a and`, `a === b`, `((a`, a NUL byte, a lone surrogate | `error:` with what is wrong and its line and column, exit 64 | `test_not_a_condition` |
+| Huge | a million brackets, 20,000 `or`s, a 100,000-digit number, 1 MB of text | `UNSUPPORTED: input too long`, exit 4, without printing the input back | `test_too_big_is_refused` |
+| Deep | 2,000 `not`s, 2,000 `.a` steps | `UNSUPPORTED: too deeply nested`, exit 4 | `test_too_big_is_refused` |
+| Too many cases | 35 names joined by `and`, against the reverse order | `UNKNOWN: over budget (34359738368 cases)` within a second, never `SAME` | `test_too_many_cases_is_unknown_at_once` |
+| Look-alike names | `admin` against `аdmin` with a Cyrillic `а` | `DIFFERENT`: Python reads two names | `test_names_that_look_alike_are_different_names` |
+| Calls that could do anything | `eval(x)`, `x.pop()` | `MAYBE`; the call is never run | `test_an_unknown_part_gives_maybe`, `test_verify_never_runs_a_call_of_the_condition` |
+| Broken repositories | a missing folder, no commits, `HEAD~999`, `a.py:0`, a binary file | `error:`, exit 66 for Git and 64 for a bad place; `diff` skips the binary file and still compares the others | `test_places_that_are_no_repository`, `test_bad_revisions_and_places`, `test_files_that_are_not_python_text` |
 
 ## On 4,000 real commits
 
