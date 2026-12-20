@@ -11,7 +11,7 @@ import traceback
 from pathlib import Path
 from typing import NoReturn
 
-from flipline import blame, compare, diff
+from flipline import __version__, blame, compare, diff
 from flipline.emit import regression_tests
 from flipline.errors import (
     EXIT_INTERNAL,
@@ -270,6 +270,9 @@ def _build_parser() -> argparse.ArgumentParser:
         description="Show which commit changed what an if condition decides.",
         allow_abbrev=False,
     )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
     commands = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
     common = _common_options()
     _add_check(commands, common)
@@ -291,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             args = _build_parser().parse_args(argv)
         except SystemExit:
-            return 0  # only --help exits; _Parser.error raises instead
+            return 0  # only --help and --version exit; _Parser.error raises
         debug, as_json = args.debug, args.json
         status: int = args.run(args)
         return status
