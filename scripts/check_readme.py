@@ -1,4 +1,5 @@
-"""Run every `$ ` example in the README and docs/TESTS.md and compare the output.
+"""Run every `$ ` example in the README, docs/COMMANDS.md and docs/TESTS.md and compare
+the output.
 
 Usage: python3 scripts/check_readme.py [FILE...]
 
@@ -24,7 +25,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = [ROOT / "README.md", ROOT / "docs" / "TESTS.md"]
+FILES = [ROOT / "README.md", ROOT / "docs" / "COMMANDS.md", ROOT / "docs" / "TESTS.md"]
 BLOCK = re.compile(r"^```\n(\$ .*?)^```", re.DOTALL | re.MULTILINE)
 TEST_NAME = re.compile(r"`(test_\w+)`")
 LINK = re.compile(r"\]\(([^)\s]+)\)")
