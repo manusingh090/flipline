@@ -6,6 +6,10 @@
 
 `git blame` shows who changed a line. Flipline shows which commit changed the answer.
 
+![The Celery condition in four commits: the answer is False, False, then True from September 2016, and False again from July 2017](docs/images/timeline.png)
+
+*One real Celery condition, one input, four commits. The answer flipped in September 2016 (the bug) and again in July 2017 (the repair). The commit names are Celery's own.*
+
 Flipline reads the `if`, `elif` and `while` conditions of Python code. It checks whether two versions of a condition agree for every value in its model of Python values, and if not, gives an input where they differ that you can run in plain Python.
 
 The tests take their expected answers from real Python, not from what Flipline prints: [`tests/oracle.py`](tests/oracle.py) runs both conditions with `eval` on values it makes up itself, and doesn't import Flipline.
@@ -104,6 +108,8 @@ Every other guarantee with its tests, the assumptions Flipline prints, and the e
 ## On 4,000 real commits
 
 Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, pytest, Flask, Black, httpx, Requests and Scrapy) and compared the 908 conditions that changed. What that shows:
+
+![Answers for 908 changed conditions: MAYBE 636, DIFFERENT 212, UNSUPPORTED 54, SAME 6, UNKNOWN 0](docs/images/real-commits.svg)
 
 - **A quarter can be decided completely.** 23.7% have no unknown part, so the answer is `SAME`, `DIFFERENT` or, for a few, over budget.
 - **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`, so Flipline answers `MAYBE` and prints what it assumed: 70% of all the answers.
