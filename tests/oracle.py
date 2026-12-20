@@ -457,7 +457,9 @@ class Pair:
 
     Unknown calls and opaque parts are replaced by plain names, because section
     4.8 assumes each gives one fixed answer and never raises. Operands made only
-    of literals (3.1) are kept, so that real Python evaluates them.
+    of literals (3.1) are kept, so that real Python evaluates them, and so are
+    `if`-expressions where a yes/no is asked. A chain that section 3 reads as its
+    steps is written as them.
     """
 
     def __init__(self, old: str, new: str) -> None:
@@ -466,6 +468,8 @@ class Pair:
         self.spellings: dict[str, set[str]] = {}  # per unknown key
         self.uses: dict[str, dict[str, CodeType]] = {}  # per root name
         self.orders_a_name = False  # a reference ordered against a number (5.4)
+        self.if_expressions: list[str] = []  # where a yes/no is asked (section 3)
+        self.split_chains: list[str] = []  # read as their steps joined with `and`
         parsed = [ast.parse(text.strip(), mode="eval").body for text in (old, new)]
         self.empty_set_calls = not any(map(names_set, parsed))
         self.bool_calls = not any(is_variable(tree, "bool") for tree in parsed)
@@ -482,6 +486,11 @@ class Pair:
             return ast.BoolOp(op=node.op, values=parts)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             return ast.UnaryOp(op=node.op, operand=self._condition(node.operand))
+        if isinstance(node, ast.IfExp):
+            # Each part is a yes/no of its own; real Python takes only one branch.
+            self.if_expressions.append(ast.unparse(node))
+            parts = [self._condition(n) for n in (node.test, node.body, node.orelse)]
+            return ast.IfExp(test=parts[0], body=parts[1], orelse=parts[2])
         if is_literal_operand(node):
             return node  # run as written: Python's own value, or its error
         if isinstance(node, ast.Compare) and _is_modelled(node, self.empty_set_calls):
@@ -490,6 +499,10 @@ class Pair:
             place = _raising_place(node)
             if place is not None:
                 return self._raising(node, place)
+            split = steps(node)
+            if split is not None:
+                self.split_chains.append(ast.unparse(node))
+                return self._condition(ast.BoolOp(op=ast.And(), values=split))
         if path(node) or measured(node):
             self._test(node, lambda term: term)
             return node
@@ -659,7 +672,7 @@ def _is_modelled(node: ast.Compare, empty_set_calls: bool) -> bool:
         try:
             step = _literal_step(*link)
         except TypeError:
-            return False  # section 13: the chain stays opaque
+            return False  # not modelled whole, but maybe as its steps
         if step is False:
             links = links[:place]  # never evaluated after a false step
             break
@@ -687,7 +700,8 @@ def _raising_place(node: ast.Compare) -> int | None:
     It counts only if every other operand is a reference, an unknown call or made
     of literals, and the links before it are modelled (NOTES.md): the value model
     has no values for `x + 1`, nor for `a < b`. A chain with `in` or `is` is no
-    comparison of section 3. None if it does not count.
+    comparison of section 3, though its steps may be (`steps`). None if it does not
+    count.
     """
     terms = [node.left, *node.comparators]
     place = next((i for i, term in enumerate(terms) if literal_error(term)), None)
@@ -711,6 +725,26 @@ def _raising_place(node: ast.Compare) -> int | None:
             if step is False or (step is None and not _is_modelled_link(*link)):
                 return None
     return place
+
+
+def steps(node: ast.Compare) -> list[ast.expr] | None:
+    """A chain that has a step outside the rules, as its steps (SPEC.md 3).
+
+    Only where every middle operand is a reference, a literal or `len()` of a
+    reference, which gives the same value each time: the chain evaluates it once,
+    its steps once each. Asked only of chains that are neither modelled whole nor
+    reach a literal operand that raises. None if the chain stays one opaque part.
+    """
+    middle = node.comparators[:-1]
+    if not middle or not all(
+        path(term) or measured(term) or literal(term)[0] for term in middle
+    ):
+        return None
+    terms = [node.left, *node.comparators]
+    return [
+        _compare(left, op, right)
+        for left, op, right in zip(terms, node.ops, terms[1:], strict=False)
+    ]
 
 
 def _is_modelled_link(left: ast.expr, op: ast.cmpop, right: ast.expr) -> bool:
