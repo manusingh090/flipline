@@ -222,6 +222,7 @@ def parse(
     tree = fold(tree, float_is_a_name)
     if not bool_is_a_name:
         tree = _without_bool(tree)
+    tree = _split_chains(source, tree, len_is_a_name, set_is_a_name)
     collector = _Collector(source, len_is_a_name, set_is_a_name)
     collector.visit(tree)
     return Condition(
@@ -250,6 +251,9 @@ class _Collector:
                     self.visit(operand)
             case ast.UnaryOp(op=ast.Not(), operand=operand):
                 self.visit(operand)
+            case ast.IfExp(test=test, body=body, orelse=orelse):
+                for part in (test, body, orelse):
+                    self.visit(part)
             case _ if _is_fixed_literal(node):
                 pass
             case ast.Compare():
@@ -522,7 +526,67 @@ def _without_bool(node: ast.expr) -> ast.expr:
             node.values = [_without_bool(operand) for operand in operands]
         case ast.UnaryOp(op=ast.Not(), operand=operand):
             node.operand = _without_bool(operand)
+        case ast.IfExp(test=test, body=body, orelse=orelse):
+            node.test = _without_bool(test)
+            node.body = _without_bool(body)
+            node.orelse = _without_bool(orelse)
     return node
+
+
+def _split_chains(
+    source: str, node: ast.expr, len_is_a_name: bool, set_is_a_name: bool
+) -> ast.expr:
+    """Return the yes/no operand with each chain that can't be modelled as a whole
+    replaced by its steps joined with `and` (SPEC.md 3), where that is the same.
+
+    `a < b < c` evaluates `b` once, `a < b and b < c` twice. That gives the same
+    answer only if `b` gives the same value each time it is evaluated: a reference,
+    a literal or `len()` of a reference does, an unknown call need not.
+    """
+    match node:
+        case ast.BoolOp(values=operands):
+            node.values = [
+                _split_chains(source, operand, len_is_a_name, set_is_a_name)
+                for operand in operands
+            ]
+        case ast.UnaryOp(op=ast.Not(), operand=operand):
+            node.operand = _split_chains(source, operand, len_is_a_name, set_is_a_name)
+        case ast.IfExp(test=test, body=body, orelse=orelse):
+            node.test, node.body, node.orelse = (
+                _split_chains(source, part, len_is_a_name, set_is_a_name)
+                for part in (test, body, orelse)
+            )
+        case ast.Compare(left=left, ops=ops, comparators=rights) if (
+            len(ops) > 1
+            and not _is_fixed_literal(node)
+            and all(_evaluated_alike(middle, len_is_a_name) for middle in rights[:-1])
+            and _comparison_uses(source, node, set_is_a_name) is None
+        ):
+            operands = [left, *rights]
+            steps: list[ast.expr] = [
+                _step(node, one, op, other)
+                for one, op, other in zip(operands, ops, operands[1:])
+            ]
+            return ast.copy_location(ast.BoolOp(ast.And(), steps), node)
+    return node
+
+
+def _evaluated_alike(node: ast.expr, len_is_a_name: bool) -> bool:
+    """Tell whether the operand gives the same value each time it is evaluated."""
+    if _len_argument(node) is not None:
+        return not len_is_a_name
+    return _reference(node) is not None or bool(_literal(node))
+
+
+def _step(
+    chain: ast.Compare, left: ast.expr, op: ast.cmpop, right: ast.expr
+) -> ast.Compare:
+    """Return one step of a chain, placed from its left operand to its right one."""
+    step = ast.copy_location(ast.Compare(left, [op], [right]), chain)
+    if hasattr(left, "lineno") and hasattr(right, "end_lineno"):
+        step.lineno, step.col_offset = left.lineno, left.col_offset
+        step.end_lineno, step.end_col_offset = right.end_lineno, right.end_col_offset
+    return step
 
 
 def raised_by(node: ast.expr) -> Exception | None:
