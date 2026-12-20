@@ -170,8 +170,15 @@ def _chain(node: ast.AST) -> tuple[str, tuple[Step, ...]] | None:
 
 
 def _constant_key(node: ast.expr) -> str | int | None:
+    # `d[-1]` is a key in the model too (parse.py), so `d` with `d[-1]` is a name
+    # used on its own and with a key, which stays `MAYBE` (SPEC.md 5.4).
+    sign = 1
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        sign, node = -1, node.operand
     value = node.value if isinstance(node, ast.Constant) else None
-    if isinstance(value, (str, int)) and not isinstance(value, bool):
+    if isinstance(value, int) and not isinstance(value, bool):
+        return sign * value
+    if isinstance(value, str) and sign == 1:
         return value
     return None
 
