@@ -20,7 +20,7 @@ DIFFERENT (boundary)
   verified: OK, Python gives True and False
 ```
 
-**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs 2,432 tests: 9 minutes on a Windows laptop from a fresh clone, 2 to 3 minutes in CI ([more](#five-minute-tour)).
+**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs 2,481 tests: 9 minutes on a Windows laptop from a fresh clone, 2 to 3 minutes in CI ([more](#five-minute-tour)).
 
 ![The playground in a browser: the Celery condition gives DIFFERENT for exchange=False, routing_key=False, exchange_type=False with the replay checked; the NaN example gives DIFFERENT for age=float("nan"); the timeline tab shows the Celery condition in four commits, flipping in September 2016 and back in July 2017](docs/images/demo.gif)
 
@@ -80,7 +80,7 @@ To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both
 
 1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime.
 
-Test command, from a clean checkout: `python3 scripts/test.py`, as above. It makes `.venv` if it is missing, installs `.[test]` into it, runs pytest with your arguments and ends with its exit code. The long random runs are left out because they are slow: `--all` runs all 2,453 tests, and its 21 random parts add about 52 minutes on the laptop (their times added up). By hand:
+Test command, from a clean checkout: `python3 scripts/test.py`, as above. It makes `.venv` if it is missing, installs `.[test]` into it, runs pytest with your arguments and ends with its exit code. The long random runs are left out because they are slow: `--all` runs all 2,502 tests, and its 21 random parts add about 52 minutes on the laptop (their times added up). By hand:
 
 ```
 python3 -m venv .venv
@@ -139,7 +139,7 @@ Three more of the 351 confirmed changes, besides Django's above. A difference is
 
 ## What the answers promise
 
-`DIFFERENT` always comes with a real input, and the replay shows the difference in plain Python. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It covers `int`, `float`, `bool`, text, `None`, objects and dicts, and can be wrong for `complex`, `Decimal` and `Fraction`: a `SAME` that orders a name against a number says so in a note. It is not a proof for every Python object. Custom `==`, unknown calls that raise, and the other cases under [Not handled](#not-handled) can make it wrong, and an answer that relies on an assumption prints it.
+`DIFFERENT` always comes with a real input, and the replay shows the difference in plain Python. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It covers `int`, `float`, `bool`, text, `None`, objects and dicts, and can be wrong for `complex`, `Decimal` and `Fraction`: a `SAME` that orders a name against a number says so in a note. It is not a proof for every Python object: when an object with its own `==` or truth value would break it, the `SAME` says so in a note. Unknown calls that raise, and the other cases under [Not handled](#not-handled) can make it wrong, and an answer that relies on an assumption prints it.
 
 ## The three commands
 
@@ -295,7 +295,7 @@ All of them, with every test, are in the [table of edge cases](docs/TESTS.md#edg
 
 - Whether code ever reaches a condition (earlier `elif`s, reassigned variables). Test: `test_not_handled_reachability_is_not_checked`.
 - Comparing two variables, arithmetic on variables, text ordering, substring `in` and similar parts in `check` and `diff`. A difference is found only if a tried value shows it (`a < b` against `a <= b` is `DIFFERENT` for `a=0, b=0`); otherwise they are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE`. `blame` evaluates them for real. Tests: `test_case_17_mirrored_opaque_part`, `test_case_18_arithmetic_found_by_trying`, `test_case_28_text_ordering_found_by_trying`, `test_case_30_substring_found_by_trying`, `test_case_107_opaque_parts_are_evaluated`.
-- Custom objects with their own `==` or truth value, and values outside the value model. For example, `x != None` against `x is not None` is `SAME`, but a NumPy array with several elements raises `ValueError` for the first one. Tests: `test_not_handled_custom_equality_can_make_same_wrong`, and the pairs in `tests/test_hostile_objects.py`.
+- Custom objects with their own `==` or truth value, and values outside the value model. For example, `x != None` against `x is not None` is `SAME`, but a NumPy array with several elements raises `ValueError` for the first one. The answer says so itself: Flipline tries five stand-in objects of its own, and if one of them makes the two answer differently, the `SAME` carries the note `holds for built-in values, not for objects with their own == or truth value, such as NumPy arrays`. The verdict and exit code stay the same. Tests: `test_not_handled_custom_equality_can_make_same_wrong`, and the pairs in `tests/test_hostile_objects.py`.
 - A value compared with a number or text that also has attributes or keys in the same pair (`x > 0 and x.real == 5`) is `UNSUPPORTED`, because no value in the model is both. Test: `test_case_115_number_or_text_with_steps`.
 - Unknown calls that raise, have side effects, or return different answers on repeated calls. Test: `test_not_handled_unknown_calls_that_raise_or_change_their_answer`.
 - Conditions moved between functions, or between files beyond what `git log --follow` tracks. Tests: `test_case_49_moved_condition`, `test_not_handled_condition_moved_to_another_file`.
@@ -318,7 +318,7 @@ Measured on 19 and 20 December 2026; each number's command, and the tables, are 
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 -m pytest -m slow`): no wrong answer after the one fixed as row 121. They run in 20 parts. One of them, `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"` (7,500 pairs), takes about 3 minutes on a laptop, and CI runs that part on every push to `main`; all 20 can be started by hand.
 - **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 351 `DIFFERENT` answers, 139 of them found by trying values (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,432 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,481 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the three tests with a time limit, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
 
