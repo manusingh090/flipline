@@ -1,0 +1,85 @@
+name: Flipline
+description: Fail a pull request that changes what an if, elif or while condition answers for some input.
+branding:
+  icon: git-pull-request
+  color: blue
+
+inputs:
+  revisions:
+    description: >-
+      What `flipline diff` compares: a commit, or REV1..REV2. Empty: the pull
+      request's base branch up to HEAD, or the last commit for other events.
+      Check out with `fetch-depth: 0` so both ends are there.
+    required: false
+    default: ""
+  fail-on:
+    description: >-
+      `different` fails when an input gives a changed answer; `maybe` also fails
+      on MAYBE, UNKNOWN and UNSUPPORTED; `never` only reports. Errors (exit code
+      64 and above) always fail.
+    required: false
+    default: different
+  verify:
+    description: "`true` also runs each shown input in plain Python (`--verify`)."
+    required: false
+    default: "false"
+
+outputs:
+  exit-code:
+    description: The exit code of `flipline diff` (SPEC.md section 7).
+    value: ${{ steps.diff.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - id: diff
+      shell: bash
+      # Inputs reach the script only through the environment, never as text
+      # pasted into it, so no input can run as a shell command.
+      env:
+        FLIPLINE_REVISIONS: ${{ inputs.revisions }}
+        FLIPLINE_FAIL_ON: ${{ inputs.fail-on }}
+        FLIPLINE_VERIFY: ${{ inputs.verify }}
+        FLIPLINE_BASE: ${{ github.base_ref }}
+      run: |
+        case "$FLIPLINE_FAIL_ON" in
+          different | maybe | never) ;;
+          *) echo "::error::fail-on must be different, maybe or never"; exit 2 ;;
+        esac
+        case "$FLIPLINE_VERIFY" in
+          true) verify=(--verify) ;;
+          false) verify=() ;;
+          *) echo "::error::verify must be true or false"; exit 2 ;;
+        esac
+        revisions=$FLIPLINE_REVISIONS
+        if [ -z "$revisions" ] && [ -n "$FLIPLINE_BASE" ]; then
+          revisions="origin/$FLIPLINE_BASE..HEAD"
+        elif [ -z "$revisions" ]; then
+          revisions=HEAD
+        fi
+        python=
+        for candidate in python3 python; do
+          if command -v "$candidate" > /dev/null \
+            && "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+            python=$candidate
+            break
+          fi
+        done
+        if [ -z "$python" ]; then
+          echo "::error::Flipline needs Python 3.11 or later: add actions/setup-python first"
+          exit 2
+        fi
+        # Flipline has no dependencies, so it runs from this action's own files.
+        # -P keeps the checked repository's folder off the import path: none of
+        # its files can stand in for a module.
+        code=0
+        PYTHONPATH="$GITHUB_ACTION_PATH/src" "$python" -P -m flipline diff \
+          --format github "${verify[@]}" -- "$revisions" || code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ "$code" -ge 64 ]; then
+          exit "$code"
+        elif [ "$FLIPLINE_FAIL_ON" = different ] && [ "$code" -eq 1 ]; then
+          exit 1
+        elif [ "$FLIPLINE_FAIL_ON" = maybe ] && [ "$code" -ne 0 ]; then
+          exit 1
+        fi
