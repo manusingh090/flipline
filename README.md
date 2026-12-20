@@ -4,19 +4,27 @@
 
 [![CI](https://github.com/manusingh090/flipline/actions/workflows/ci.yml/badge.svg)](https://github.com/manusingh090/flipline/actions/workflows/ci.yml) Test coverage: 98% of lines and branches ([how it is measured](#numbers)).
 
-`git blame` shows who changed a line. Flipline shows which commit changed the answer.
+Flipline checks whether two versions of a Python `if`, `elif` or `while` condition agree for every value in its model of Python values; where they don't, it gives an input you can run in plain Python, and it finds the commit where the answer for an input changed.
+
+**Try it in your browser, nothing to install:** <https://manusingh090.github.io/flipline/>, with a second tab that walks the real Celery and Django versions back to the commit that changed the answer.
+
+The `if` that a Celery commit rewrote in 2016 ([the story](#the-celery-story)):
+
+```
+$ flipline check "not exchange or (not routing_key and exchange_type == 'direct')" "(not exchange or not routing_key) and exchange_type == 'direct'" --verify
+DIFFERENT (boundary)
+  exchange=False, routing_key=False, exchange_type=False
+  old: True
+  new: False
+...
+  verified: OK, Python gives True and False
+```
+
+**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs 2,322 tests: 9 minutes on a Windows laptop from a fresh clone, 2 to 3 minutes in CI ([more](#five-minute-tour)).
 
 ![The Celery condition in four commits: the answer is False, False, then True from September 2016, and False again from July 2017](docs/images/timeline.png)
 
 *One real Celery condition, one input, four commits. The answer flipped in September 2016 (the bug) and again in July 2017 (the repair). The commit names are Celery's own.*
-
-Flipline reads the `if`, `elif` and `while` conditions of Python code. It checks whether two versions of a condition agree for every value in its model of Python values, and if not, gives an input where they differ that you can run in plain Python.
-
-The tests take their expected answers from real Python, not from what Flipline prints: [`tests/oracle.py`](tests/oracle.py) runs both conditions with `eval` on values it makes up itself, and doesn't import Flipline.
-
-Why not a solver? With the usual encoding, z3 finds `not (age < 18 or banned)` and `age >= 18 and not banned` equal, because a real number is never `NaN`. With a 64-bit float encoding it does find `age = NaN`, but only once someone has written Python's rules into it. [More in the comparison](#compared-with-other-tools).
-
-- **Try it in your browser, nothing to install:** <https://manusingh090.github.io/flipline/>, with a second tab that walks the real Celery and Django versions back to the commit that changed the answer.
 
 [Tour](#five-minute-tour) · [Real commits](#on-4000-real-commits) · [Commands](#the-three-commands) · [How it works](#how-it-works) · [Compared with other tools](#compared-with-other-tools) · [Guarantees](#guarantees) · [Not handled](#not-handled) · [Numbers](#numbers) · [AI use](#how-ai-tools-were-used) · [Licence](#licence) · [Tests and measurements](docs/TESTS.md)
 
@@ -72,7 +80,7 @@ To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both
 
 1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime.
 
-Test command, from a clean checkout: `python3 scripts/test.py` (`python scripts/test.py` on Windows). It makes `.venv` if it is missing, installs `.[test]` into it, runs 2,322 tests with pytest and ends with pytest's exit code. From a fresh clone on a Windows laptop that took 9 minutes, making `.venv` included. The long random runs are left out because they are slow: `python3 scripts/test.py --all` runs everything, 2,342 tests, and its 20 random parts add about 50 minutes on the laptop (their times added up). Other arguments go to pytest. The same steps by hand:
+Test command, from a clean checkout: `python3 scripts/test.py`, as above. It makes `.venv` if it is missing, installs `.[test]` into it, runs pytest with your arguments and ends with its exit code. The long random runs are left out because they are slow: `--all` runs all 2,342 tests, and its 20 random parts add about 50 minutes on the laptop (their times added up). By hand:
 
 ```
 python3 -m venv .venv
@@ -81,8 +89,6 @@ pip install -e ".[test]"
 python3 -m pytest
 ```
 
-The tests take 2 to 3 minutes in CI, and 5 to 9 minutes on a Windows laptop, depending on what else it is doing. pytest prints a dot for each test as it goes.
-
 `.[test]` installs only `pytest` and `hypothesis`; `.[dev]` adds the linters and `coverage` that CI uses. `python3 scripts/check_all.py` runs the tests and every other check (linters, README examples, the playground bundle, planted bugs) and prints one line for each.
 
 2. Check one pair, and let plain Python confirm the answer: `flipline check "x is not None and x.flag" "x.flag and x is not None" --verify`. The output is under [`check`](#check-do-two-conditions-always-agree).
@@ -90,9 +96,11 @@ The tests take 2 to 3 minutes in CI, and 5 to 9 minutes on a Windows laptop, dep
 4. `blame` is the command in the story above.
 5. Throw bad input at it: `python3 -m pytest tests/test_hostile.py -v` runs 63 tests with hostile input and broken repositories.
 
-**On Windows**, use `python` instead of `python3`, and `.venv\Scripts\activate` to activate. The examples in this README and `scripts/acceptance.sh` are written for a POSIX shell, so run them in Git Bash or WSL. The printed `replay` command is quoted for a POSIX shell too; on Windows, `--verify` runs the same check without copying anything. In PowerShell, `check`, `diff`, `blame`, `--verify` and `--emit-test` work as shown, except that Windows PowerShell 5.1 drops double quotes inside an argument: write the texts in `--case` with single quotes, as in `--case "exchange='', routing_key='xyz', exchange_type='fanout'"`.
+**On Windows**, use `python` instead of `python3`, and `.venv\Scripts\activate` to activate. The examples in this README and `scripts/acceptance.sh` are written for a POSIX shell, so run them in Git Bash or WSL. The printed `replay` command is quoted for a POSIX shell too; on Windows, `--verify` runs the same check without copying anything. In PowerShell all of it works as shown, except that Windows PowerShell 5.1 drops double quotes inside an argument: write the texts in `--case` with single quotes, as in `--case "exchange='', routing_key='xyz', exchange_type='fanout'"`.
 
 ## Guarantees
+
+The tests take their expected answers from real Python, not from what Flipline prints: [`tests/oracle.py`](tests/oracle.py) runs both conditions with `eval` on values it makes up itself, and doesn't import Flipline.
 
 | Guarantee | Test | Run it |
 |---|---|---|
@@ -104,9 +112,9 @@ The tests take 2 to 3 minutes in CI, and 5 to 9 minutes on a Windows laptop, dep
 | The tests notice when the code is wrong | 19 of 19 planted bugs caught | `python3 scripts/planted_bugs.py` |
 | The examples in this README are real output | `scripts/check_readme.py` runs them and compares | `python3 scripts/check_readme.py` |
 
-**Tested, not proven:** `SAME` means that every case in the value model agreed. That the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`). In plain words, `test_candidates_cover_every_behaviour` checks this: for a random condition, every random value that is not in Flipline's list must give the same result as some value in the list. The known exceptions are listed under "Not handled".
+**Tested, not proven:** that the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`). `test_candidates_cover_every_behaviour` checks this: for a random condition, every random value that is not in Flipline's list must give the same result as some value in the list. The known exceptions are listed under "Not handled".
 
-Every other guarantee with its tests, the assumptions Flipline prints, and the edge cases are in [docs/TESTS.md](docs/TESTS.md).
+Every other guarantee with its tests, and the assumptions Flipline prints, are in [docs/TESTS.md](docs/TESTS.md).
 
 ## On 4,000 real commits
 
@@ -121,11 +129,10 @@ Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, p
 
 So `check` and `blame` are the precise tools, and `diff` is a list of what to look at. The tables and the command are under [Numbers](#numbers).
 
-Four of the 212 confirmed changes. A difference is not always a bug: the last three were intended.
+Three more of the 212 confirmed changes, besides Django's above. A difference is not always a bug: these were intended.
 
 | Project | Commit | Before | After | Input where they differ |
 |---|---|---|---|---|
-| Django | `4996eaa7b5` | `batch_size is not None and batch_size < 0` | `batch_size is not None and batch_size <= 0` | `batch_size=False`, which is `0` |
 | Celery | `b32915afe` | `self.host and self.port` | `self.host and self.port and (self.port != 8091)` | `self=N(host=True, port=8091)` |
 | pytest | `32f60ccfe` | `len(data) != 24` | `len(data) != 16` | `data` of 16 letters |
 | Requests | `b1d73ddb50` | `verify is True` | `verify is True and (not has_poolmanager_ssl_context)` | `verify=True, has_poolmanager_ssl_context=True` |
@@ -234,15 +241,9 @@ Tests: `test_case_62_object_dict_and_list`, `test_case_89_call_answer`.
 
 ## How it works
 
-What is new here, in three points:
-
-- **One value per piece of the number line.** A few values stand for every number, text and missing attribute, so the check is complete for the model and fast.
-- **Answers that say what they assume.** Besides `SAME` and `DIFFERENT` there are `MAYBE`, `UNKNOWN` and `UNSUPPORTED`, and `only if` notes say which inputs a difference needs.
-- **Inputs that plain Python confirms.** Every `DIFFERENT` comes with an input that runs without Flipline (`--verify`, `--emit-test`).
+What is new here: one value per piece of the number line, answers that say what they assume, and inputs that plain Python confirms.
 
 **One value per piece is enough.** In `age > 18`, every number above 18 gives the same answer. The literals in both conditions cut the number line into a few such pieces, so one value from each piece stands for all of them. Flipline does the same for text, lengths, `None`, missing attributes and keys, and values of the wrong type. It then evaluates both conditions on every combination of these values. If the number of combinations goes over a budget, Flipline still tries the 20,000 simplest ones, unless one name alone has more than 50,000 values, such as an object with 15 attributes: a difference found there is shown as usual, and otherwise the answer is `UNKNOWN`, never `SAME`. A part made only of literals, such as `0`, `1 < 2` or `[] in {1}`, gets the answer Python gives it, including the error. Arithmetic on number literals (`60 * 60`, `2**64`), `float("inf")` and `float("nan")` stand for their value, `x in {}` and `x in set()` are a set without elements, and a step between two literals in a chain (`x < 1 < 2`) is decided at once, after `x` is compared.
-
-**Its own evaluator instead of an SMT solver.** Users have nothing extra to install. A solver encoding would have to reimplement Python's behaviour for `NaN`, type errors and short-circuiting. Flipline's inputs are ordinary Python values, so they can be replayed in plain Python.
 
 **First-parent history.** `blame` follows the main line, so it shows when an answer changed for the people using that branch, even if the commit was written earlier on another one.
 
@@ -273,7 +274,20 @@ A solver can do what Flipline cannot: it can prove that two conditions agree for
 
 ## Edge cases
 
-The tests cover `NaN`, crashes from short-circuiting, huge numbers, hostile input, shallow clones, merges and renames, and the cases where Flipline refuses to guess. The [table of edge cases](docs/TESTS.md#edge-cases-covered) names the test for each.
+| Case | What Flipline does | Test |
+|---|---|---|
+| `NaN` | `x < 5` against `not x >= 5`: differ only for `NaN`, and it says so | `test_case_2_only_nan` |
+| Crash from short-circuiting | `x is not None and x.flag` against the reverse: `AttributeError` for `x=None` | `test_case_11_guard_after_use` |
+| Missing key or attribute | `data["a"] and data["b"]` against the reverse: `KeyError`; a missing `x.b`: `AttributeError` | `test_case_40_missing_key`, `test_case_114_object_that_counts_as_false` |
+| `True == 1` | `x == 1` against `x is True`: differ for `x=1` | `test_case_9_equality_or_identity` |
+| Huge numbers | exact past 2^53, and up to `inf` | `test_case_45_ints_past_2_to_53`, `test_case_35_infinity` |
+| Merge commits | a flip on a merged branch shows at the merge | `test_case_64_merge_commit` |
+| Renamed files | followed by `blame` and `diff` | `test_case_66_file_rename` |
+| Shallow clone | says the history is cut short | `test_case_47_shallow_clone` |
+| A file that doesn't parse | skipped, with its line; others are compared | `test_case_59_file_does_not_parse` |
+| An ambiguous match | `UNKNOWN: ambiguous condition match` | `test_diff_unmatched_conditions_exit_code` |
+
+All of them, with every test, are in the [table of edge cases](docs/TESTS.md#edge-cases-covered).
 
 ## Not handled
 
