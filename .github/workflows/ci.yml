@@ -33,7 +33,8 @@ jobs:
 
   coverage:
     # Fails under the limit in pyproject.toml. Tracing makes the code slower, so
-    # the one test with a time limit of a second runs only in the other jobs.
+    # the tests with a time limit (a second, and 5 s for a huge condition in a
+    # file, which tracing once pushed to 5.05 s) run only in the other jobs.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -47,6 +48,7 @@ jobs:
       - run: >-
           coverage run -m pytest
           --deselect tests/test_hostile.py::TestScale::test_too_many_cases_is_unknown_at_once
+          --deselect tests/test_hostile.py::TestBrokenRepositoriesAndFiles::test_huge_condition_in_a_file
       - run: coverage report
 
   planted-bugs:
