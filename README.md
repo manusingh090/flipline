@@ -114,7 +114,7 @@ Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, p
 
 ![Answers for 908 changed conditions: MAYBE 636, DIFFERENT 212, UNSUPPORTED 54, SAME 6, UNKNOWN 0](docs/images/real-commits.svg)
 
-- **A quarter can be decided completely.** 23.7% have no unknown part, so the answer is `SAME`, `DIFFERENT` or, for a few, over budget.
+- **A quarter can be decided completely.** 23.7% have no unknown part, so the answer is a definite `SAME` or `DIFFERENT`. None of them went over the budget.
 - **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`, so Flipline answers `MAYBE` and prints what it assumed: 70% of all the answers.
 - **Every difference is real.** 212 answers were `DIFFERENT`, and plain Python confirmed all 212 with `--verify`.
 - **Little is refused.** Only 5.9% were `UNSUPPORTED`, mostly generator expressions and `:=`.
@@ -206,6 +206,19 @@ Flipline shows the simplest input it finds, and to Python `False` is simpler tha
 ### `blame`: when did the answer change for this input?
 
 See [the Celery story](#the-celery-story) above. `--case` gives the input, and `--rev` the revision that the line number refers to.
+
+`--case` takes one `name=value` for each name in the condition, separated by commas:
+
+| The condition uses | Write |
+|---|---|
+| a number, a text, `None` | `age=18, role="admin", owner=None` |
+| an attribute, `user.age` | `user=N(age=18)`, where `N(...)` is an object with these attributes |
+| a key, `data["event"]` | `data={"event": "push"}` |
+| a list | `tags=["a", "b"]` |
+| `NaN` or infinity | `age=float("nan")`, `age=float("inf")` |
+| a call, `is_valid(x)` | `is_valid(x)=True`: its answer, since Flipline never runs it |
+
+Tests: `test_case_62_object_dict_and_list`, `test_case_89_call_answer`.
 
 ### Answers and exit codes
 
