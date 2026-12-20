@@ -497,6 +497,19 @@ def test_the_note_on_numbers_follows_section_5_4(
         ("x == 1", "1 == x", False),
         ("0 < f(x) < 1", "0 < f(x) and f(x) < 1", True),  # one answer per call (4.8)
         ("a < f(x) < 3", "a < f(x) and f(x) < 3", False),  # one opaque part
+        # Literals stand for their value (section 3), compared by type and repr.
+        ("x < 60 * 60", "x < 3600", True),
+        ("x < -1", "x < 0 - 1", True),
+        ("x in (60 * 60, 1)", "x in (3600, 1)", True),
+        ("x < 1e999", "x < float('inf')", True),
+        ("x < 0 * 1e999", "x < float('nan')", True),  # NaN is NaN
+        ("x < 3600", "x < 3600.0", False),
+        ("x == 0", "x == False", False),
+        ("x == 0.0", "x == -0.0", False),
+        ("x < 0.1 + 0.2", "x < 0.3", False),
+        # No value if it raises or is too large: kept as written, inside too.
+        ("x < 1 / (2 - 2)", "x < 1 / 0", False),
+        ("x < 9 ** 9 ** 9", "x < 9 ** 387420489", False),
     ],
 )
 def test_the_same_condition_is_read_by_section_3(
@@ -504,6 +517,21 @@ def test_the_same_condition_is_read_by_section_3(
 ) -> None:
     assert oracle.same_condition(old, new) is same
     assert oracle.same_condition(new, old) is same
+
+
+# Part 8 of the slow run: Flipline said SAME over the budget, as one condition.
+FOLDED = (
+    "not (not (((60 * 60 < bool(user.age) if 60 * 60 < bool(user.age) else"
+    " 60 * 60 < bool(user.age) if 60 * 60 < bool(user.age) else"
+    " bool(0 < x in (1, 2))) and 60 * 60 < user.age < 60 * 60) and bool(a < b))"
+    " and bool(user.active) == 60 * 60)"
+)
+
+
+def test_arithmetic_on_literals_is_the_same_condition_as_its_value() -> None:
+    new = FOLDED.replace("60 * 60 < user.age", "3600 < user.age")
+    assert new != FOLDED
+    assert oracle.same_condition(FOLDED, new)
 
 
 @pytest.mark.parametrize(
