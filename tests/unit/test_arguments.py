@@ -21,6 +21,15 @@ def test_command_help(command: str, capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.startswith(f"usage: flipline {command} ")
 
 
+def test_blame_help_and_error_say_how_to_give_an_attribute(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["blame", "--help"]) == 0
+    assert "N(age=18) is an object with that attribute" in capsys.readouterr().out
+    assert cli.main(["blame", "app.py:1", "--case", "user.age=18"]) == 64
+    assert "write user=N(age=...)" in capsys.readouterr().err
+
+
 def _same(old: str, new: str, budget: int, max_witnesses: int) -> Verdict:
     return Verdict("SAME", None, (), None, cases_checked=budget * max_witnesses)
 

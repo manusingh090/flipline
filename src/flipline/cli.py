@@ -250,7 +250,10 @@ def _add_blame(
         "--case",
         required=True,
         metavar="ASSIGNMENTS",
-        help="the case to follow, as comma-separated name=value",
+        help=(
+            "the case to follow, as comma-separated name=value;"
+            " N(age=18) is an object with that attribute"
+        ),
     )
     _add_repo_option(blame_command)
     blame_command.add_argument(
