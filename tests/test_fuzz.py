@@ -33,11 +33,13 @@ from test_fuzz_grammar import (
     vocabularies,
 )
 from test_fuzz_reports import (
+    FOUND,
     HOLDS_FOR_NUMBERS,
     LABELS,
     MAX_TRIED,
     ONLY_FRACTIONS,
     check_report,
+    check_tried,
 )
 
 # Small enough that a pair with no mismatch is searched in milliseconds.
@@ -84,8 +86,10 @@ SET_WITNESSES = [
 ANSWERED = ("SAME", "DIFFERENT", "MAYBE")
 SAID = (
     *(f"label {label}" for label in LABELS),
-    *("only if NaN", ONLY_FRACTIONS, "holds for numbers"),
+    *("only if NaN", ONLY_FRACTIONS, "holds for numbers", FOUND),
 )
+# Where real values are tried, some pairs must show a difference and some not.
+TRIED_KINDS = ("tried values DIFFERENT", "tried values MAYBE")
 
 
 def searching(examples: int, shard: int | None = None) -> Callable:
@@ -124,6 +128,8 @@ def judge(old: str, new: str, max_witnesses: int = 1):
         assert verdict.kind in ("SAME", "DIFFERENT"), f"{verdict.kind} without names"
         assert verdict.cases_checked == 1, verdict.cases_checked  # empty product
         assert not verdict.assumptions, verdict.assumptions
+    if verdict.kind != "DIFFERENT" or not unknown:
+        assert FOUND not in verdict.notes, f"{verdict.kind}, {unknown}: {FOUND!r}"
     noted = HOLDS_FOR_NUMBERS in verdict.notes
     if verdict.kind == "SAME":
         due = oracle.orders_a_name(old, new)
@@ -151,10 +157,12 @@ def judge(old: str, new: str, max_witnesses: int = 1):
         found = oracle.find_disagreement(old, new)
         assert found is None, f"SAME, but real Python disagrees: {found}"
     elif verdict.kind == "DIFFERENT":
-        assert not unknown, f"DIFFERENT although {unknown} cannot be replayed"
         for witness in verdict.witnesses:
             check_witness(old, new, witness)
-        check_report(old, new, verdict, max_witnesses, BUDGET)
+        if unknown:  # only real values can show it (SPEC.md 5.4)
+            check_tried(old, new, verdict, max_witnesses)
+        else:
+            check_report(old, new, verdict, max_witnesses, BUDGET)
     elif verdict.kind == "MAYBE":
         assert unknown, "MAYBE although nothing in the pair is unknown"
         assert mirrored(verdict) <= oracle.mirrored_parts(old, new), verdict
@@ -221,6 +229,8 @@ def judge_many(counts: Counter[str], examples: int, shard: int | None = None) ->
         said |= {re.sub("if .* NaN", "if NaN", note) for note in verdict.notes}
         if HOLDS_FOR_NUMBERS in verdict.notes:
             said.add("holds for numbers")
+        if FOUND in verdict.notes:
+            counts["witnesses tried"] += len(verdict.witnesses)
         counts.update(said & set(SAID))
         for name in names:
             counts[name] += 1
@@ -238,7 +248,7 @@ def table(counts: Counter[str]) -> str:
         cells = "".join(f"{counts[f'{name} {kind}']:>11}" for kind in kinds)
         share = f"{counts[name] / max(counts['pairs'], 1):>8.1%}"
         lines.append(f"{name:<20}{counts[name]:>9}{share}{cells}")
-    lines += [f"{name:<30}{counts[name]:>9}" for name in SAID]
+    lines += [f"{name:<30}{counts[name]:>9}" for name in (*SAID, "witnesses tried")]
     lines.append(f"also {counts['UNSUPPORTED']} pairs expected to be UNSUPPORTED")
     return "\n".join(lines)
 
@@ -251,7 +261,7 @@ def assert_covered(counts: Counter[str], each: int) -> None:
     assert counts["UNSUPPORTED"] >= max(1, each // 5), table(counts)
     for name in (*SAID, "literals only SAME", "literals only DIFFERENT"):
         assert counts[name] >= max(1, each // 5), f"{name}\n{table(counts)}"
-    for name in (*CONSTRUCTS, *(f"pairs {kind}" for kind in ANSWERED)):
+    for name in (*CONSTRUCTS, *(f"pairs {kind}" for kind in ANSWERED), *TRIED_KINDS):
         assert counts[name] >= each, f"{name}\n{table(counts)}"
 
 
@@ -423,7 +433,7 @@ IF_EXPRESSIONS_AND_CHAINS = [
     ("(x.a if x else y) if 1 < 'a' else z", "z", "DIFFERENT"),  # raises first
     ("0 < x in (1, 2)", "x == 1", "DIFFERENT"),
     ("x < 1 < 'a'", "x < 1 and False", "DIFFERENT"),  # `1 < 'a'` raises
-    ("a < b < c", "a < b and b <= c", "MAYBE"),
+    ("a < b < c", "a < b and b <= c", "DIFFERENT"),  # by trying values (5.4)
     ("a < f(x) < c", "a < f(x) and f(x) < c", "MAYBE"),  # one opaque part
 ]
 
@@ -432,6 +442,28 @@ IF_EXPRESSIONS_AND_CHAINS = [
 def test_if_expressions_and_chains_are_judged_by_python(
     old: str, new: str, kind: str
 ) -> None:
+    assert judge(old, new, max_witnesses=3).kind == kind
+
+
+# SPEC.md 5.4: before `MAYBE`, real values are tried where no unknown call is.
+# Rows 18, 28, 30 and 94 of section 12 say what they show. The others can only
+# stay what they were: only errors differ, or nothing is tried.
+TRIED = [
+    ("x + y > 10", "x > 10", "DIFFERENT"),
+    ("s < 'b'", "s <= 'a'", "DIFFERENT"),
+    ("x in 'abc'", "x == 'a'", "DIFFERENT"),
+    ("x < True", "x == 1", "DIFFERENT"),
+    ("x < None", "x == 1", "MAYBE"),  # it raises for every value
+    ("a < b or True", "True", "SAME"),  # an opaque part never raises (3.1)
+    ("s < 'b' or s >= 'b'", "True", "MAYBE"),
+    ("x + y > 10", "y + x > 10", "MAYBE"),  # both raise, or both answer alike
+    ("f(x) < y", "y > 2", "MAYBE"),  # an unknown call
+    ("x is SENTINEL", "x == SENTINEL", "MAYBE"),  # `is` without a singleton
+]
+
+
+@pytest.mark.parametrize(("old", "new", "kind"), TRIED)
+def test_real_values_are_tried_before_maybe(old: str, new: str, kind: str) -> None:
     assert judge(old, new, max_witnesses=3).kind == kind
 
 

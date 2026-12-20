@@ -88,18 +88,27 @@ $ flipline check 'x in {"a": 1}' 'x == "a"'
 MAYBE (membership)
 ...
   assumes x in {'a': 1} gives a fixed yes/no without error
-$ flipline check 'x in ""' 'False'
+$ flipline check 'x in ""' 'x == ""'
 MAYBE (membership)
 ...
   assumes x in '' gives a fixed yes/no without error
-$ flipline check 'x in [[]]' 'False'
+$ flipline check 'x in [[]]' 'x == []'
 MAYBE (membership)
 ...
   assumes x in [[]] gives a fixed yes/no without error
-$ flipline check 'x == []' 'False'
-MAYBE (boundary)
-...
   assumes x == [] gives a fixed yes/no without error
+```
+
+The last two pairs agree whenever both sides answer, yet Flipline can only say `MAYBE`. When one of the values it tries shows a difference, the answer is `DIFFERENT` as usual:
+
+```
+$ flipline check 'x in ""' 'False'
+DIFFERENT (membership)
+  x=""
+  old: True
+  new: False
+...
+  note: found by trying values
 ```
 
 `x in {}`, `x in set()`, `float("nan")`, `float("inf")`, arithmetic on number literals and a step between two literals in a chain are no longer on this list: they stand for their value. Nor is a comparison with a literal that always raises (`x == 1/0`, `x in {[]}`), which gives that error, nor `b if a else c` in a yes/no position, which is a condition on its three parts, nor a chain that is its steps joined with `and` (`x < 1 < "a"`, `0 <= i < len(a)`). That doesn't make them simply `False`. A list can't be hashed, text can't be compared with a number, and in a chain `x` is compared first:
@@ -149,7 +158,7 @@ SAME
 | Command | What it does | Time |
 |---|---|---|
 | `python3 scripts/test.py` | makes `.venv` if it is missing, installs `.[test]` into it and runs the tests of `python3 -m pytest` with that Python, ending with pytest's exit code; `--all` adds the 20 slow parts, and other arguments go to pytest. CI's fresh-clone job runs it | 528 s on the laptop from a fresh clone on 20 December, 25 s of it making `.venv` and installing; a second run installs nothing. `--all`: about 50 minutes more, the times of the 20 slow parts added up |
-| `python3 -m pytest` | 2,322 tests, all but the slow fuzz run | 2 to 3 minutes in CI, on Python 3.11, 3.12, 3.13 and 3.14; 5 to 9 minutes on a Windows laptop: 503 s for 2,322 tests from a fresh clone on the afternoon of 20 December, 320 s for 2,127 tests that morning, 533 s for about as many the night before, when the laptop was short of memory (626 s for 1,919 tests before most of them ran the command in the test process) |
+| `python3 -m pytest` | 2,421 tests, all but the slow fuzz run | 2 to 3 minutes in CI, on Python 3.11, 3.12, 3.13 and 3.14; 5 to 9 minutes on a Windows laptop: 503 s for 2,322 tests from a fresh clone on the afternoon of 20 December, 320 s for 2,127 tests that morning, 533 s for about as many the night before, when the laptop was short of memory (626 s for 1,919 tests before most of them ran the command in the test process) |
 | `python3 -m pytest tests/test_hostile.py -v` | 63 tests with hostile input and broken repositories | 4.4 s in CI, together with the 43 `--verify` and realistic tests |
 | `coverage run -m pytest && coverage report` | after `pip install -e ".[dev]"`: the same tests, counting the lines and branches of `src/` they reach; 98% on 19 December | 158 s in CI, where it fails under 95% and leaves out the tests with a time limit: a second for `test_too_many_cases_is_unknown_at_once`, 5 s for `test_huge_condition_in_a_file`, which tracing once pushed to 5.05 s in CI; 12 minutes on a Windows laptop |
 | `python3 -m pytest -m slow` | compares 120,000 random condition pairs with Python's `eval`, including the label, order and notes of the inputs shown | 21 minutes on the laptop with its 20 parts split over 3 processes, on 20 December. One pair part (7,500 pairs), `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"`, takes 164 s on the laptop alone and 198 s beside two others. In CI, that part and one soundness part run on every push to `main`, in about 2 minutes, and all 20 parts can be started by hand |
@@ -167,7 +176,7 @@ Measured on 19 December 2026 with Python 3.11 on one Windows laptop.
 - **Performance:** a file of 20,000 lines with 10,000 `if`s takes 3 s for `diff` of a commit that changes one of them, and 4 s for `blame` on that line (`test_ten_thousand_conditions_in_one_file`).
 - **Coverage:** 98% of the lines and branches in `src/`, measured in CI, which fails under 95%.
 - **Planted bugs:** 19 of 19 caught. They include `>=` evaluated as `>`, `NaN` never tried, every object counted as true, a literal treated as unknown, and a missing assumption.
-- **Real commits:** `python3 scripts/real_world.py --commits 500 --jobs 12 --verify django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. With `--verify`, plain Python confirmed all 212 `DIFFERENT` answers. Six of them first gave no answer within the 20 s limit, while the computer also ran the test suite; run again with `flipline diff <commit> --verify`, all six were confirmed. It needs a clone of each project in the current folder, made with `git clone --no-checkout`. A smaller sample runs with the normal tests and needs no network: `test_diff_of_every_real_commit` runs `diff` on every bundled version of the Celery and Django files, and `test_every_real_condition_agrees_with_itself` checks each of their conditions against itself.
+- **Real commits:** `python3 scripts/real_world.py --commits 500 --jobs 5 --verify django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. With `--verify`, plain Python confirmed all 351 `DIFFERENT` answers, 139 of them found by trying values (SPEC.md 5.4). It took 13 minutes on the laptop on 20 December; the slowest commit took 14.2 s. It needs a clone of each project in the current folder, made with `git clone --no-checkout`. A smaller sample runs with the normal tests and needs no network: `test_diff_of_every_real_commit` runs `diff` on every bundled version of the Celery and Django files, and `test_every_real_condition_agrees_with_itself` checks each of their conditions against itself.
 
 Three real changes, as Flipline reports them:
 
@@ -181,17 +190,17 @@ A difference is not always a bug: these three were intended. Flipline shows what
 
 | Changed conditions | `SAME` | `DIFFERENT` | `MAYBE` | `UNKNOWN` | `UNSUPPORTED` |
 |---|---|---|---|---|---|
-| Django | 0 | 34 | 63 | 0 | 12 |
-| Celery | 0 | 12 | 24 | 0 | 1 |
-| pytest | 3 | 26 | 70 | 0 | 10 |
-| Flask | 0 | 26 | 51 | 0 | 3 |
-| Black | 3 | 15 | 211 | 0 | 19 |
-| httpx | 0 | 36 | 55 | 0 | 0 |
-| Requests | 0 | 31 | 73 | 0 | 1 |
-| Scrapy | 0 | 32 | 89 | 0 | 8 |
-| **Total** | 6 | 212 | 636 | 0 | 54 |
+| Django | 0 | 45 | 52 | 0 | 12 |
+| Celery | 0 | 17 | 19 | 0 | 1 |
+| pytest | 3 | 47 | 49 | 0 | 10 |
+| Flask | 0 | 40 | 37 | 0 | 3 |
+| Black | 5 | 56 | 168 | 0 | 19 |
+| httpx | 0 | 42 | 49 | 0 | 0 |
+| Requests | 0 | 57 | 47 | 0 | 1 |
+| Scrapy | 1 | 47 | 73 | 0 | 8 |
+| **Total** | 9 | 351 | 494 | 0 | 54 |
 
-70% of these answers are `MAYBE`, because real conditions are full of calls that Flipline does not run. By what they contain, the 908 changed conditions split like this:
+54% of these answers are `MAYBE`, because real conditions are full of calls that Flipline does not run. 139 of the 351 `DIFFERENT` answers contain parts such as `a < b` and were found by trying real values. By what they contain, the 908 changed conditions split like this:
 
 | Part | Count | Share |
 |---|---|---|

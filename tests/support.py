@@ -49,6 +49,10 @@ NUMBER_NOTE = (
     "holds for int, float and bool, not checked for complex, Decimal or Fraction"
 )
 
+# SPEC 5.4: a DIFFERENT found by trying real values before MAYBE says so, in the words
+# of matrix rows 18, 28, 30 and 94.
+TRIED_NOTE = "found by trying values"
+
 # A command line cannot carry a null byte, nor 1,000,000 characters on Windows or
 # Linux, so such arguments reach cli.main through stdin instead.
 STDIN_DRIVER = (
@@ -414,3 +418,20 @@ def check_witnesses(
         assert run_replay(program, cwd) == reported
         assert python_outcome(old, item["witness"]) == reported[0]
         assert python_outcome(new, item["witness"]) == reported[1]
+
+
+def assert_found_by_trying(result: Checked) -> None:
+    """SPEC 5.4: a DIFFERENT found by trying real values before MAYBE.
+
+    `check()` has already replayed every witness and run it in plain Python. Here
+    both sides must also answer True or False, since 5.4 counts no error, the note
+    must say how the input was found, and no assumption is left, because the input
+    was evaluated for real (4.8 prints an assumption only where a verdict rests on it).
+    """
+    assert result.data["verdict"] == "DIFFERENT"
+    assert TRIED_NOTE in result.data["notes"], result.data["notes"]
+    assert f"  note: {TRIED_NOTE}" in result.text.out.splitlines(), result.text.out
+    assert result.data["assumptions"] == []
+    assert "assumes" not in result.text.out
+    for item in result.data["witnesses"]:
+        assert {outcome(item["old"]), outcome(item["new"])} == {"True", "False"}, item

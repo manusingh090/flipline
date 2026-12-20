@@ -14,7 +14,15 @@ from typing import Any
 
 import pytest
 from git_support import Repo, assert_timeline, function, module, reported_pairs
-from support import NUMBER_NOTE, Checked, check, outcome, run_cli, value_of
+from support import (
+    NUMBER_NOTE,
+    Checked,
+    assert_found_by_trying,
+    check,
+    outcome,
+    run_cli,
+    value_of,
+)
 
 
 def assert_assumes(result: Checked, part: str) -> None:
@@ -198,22 +206,29 @@ def test_not_handled_list_indexing_is_a_dict_key(tmp_path: Path) -> None:
     assert real(new, items=[], x=False) == "IndexError"
 
 
-@pytest.mark.parametrize(
-    "part",
-    [
-        'x in {"a": 1}',
-        'x in ""',
-        "x in [[]]",
-        "x == []",
-    ],
-)
+FIXED_PARTS = ['x in {"a": 1}', 'x in ""', "x in [[]]", "x == []"]
+
+
+# Section 13: these are fixed yes/no answers, unless a tried input shows a
+# difference (5.4). Values are tried only when neither condition has an unknown
+# call, so `f(y)` keeps each part a fixed answer here: MAYBE, with its assumption.
+@pytest.mark.parametrize("part", FIXED_PARTS)
 def test_not_handled_parts_treated_as_a_fixed_answer(tmp_path: Path, part: str) -> None:
-    result = run_cli("check", part, "False", cwd=tmp_path)
+    result = run_cli("check", f"{part} and f(y)", "f(y)", cwd=tmp_path)
     assert result.code == 2, result.text
     assert result.first_line.startswith("MAYBE")
     normalised = ast.unparse(ast.parse(part))
     assert f"  assumes {normalised} gives a fixed yes/no without error" in result.out
     assert "replay" not in result.out
+
+
+# Without a call, the values are tried. Each part is true in plain Python for some
+# value (`"a"`, `""`, `[]` and `[]`), so a tried input can show it differs from
+# False; which input is found is left to the fixed list.
+@pytest.mark.parametrize("part", FIXED_PARTS)
+def test_not_handled_parts_found_by_trying(tmp_path: Path, part: str) -> None:
+    result = check(part, "False", cwd=tmp_path, verdict="DIFFERENT")
+    assert_found_by_trying(result)
 
 
 # Exact values strictly between 1.0 and the next float, where no float lies (4.1).

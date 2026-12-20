@@ -608,3 +608,42 @@ def test_missing_attributes_follow_section_4_6(names: str, fewest: int) -> None:
     present = [len(vars(v)) for v in values if isinstance(v, SimpleNamespace)]
     assert min(present) == fewest
     assert max(present) == len(names)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "calls"),
+    [
+        ("a < b", "x in {}", set()),
+        ("len(x) + 1 > y", "True", set()),  # `len()` of a reference
+        ("bool(a) and b < c", "a if bool(x) else b", set()),  # where a yes/no is asked
+        ("x == float('nan')", "x < float('-inf')", set()),
+        ("x in set()", "True", set()),  # looked in: the empty set of section 3
+        ("f(x) < y", "y > 2", {"f(x)"}),  # inside an opaque part too
+        ("bool(a) < b", "True", {"bool(a)"}),  # compared, not a yes/no
+        ("x < float(y)", "x == set()", {"float(y)", "set()"}),
+        ("bool and bool(x)", "True", {"bool(x)"}),  # `bool` is a name here
+        ("x in set() or set", "True", {"set()"}),
+        ("x.lower() == 'a'", "len(x + y) > 1", {"x.lower()", "len(x + y)"}),
+    ],
+)
+def test_unknown_calls_follow_sections_3_and_4_8(
+    old: str, new: str, calls: set[str]
+) -> None:
+    assert oracle.unknown_calls(old, new) == calls
+
+
+@pytest.mark.parametrize(
+    ("text", "loose"),
+    [
+        ("x is None", set()),
+        ("None is not x", set()),
+        ("x is True or x is not False", set()),
+        ("a < b is None", set()),
+        ("x is SENTINEL", {"x is SENTINEL"}),
+        ("x is 5", {"x is 5"}),
+        ("a is not b", {"a is not b"}),
+        ("x is None is y", set()),  # each step has a singleton beside it
+    ],
+)
+def test_identities_without_a_singleton_are_found(text: str, loose: set[str]) -> None:
+    assert oracle.loose_identities(text, "True") == loose

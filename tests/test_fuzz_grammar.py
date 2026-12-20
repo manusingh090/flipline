@@ -160,6 +160,21 @@ MISSING_CHILDREN = (
     ("d['b'] or d['a']", "d['b'] is None"),
     ("u.p.b or u.p.a", "u.p.b is None"),
 )
+# Opaque parts that real values can settle (SPEC.md 5.4): references compared with
+# each other, arithmetic, texts in order, lookups in a reference or a text, tuples
+# in order.
+TRIED_TERMS = ("a", "bool", "x", "u.a", "d['n']", "b")  # `bool` as a name (3)
+TRIED_NUMBERS = ("0", "1", "10", "2.5", "-1", "float('nan')")
+TRIED_TEXTS = ("''", "'a'", "'b'", "'ab'")
+TRIED_TUPLES = ("()", "(3,)", "(3, 9)", "(3, 'a')")
+# Pairs whose difference the values tried may miss: it is only at a fraction that
+# they may not hold, or there is none where both conditions answer.
+HARD_TO_TRY = (
+    ("x // 2 > 1", "x > 3"),
+    ("d['n'] * 2 > 7", "d['n'] > 3"),
+    ("x + y > 10", "y + x > 10"),
+    ("s < 'b' or s >= 'b'", "True"),
+)
 # Number literals written another way, and chains with a step between two literals
 # (SPEC.md section 3). A NaN literal is a new object each time Python makes it, so
 # no outside value is ever in `[float('nan')]`.
@@ -202,6 +217,12 @@ CONSTRUCTS = (
     "literal step",
     "if-expression",
     "split chain",
+    "two variables",
+    "arithmetic",
+    "text ordering",
+    "in a variable or text",
+    "tuple ordering",
+    "tried values",
 )
 # Section 3 reads both as a set literal with no elements, though `{}` is a dict.
 EMPTY_SETS = ("{}", "set()")
@@ -728,7 +749,7 @@ def edited(draw: st.DrawFn, text: str, meaning: bool) -> str:
 def pairs(draw: st.DrawFn) -> tuple[str, str]:
     """An old and a new condition, usually near-equal."""
     terms = draw(vocabularies())
-    special = draw(st.integers(0, 35))
+    special = draw(st.integers(0, 43))
     if special == 0:
         old = draw(st.sampled_from(CROWDED))
     elif special == 1:
@@ -737,30 +758,32 @@ def pairs(draw: st.DrawFn) -> tuple[str, str]:
     elif special == 2:
         old, new = draw(st.sampled_from(FALSE_OBJECTS))
         return old, edited(draw, new, meaning=False)
-    elif special <= 4:
+    elif special <= 5:
         old, new = draw(st.sampled_from(NOTED))
         return old, edited(draw, new, meaning=False)
-    elif special <= 6:
+    elif special <= 7:
         old, new = draw(st.sampled_from(TRUTHY))
         return old, edited(draw, new, meaning=False)
-    elif special <= 8:
+    elif special <= 9:
         old = draw(literal_conditions())
         other = draw(st.integers(0, 2))  # edits of literals seldom change an answer
         if other == 0:
             return old, f"not ({old})"  # differs, unless it raises
         if other == 1:
             return old, draw(st.one_of(literal_conditions(), SINGLETONS))
-    elif special <= 10:
+    elif special <= 11:
         old, new = draw(st.sampled_from(LITERAL_FORMS))
         return old, edited(draw, new, meaning=draw(st.integers(0, 2)) == 0)
-    elif special <= 12:
+    elif special <= 13:
         old, new = draw(st.sampled_from(MEMBERSHIP))
         if draw(st.booleans()):  # most rewrites leave no single lookup
             new = edited(draw, new, meaning=False)
         return old, new
-    elif special == 13:
+    elif special <= 15:
         old, new = draw(st.sampled_from(MISSING_CHILDREN))
         return old, edited(draw, new, meaning=False)
+    elif special <= 21:
+        return draw(tried_pairs(special - 16))
     else:
         old = draw(conditions(terms))
         if draw(st.integers(0, 9)) == 0:
@@ -772,6 +795,63 @@ def pairs(draw: st.DrawFn) -> tuple[str, str]:
     if changes_meaning:
         new = edited(draw, new, meaning=True)
     return old, new
+
+
+@st.composite
+def tried_parts(draw: st.DrawFn, shape: int) -> str:
+    """An opaque part of a kind that real values can settle (SPEC.md 5.4)."""
+    one, two = draw(
+        st.lists(st.sampled_from(TRIED_TERMS), min_size=2, max_size=2, unique=True)
+    )
+    if shape == 0:
+        if draw(st.integers(0, 2)) == 0:  # a chain that stands for its steps (3)
+            first, then = (draw(st.sampled_from(ORDER)) for _ in range(2))
+            return f"{one} {first} {two} {then} {draw(st.sampled_from(TRIED_NUMBERS))}"
+        return f"{one} {draw(st.sampled_from(ORDER + EQUAL))} {two}"
+    if shape == 1:
+        sign = draw(st.sampled_from(("+", "-", "*", "//", "%")))
+        operand = draw(st.sampled_from((two, "1", "2")))
+        op, number = (
+            draw(st.sampled_from(ORDER + EQUAL)),
+            draw(st.sampled_from(TRIED_NUMBERS)),
+        )
+        return f"{one} {sign} {operand} {op} {number}"
+    if shape == 2:
+        op, text = draw(st.sampled_from(ORDER)), draw(st.sampled_from(TRIED_TEXTS))
+        return f"{one} {op} {text}" if draw(st.booleans()) else f"{text} {op} {one}"
+    if shape == 3:
+        op = draw(st.sampled_from(("in", "not in")))
+        lookup = draw(st.integers(0, 3))
+        if lookup == 0:
+            return f"{one} {op} {two}"
+        if lookup == 1:
+            return f"{one} {op} 'abc'"
+        if lookup == 2:  # beside them, the empty set that the model reads
+            return f"{one} {op} {draw(st.sampled_from(EMPTY_SETS))}"
+        return f"{draw(st.sampled_from(TRIED_TEXTS))} {op} {one}"
+    return f"{one} {draw(st.sampled_from(ORDER))} {draw(st.sampled_from(TRIED_TUPLES))}"
+
+
+@st.composite
+def tried_pairs(draw: st.DrawFn, first: int) -> tuple[str, str]:
+    """A pair that only real values tried before `MAYBE` may tell apart.
+
+    Its first part is of the kind `first` of `tried_parts`, as Hypothesis picks
+    the earlier kinds of a permutation far more often; the others are of other
+    kinds. Beyond the five kinds, a pair that the values may not tell apart.
+    """
+    if first >= 5:
+        return draw(st.sampled_from(HARD_TO_TRY))
+    others = draw(st.permutations([shape for shape in range(5) if shape != first]))
+    shapes = [first, *others[: draw(st.integers(1, 2))]]
+    parts = [draw(tried_parts(shape)) for shape in shapes]
+    if draw(st.integers(0, 2)) == 0:  # beside a part that the model reads
+        parts.append(draw(atoms(("x", "u.a", "d['n']"))))
+    old = parts[0]
+    for part in parts[1:]:
+        old = f"({old}) {draw(st.sampled_from(('and', 'or')))} ({part})"
+    old = ast.unparse(ast.parse(old, mode="eval"))
+    return old, edited(draw, old, meaning=draw(st.integers(0, 3)) > 0)
 
 
 def constructs(*texts: str) -> set[str]:
@@ -812,6 +892,7 @@ def constructs(*texts: str) -> set[str]:
                     found.add("membership")
                     if oracle.is_empty_set(node.comparators[0]):
                         found.add("empty set")
+                found |= _opaque_kinds(node)
             elif isinstance(node, ast.Subscript):
                 found.add("dict")
             elif isinstance(node, ast.Attribute) and oracle.path(node):
@@ -826,7 +907,45 @@ def constructs(*texts: str) -> set[str]:
     for key in pair.unknowns:
         is_call = isinstance(ast.parse(key, mode="eval").body, ast.Call)
         found.add("unknown call" if is_call else "opaque part")
+    plain = not (oracle.unknown_calls(*texts) or oracle.loose_identities(*texts))
+    if pair.unknowns and plain:
+        found.add("tried values")  # before `MAYBE`, real values are (SPEC.md 5.4)
     return found
+
+
+def _opaque_kinds(node: ast.Compare) -> set[str]:
+    """The kinds of opaque part in a comparison that real values can settle."""
+    found = set()
+    if oracle.is_literal_operand(node):
+        return found
+    terms = [node.left, *node.comparators]
+    for left, op, right in zip(terms, node.ops, terms[1:], strict=False):
+        both = (left, right)
+        if isinstance(op, (ast.In, ast.NotIn)):
+            text = isinstance(right, ast.Constant) and isinstance(right.value, str)
+            if oracle.path(right) or text:
+                found.add("in a variable or text")
+            continue
+        named = [oracle.path(term) or oracle.measured(term) for term in both]
+        if all(named) and ast.dump(left) != ast.dump(right):
+            found.add("two variables")
+        if any(_is_arithmetic(term) for term in both):
+            found.add("arithmetic")
+        if isinstance(op, oracle.ORDERING):
+            if any(
+                isinstance(t, ast.Constant) and isinstance(t.value, str) for t in both
+            ):
+                found.add("text ordering")
+            if any(isinstance(term, ast.Tuple) for term in both):
+                found.add("tuple ordering")
+    return found
+
+
+def _is_arithmetic(term: ast.expr) -> bool:
+    """Arithmetic on a name, which only real values can settle."""
+    if not isinstance(term, ast.BinOp) or oracle.literal(term)[0]:
+        return False
+    return any(oracle.path(node) for node in ast.walk(term))
 
 
 # --- checks of the generator -------------------------------------------------

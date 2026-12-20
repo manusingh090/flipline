@@ -25,6 +25,7 @@ from pathlib import Path
 from flipline.diff import diff
 from flipline.errors import Unsupported
 from flipline.parse import parse_pair
+from flipline.search import FOUND_NOTE
 from flipline.verify import verify
 
 VERDICTS = ("SAME", "DIFFERENT", "MAYBE", "UNKNOWN", "UNSUPPORTED")
@@ -44,6 +45,7 @@ class Result:
     parts: Counter[str] = field(default_factory=Counter)
     others: Counter[str] = field(default_factory=Counter)
     replayed: Counter[str] = field(default_factory=Counter)
+    found: int = 0  # DIFFERENT answers found by trying values (SPEC.md 5.4)
     slowest: tuple[float, str] = (0.0, "")
     failures: list[str] = field(default_factory=list)
 
@@ -53,6 +55,7 @@ class Result:
         self.parts += other.parts
         self.others += other.others
         self.replayed += other.replayed
+        self.found += other.found
         self.slowest = max(self.slowest, other.slowest)
         self.failures += other.failures
 
@@ -91,6 +94,7 @@ def measure(clone: str, commit: str, replay: bool = False) -> Result:
             result.others[reason if item.kind == "unknown" else item.kind] += 1
             continue
         result.verdicts[item.verdict.kind] += 1
+        result.found += FOUND_NOTE in item.verdict.notes
         result.parts[part_of(item.old, item.new)] += 1
         if replay:
             for check in verify(item.verdict, item.old, item.new):
@@ -148,6 +152,7 @@ def main() -> int:
     for part in PARTS:
         share = 100 * total.parts[part] / pairs if pairs else 0
         print(f"{part}: {total.parts[part]} of {pairs} ({share:.1f}%)")
+    print(f"\nDIFFERENT answers found by trying values: {total.found}")
     if args.verify:
         confirmed, failed = total.replayed["confirmed"], total.replayed["failed"]
         print(
