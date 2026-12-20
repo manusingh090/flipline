@@ -100,6 +100,9 @@ That is over 1,800 tests: 2 to 3 minutes in CI, and 8 and a half on a Windows la
 | `SAME` holds in plain Python for every combination of tricky values: `NaN`, `-0.0`, infinities, `None`, `True`, `""`, `[]`, `{}`, `()`, objects that count as false | `test_same_holds_on_every_tricky_value`, which does not import Flipline's value model, and `test_judge_fuzz` on 14,000 random pairs | `python3 -m pytest tests/test_same_brute_force.py tests/test_judge_fuzz.py` |
 | `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_never_runs_a_call_of_the_condition` | `python3 -m pytest tests/test_verify.py` |
 | The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_a_git_program_in_the_analysed_folder_never_runs` | `python3 -m pytest tests/git -k never_run` |
+| Hostile input gives a clear answer, never a crash | the 63 tests in `tests/test_hostile.py` | `python3 -m pytest tests/test_hostile.py` |
+| The tests notice when the code is wrong | 19 of 19 planted bugs caught | `python3 scripts/planted_bugs.py` |
+| The examples in this README are real output | `scripts/check_readme.py` runs them and compares | `python3 scripts/check_readme.py` |
 
 **Tested, not proven:** `SAME` means that every case in the value model agreed. That the model misses nothing is tested with random conditions and random values (`test_verdicts_hold_in_real_python`, `test_no_value_is_missed_by_the_candidates`). In plain words, `test_candidates_cover_every_behaviour` checks this: for a random condition, every random value that is not in Flipline's list must give the same result as some value in the list. The known exceptions are listed under "Not handled".
 
@@ -251,7 +254,7 @@ Tried with `z3-solver` 5.5.0, using [docs/z3_comparison.py](docs/z3_comparison.p
 | `not (age < 18 or banned)` against `age >= 18 and not banned` | `age` as a real number: equal | `DIFFERENT`, `age=NaN` |
 | `x is not None and x.flag` against `x.flag and x is not None` | the parts as booleans: equal | `DIFFERENT`, `AttributeError` for `x=None` |
 
-To be fair: with a 64-bit float encoding (`Float64`), z3 does find `age = NaN`. The point is that someone must first write Python's rules into the encoding. The installed `z3` package takes 22 MB; Flipline's source is 144 KB with no dependencies.
+To be fair: with a 64-bit float encoding (`Float64`), z3 does find `age = NaN`. The point is that someone must first write Python's rules into the encoding. The installed `z3` package takes 22 MB; Flipline's source is 170 KB with no dependencies.
 
 A solver can do what Flipline cannot: it can prove that two conditions agree for every value of the types it models, and it handles arithmetic on variables and comparisons between two variables, which Flipline treats as fixed yes/no answers.
 
