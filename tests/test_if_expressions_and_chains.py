@@ -375,14 +375,16 @@ def test_call_in_the_middle_keeps_the_chain_whole(tmp_path: Path) -> None:
 
 def test_chain_against_a_changed_step_stays_maybe(tmp_path: Path) -> None:
     # The chain is `a < b and b < c`, but `b < c` and `b <= c` are separate opaque
-    # parts with independent answers (4.8), so a disagreement exists.
-    old, new = "a < b < c", "a < b and b <= c"
+    # parts with independent answers (4.8), so a disagreement exists. The call `f(y)`
+    # keeps it MAYBE: 5.4 tries real values only where there is no unknown call
+    # (tests/test_search_cli.py shows the pair without it).
+    old, new = "a < b < c and f(y)", "a < b and b <= c and f(y)"
     result = check(old, new, cwd=tmp_path, verdict="MAYBE")
     for part in ("b < c", "b <= c"):
         assert_assumes(result, part)
-    assert not assumes_part(result, old)
+    assert not assumes_part(result, "a < b < c")
     assert "replay" not in result.text.out
-    scope = {"a": 1, "b": 2, "c": 2}
+    scope = {"a": 1, "b": 2, "c": 2, "y": None, "f": lambda value: True}
     assert (plain(old, scope), plain(new, scope)) == ("False", "True")
 
 

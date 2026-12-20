@@ -159,11 +159,13 @@ def test_infinity_is_not_a_big_number(tmp_path: Path) -> None:
 
 def test_opaque_part_keeps_the_arithmetic_as_written(tmp_path: Path) -> None:
     # `x + 1` is arithmetic on a name, so the comparison stays opaque (3.1). Its
-    # literal side stands for 3600, but the text shown is the text written.
+    # literal side stands for 3600, but the text shown is the text written. The
+    # call `f(y)` keeps the answer MAYBE: 5.4 tries real values only where there is
+    # no unknown call (tests/test_search_cli.py shows the part without it).
     part = "x + 1 > 60 * 60"
-    result = check(part, "False", cwd=tmp_path, verdict="MAYBE")
+    result = check(f"{part} and f(y)", "False", cwd=tmp_path, verdict="MAYBE")
     sentence = f"assumes {part} gives a fixed yes/no without error"
-    (assumption,) = result.data["assumptions"]
-    assert sentence in assumption
+    assert len(result.data["assumptions"]) == 2, result.data["assumptions"]
+    assert any(sentence in found for found in result.data["assumptions"])
     assert sentence in result.text.out
     assert "3600" not in result.text.out
