@@ -986,6 +986,42 @@ def find_disagreement(old: str, new: str) -> Disagreement | None:
     return next(iter(Search(old, new)), None)
 
 
+def same_condition(old: str, new: str) -> bool:
+    """Whether the two sides are one condition as section 3 reads them.
+
+    Unknown parts already match by normalised text. On the values of section 4,
+    `bool()` where a yes/no is asked gives what its operand gives, a chain whose
+    middle operands are references, literals or `len()` of one gives what its
+    steps joined with `and` give, and `(a and b) and c` runs as `a and b and c`.
+    A comparison is not read the other way round: 3.1 calls that an assumption.
+    """
+    pair = Pair(old, new)
+    old_tree, new_tree = (_as_read(tree, pair.bool_calls) for tree in pair.trees)
+    return ast.dump(old_tree) == ast.dump(new_tree)
+
+
+def _as_read(node: ast.expr, bool_calls: bool) -> ast.expr:
+    def read(node: ast.expr) -> ast.expr:
+        return _as_read(node, bool_calls)
+
+    if bool_calls and is_bool_call(node):
+        return read(node.args[0])  # type: ignore[attr-defined]
+    if isinstance(node, ast.BoolOp):
+        parts: list[ast.expr] = []
+        for part in map(read, node.values):
+            nested = isinstance(part, ast.BoolOp) and type(part.op) is type(node.op)
+            parts += part.values if nested else [part]  # type: ignore[attr-defined]
+        return ast.BoolOp(op=node.op, values=parts)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return ast.UnaryOp(op=node.op, operand=read(node.operand))
+    if isinstance(node, ast.IfExp):
+        test, body, orelse = map(read, (node.test, node.body, node.orelse))
+        return ast.IfExp(test=test, body=body, orelse=orelse)
+    if isinstance(node, ast.Compare) and (split := steps(node)) is not None:
+        return read(ast.BoolOp(op=ast.And(), values=split))
+    return node
+
+
 def unknown_parts(old: str, new: str) -> set[str]:
     """The unknown calls and opaque parts of a pair, by normalised text."""
     return set(Pair(old, new).unknowns)

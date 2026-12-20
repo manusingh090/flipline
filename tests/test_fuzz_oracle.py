@@ -478,6 +478,35 @@ def test_the_note_on_numbers_follows_section_5_4(
 
 
 @pytest.mark.parametrize(
+    ("old", "new", "same"),
+    [
+        ("a and b", "a and b", True),
+        ("a and b", "bool(a and b)", True),
+        ("bool(bool(a) and b) or c", "a and b or c", True),
+        ("(a and b) and c", "a and (b and c)", True),
+        ("a if bool(x) else b", "a if x else b", True),
+        ("0 < x < 1", "0 < x and x < 1", True),
+        ("x < y < 1", "x < y and y < 1", True),  # `x < y` is an opaque part
+        ("f(x) and a", "f( x ) and a", True),
+        ("a < b", "b > a", True),  # one opaque part, keyed after mirroring (3.1)
+        ("a and b", "b and a", False),
+        ("(a or b) and c", "a or b and c", False),
+        ("not not a", "a", False),
+        ("bool(a) == True", "a", False),  # not a yes/no position
+        ("bool(x) and bool", "x and bool", False),  # `bool` is a name here
+        ("x == 1", "1 == x", False),
+        ("0 < f(x) < 1", "0 < f(x) and f(x) < 1", True),  # one answer per call (4.8)
+        ("a < f(x) < 3", "a < f(x) and f(x) < 3", False),  # one opaque part
+    ],
+)
+def test_the_same_condition_is_read_by_section_3(
+    old: str, new: str, same: bool
+) -> None:
+    assert oracle.same_condition(old, new) is same
+    assert oracle.same_condition(new, old) is same
+
+
+@pytest.mark.parametrize(
     ("text", "error"),
     [
         ("1 / 0", "ZeroDivisionError"),

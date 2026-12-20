@@ -15,7 +15,15 @@ import oracle
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from test_fuzz_reports import LABELS, contains, fixed_cases, is_false_object, report
+from test_fuzz_reports import (
+    LABELS,
+    MISSING,
+    contains,
+    fixed_cases,
+    is_false_object,
+    possible_labels,
+    report,
+)
 
 # Terms in one family share a root, so guards such as `user is not None and
 # user.age > 18` come up often. Of the mixes that section 3.2 rejects, two can come
@@ -132,6 +140,25 @@ TRUTHY = (
     ("not x", "x == 0"),
     ("x or y", "x is not None or y is not None"),
     ("not x or y", "x is None or y"),
+)
+# Pairs whose simplest witness is labelled membership (SPEC.md 5.5 rule 5): one
+# lookup of a subject against another. Random edits seldom leave both sides a single
+# lookup, so without these the label was 0 to 6 times in the normal run.
+MEMBERSHIP = (
+    ("x in (1, 2)", "x in (1, 3)"),
+    ("x not in {1, 2}", "x not in {1}"),
+    ("x in ('a', 'b')", "x in ['a']"),
+    ("x in (None, 1)", "x in (1,)"),
+    ("user.age in (18, 21)", "user.age in (18,)"),
+    ("data['event'] in ('push', 'pull')", "data['event'] in ('push',)"),
+    ("len(s) in (1, 2)", "len(s) in (2, 3)"),
+)
+# Pairs with a witness labelled missing key/attribute (rule 2) among several: `x.b`
+# true, so that `x.a` is never looked up. Random pairs give it once or twice in 500.
+MISSING_CHILDREN = (
+    ("x.b or x.a", "x.b is None"),
+    ("d['b'] or d['a']", "d['b'] is None"),
+    ("u.p.b or u.p.a", "u.p.b is None"),
 )
 # Number literals written another way, and chains with a step between two literals
 # (SPEC.md section 3). A NaN literal is a new object each time Python makes it, so
@@ -701,7 +728,7 @@ def edited(draw: st.DrawFn, text: str, meaning: bool) -> str:
 def pairs(draw: st.DrawFn) -> tuple[str, str]:
     """An old and a new condition, usually near-equal."""
     terms = draw(vocabularies())
-    special = draw(st.integers(0, 30))
+    special = draw(st.integers(0, 35))
     if special == 0:
         old = draw(st.sampled_from(CROWDED))
     elif special == 1:
@@ -718,11 +745,22 @@ def pairs(draw: st.DrawFn) -> tuple[str, str]:
         return old, edited(draw, new, meaning=False)
     elif special <= 8:
         old = draw(literal_conditions())
-        if draw(st.booleans()):  # edits of literals seldom change an answer
+        other = draw(st.integers(0, 2))  # edits of literals seldom change an answer
+        if other == 0:
+            return old, f"not ({old})"  # differs, unless it raises
+        if other == 1:
             return old, draw(st.one_of(literal_conditions(), SINGLETONS))
-    elif special == 9:
+    elif special <= 10:
         old, new = draw(st.sampled_from(LITERAL_FORMS))
         return old, edited(draw, new, meaning=draw(st.integers(0, 2)) == 0)
+    elif special <= 12:
+        old, new = draw(st.sampled_from(MEMBERSHIP))
+        if draw(st.booleans()):  # most rewrites leave no single lookup
+            new = edited(draw, new, meaning=False)
+        return old, new
+    elif special == 13:
+        old, new = draw(st.sampled_from(MISSING_CHILDREN))
+        return old, edited(draw, new, meaning=False)
     else:
         old = draw(conditions(terms))
         if draw(st.integers(0, 9)) == 0:
@@ -805,19 +843,42 @@ def test_noted_pairs_disagree_only_on_fractions_or_nan() -> None:
         assert all(fractions) or all(nans), (old, new, found)
 
 
-@pytest.mark.parametrize(("old", "new"), TRUTHY)
-def test_truthy_pairs_can_only_be_labelled_truthiness(old: str, new: str) -> None:
-    """Of the simplest witnesses and labels the spec fixes, only one passes."""
+def accepted_labels(old: str, new: str) -> list[str]:
+    """Of the witnesses and labels that the spec fixes, those that pass the checks.
+
+    An object's replay is `N(...)`, which `repr` writes as `namespace(...)`.
+    """
     accepted = []
     for case in fixed_cases(oracle.Pair(old, new)):
-        replays = {name: repr(value) for name, value in case.values.items()}
+        replays = {
+            name: repr(value).replace("namespace(", "N(")
+            for name, value in case.values.items()
+        }
         for label in LABELS:
             try:
                 report(old, new, (label, replays))
             except AssertionError:
                 continue
             accepted.append(label)
-    assert accepted == ["truthiness"]
+    return accepted
+
+
+@pytest.mark.parametrize(("old", "new"), TRUTHY)
+def test_truthy_pairs_can_only_be_labelled_truthiness(old: str, new: str) -> None:
+    """Of the simplest witnesses and labels the spec fixes, only one passes."""
+    assert accepted_labels(old, new) == ["truthiness"]
+
+
+@pytest.mark.parametrize(("old", "new"), MEMBERSHIP)
+def test_membership_pairs_can_only_be_labelled_membership(old: str, new: str) -> None:
+    assert accepted_labels(old, new) == ["membership"]
+
+
+@pytest.mark.parametrize(("old", "new"), MISSING_CHILDREN)
+def test_some_witness_of_these_pairs_is_labelled_missing(old: str, new: str) -> None:
+    pair = oracle.Pair(old, new)
+    labels = [possible_labels(pair, case) for case in fixed_cases(pair)]
+    assert {MISSING} in labels, labels
 
 
 def test_false_object_pairs_need_one() -> None:
