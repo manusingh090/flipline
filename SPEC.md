@@ -194,6 +194,10 @@ A `SAME` verdict for a pair that orders a name against a number carries the note
 
 Before `MAYBE` is given for conditions without an unknown call, `check` tries a fixed list of real values for their names, attributes and constant keys, evaluating both conditions in concrete mode. If both give `True` or `False` and the answers differ, the verdict is `DIFFERENT` with that input. The list and its order are fixed, so the answer doesn't depend on the computer. If nothing is found, the verdict stays `MAYBE`.
 
+No values are tried, and the verdict stays `MAYBE`, when either condition uses `is` or `is not` without `None`, `True` or `False` on one side (as in row 82), or uses a name both on its own and with an attribute or key, or with both attributes and keys.
+
+The values, in this order: 0, 1, -1 and 2; each literal of the two conditions, followed for a number by the numbers one lower and one higher, for a tuple or list by the same with its last number one lower and one higher, and then by a list holding the literal; then `""`, `"a"`, `None`, `False`, `True`, `1.5`, NaN, `"b"`, `"ab"`, `()`, `(0,)`, `("a",)`, `[]`, `[0]`, `["a"]`, `{}`, `{"a": 1}` and `{0: 1}`, each once. Combinations go by the sum of their places, at most 4,000, fewer for a long pair or a smaller `--budget`; a DIFFERENT found this way has the note `found by trying values` and no assumptions.
+
 ### 5.5 Labels
 
 Every witness carries one kind label explaining why it was chosen, picked from that witness's own values by the first rule that matches:
