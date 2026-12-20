@@ -190,6 +190,8 @@ Error format: `error: <what> at line <l>, column <c>` (line/column omitted when 
 
 A `SAME` verdict for a pair that orders a name against a number carries the note `holds for int, float and bool, not checked for complex, Decimal or Fraction`.
 
+A `SAME` verdict carries the note `holds for built-in values, not for objects with their own == or truth value, such as NumPy arrays` if replacing one reference by one of five stand-in objects gives different answers in concrete mode. The stand-ins are Flipline's own. The note changes neither the verdict nor the exit code.
+
 `MAYBE` rule: if no combination disagrees, the verdict is `SAME` (listing the unknown-call assumptions if any calls appear). If a combination disagrees and either condition contains an unknown call, the verdict is `MAYBE`, because no runnable replay exists without the real function. Otherwise `DIFFERENT`.
 
 Before `MAYBE` is given for conditions without an unknown call, `check` tries a fixed list of real values for their names, attributes and constant keys, evaluating both conditions in concrete mode. If both give `True` or `False` and the answers differ, the verdict is `DIFFERENT` with that input. The list and its order are fixed, so the answer doesn't depend on the computer. If nothing is found, the verdict stays `MAYBE`.
