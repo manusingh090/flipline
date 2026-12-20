@@ -113,7 +113,24 @@ def _key(left: str) -> tuple[str, bool]:
     tree = _parse(left)
     if isinstance(tree, ast.Call):
         return ast.unparse(tree), False
-    raise InputError(f"--case needs a name or a call before '=': {left}")
+    message = f"--case needs a name or a call before '=': {left}"
+    hint = _object_hint(tree)
+    if hint:
+        message += f" (for an attribute, write {hint})"
+    raise InputError(message)
+
+
+def _object_hint(tree: ast.expr | None) -> str | None:
+    """`user=N(age=...)` for `user.age`, the way to give a name attributes."""
+    attributes = []
+    while isinstance(tree, ast.Attribute):
+        attributes.append(tree.attr)
+        tree = tree.value
+    if not attributes or not isinstance(tree, ast.Name):
+        return None
+    # Built with join, so a long chain costs time in proportion to its length.
+    opening = "".join(f"N({attribute}=" for attribute in reversed(attributes))
+    return f"{tree.id}={opening}...{')' * len(attributes)}"
 
 
 def _value_of(left: str, right: str) -> object:
