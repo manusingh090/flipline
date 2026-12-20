@@ -3,10 +3,13 @@ import math
 import time
 import tracemalloc
 import warnings
+from random import Random
+from types import CodeType
+from types import SimpleNamespace as N
 
 import pytest
 
-from flipline.errors import InputError, Unsupported, exit_code
+from flipline.errors import FliplineError, InputError, Unsupported, exit_code
 from flipline.evaluate import unknown_calls
 from flipline.limits import TOO_LONG_NUMBER
 from flipline.parse import Attribute, Key, Reference, Use, parse, parse_pair
@@ -299,11 +302,10 @@ def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> 
         "a < b",
         "'.' in name",
         "x in 'abc'",
-        "0 < x in (1, 2)",
         "x in [y]",
         "x in {1: 2}",
-        "a < b < 3",
-        "x < 5 < 'a'",
+        "a < f(x) < 3",
+        "x < [1] < y",
         "x < x",
         "-x",
         "x + y",
@@ -314,7 +316,7 @@ def test_calls_python_cannot_write_back_are_told_apart(one: str, other: str) -> 
         "f(x).name",
         "x.__class__.__name__",
         "x.__dict__",
-        "x if y else z",
+        "1 == (x if y else z)",
         "f'{x}'",
         "[x]",
         "1 / 0",
@@ -347,7 +349,7 @@ def test_what_cannot_be_modelled_is_one_opaque_part(source: str) -> None:
         ("b is not a", "a is not b"),
         ("b in a", "b in a"),
         ("b not in a", "b not in a"),
-        ("c > b > a", "c > b > a"),
+        ("c > f(b) > a", "c > f(b) > a"),
         ("x + y > 10", "10 < x + y"),
         ("x < None", "None > x"),
         ("x < True", "True > x"),
@@ -666,9 +668,136 @@ def test_a_step_between_two_literals_is_decided_at_once(
     assert uses(source) == found
 
 
-@pytest.mark.parametrize("source", ["x < 1 < 'a'", "x < None < 1", "x < 1 < 2 in y"])
-def test_a_chain_with_a_literal_step_that_raises_stays_opaque(source: str) -> None:
-    assert parse(source).references == {}
+@pytest.mark.parametrize(
+    ("source", "found", "parts"),
+    [
+        # `1 < "a"` and `None < 1` raise: a step of literals alone, evaluated.
+        ("x < 1 < 'a'", {"x": ["order [1]"]}, {}),
+        ("x < None < 1", {}, {"None > x": ["truth []"]}),
+        ("x < 1 < 2 in y", {"x": ["order [1]"]}, {"2 in y": ["truth []"]}),
+    ],
+)
+def test_a_chain_with_a_literal_step_that_raises_is_split(
+    source: str, found: dict[str, list[str]], parts: dict[str, list[str]]
+) -> None:
+    assert uses(source) == found
+    assert unknowns(source) == parts
+
+
+@pytest.mark.parametrize(
+    ("source", "found", "parts"),
+    [
+        ("0 < x in (1, 2)", {"x": ["order [0]", "membership [1, 2]"]}, {}),
+        ("a < b < 3", {"b": ["order [3]"]}, {"a < b": ["truth []"]}),
+        ("c > b > a", {}, {"b < c": ["truth []"], "a < b": ["truth []"]}),
+        (
+            "0 <= i < len(a)",
+            {"i": ["order [0]"]},
+            {"i < len(a)": ["truth []"]},
+        ),
+        (
+            "x.a < y['k'] < -1.5 is None",
+            {"y['k']": ["order [-1.5]"]},
+            {"x.a < y['k']": ["truth []"]},
+        ),
+    ],
+)
+def test_a_chain_with_a_step_outside_the_rules_is_its_steps(
+    source: str, found: dict[str, list[str]], parts: dict[str, list[str]]
+) -> None:
+    assert uses(source) == found
+    assert unknowns(source) == parts
+
+
+def test_a_chain_whose_middle_may_change_stays_one_part() -> None:
+    # With a variable called len, `len(y)` is an unknown call like any other.
+    condition = parse("x < len(y) < z", len_is_a_name=True)
+    assert list(condition.unknowns) == ["x < len(y) < z"]
+    assert list(parse("x < len(y) < z").unknowns) == ["len(y) > x", "len(y) < z"]
+
+
+def test_a_step_keeps_the_place_of_its_own_operands() -> None:
+    source = "a  <  b  <=  c"
+    first, second = parse(source).unknowns
+    nodes = {key: node for node, key in parse(source).unknown_nodes.items()}
+    assert [ast.get_source_segment(source, nodes[key]) for key in (first, second)] == [
+        "a  <  b",
+        "b  <=  c",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("x if y else z", {"y": ["truth []"], "x": ["truth []"], "z": ["truth []"]}),
+        ("not (x if x else y)", {"x": ["truth []", "truth []"], "y": ["truth []"]}),
+        (
+            "bool(x) if y > 1 else z is None",
+            {"y": ["order [1]"], "x": ["truth []"], "z": ["identity [None]"]},
+        ),
+        (
+            "a if (b if c else d) else 0 < e < 1",
+            {
+                "c": ["truth []"],
+                "b": ["truth []"],
+                "d": ["truth []"],
+                "a": ["truth []"],
+                "e": ["order [0]", "order [1]"],
+            },
+        ),
+    ],
+)
+def test_an_if_expression_is_a_condition_on_its_three_parts(
+    source: str, found: dict[str, list[str]]
+) -> None:
+    assert uses(source) == found
+    assert parse(source).unknowns == {}
+
+
+def test_a_rewritten_chain_gives_what_python_gives() -> None:
+    # The steps joined with `and` evaluate a middle operand once per step; for the
+    # operands allowed in the middle that gives the same answer or the same error.
+    random = Random(8)
+    operands = ["x", "y", "x.a", "y[0]", "len(x)", "0", "1", "-1.5", "'a'", "None"]
+    sides = [*operands, "x + 1", "f(x)", "[1]", "(1, 2)", "{}"]
+    ops = ["<", "<=", ">", ">=", "==", "!=", "in", "not in", "is", "is not"]
+    values: list[object] = [
+        *(None, True, False, 0, 1, -1, 1.5, math.nan, math.inf, "", "a"),
+        *([], [1], (), (1, 2), {}, {0: 1}, {"a": 1}, N(), N(a=1), N(a="a")),
+    ]
+    rewritten = 0
+    for _ in range(3_000):
+        middle = random.sample(operands, random.randrange(1, 3))
+        chain = [random.choice(sides), *middle, random.choice(sides)]
+        source = chain[0] + "".join(
+            f" {random.choice(ops)} {operand}" for operand in chain[1:]
+        )
+        try:
+            written = ast.unparse(parse(source).tree)
+        except FliplineError:
+            continue
+        if written == ast.unparse(ast.parse(source, mode="eval")):
+            continue
+        rewritten += 1
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # `x is 0` warns
+            programs = compile(source, "", "eval"), compile(written, "", "eval")
+        for _ in range(20):
+            names = {
+                "x": random.choice(values),
+                "y": random.choice(values),
+                "f": lambda value: value,
+            }
+            one, other = (run(program, names) for program in programs)
+            assert one == other, (source, written, names)
+    assert rewritten > 1_000
+
+
+def run(program: CodeType, names: dict[str, object]) -> object:
+    try:
+        return bool(eval(program, {"len": len}, names))
+    except Exception as error:  # noqa: BLE001 - the error is the answer
+        return type(error).__name__
 
 
 @pytest.mark.parametrize(

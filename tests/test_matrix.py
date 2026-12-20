@@ -656,9 +656,24 @@ def test_case_94_ordering_against_constant_is_opaque(tmp_path: Path, old: str) -
     assert len(result.data["assumptions"]) == 1
 
 
-def test_case_95_mixed_chain_is_opaque(tmp_path: Path) -> None:
-    result = check("0 < x in (1, 2)", "x == 1", cwd=tmp_path, verdict="MAYBE")
-    assert_assumes(result, "0 < x in (1, 2)")
+def test_case_95_mixed_chain(tmp_path: Path) -> None:
+    # Section 3: `in` is outside the chain rule, and the middle operand `x` is a
+    # reference, so the chain stands for `0 < x and x in (1, 2)`, with no part left
+    # to assume. Ints rank before text and fractions (6.1), and 2 is the int of
+    # smallest size on which the sides differ: 0 and below fail `0 < x`, 1 is in both.
+    result = check(
+        "0 < x in (1, 2)",
+        "x == 1",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+        label="membership",
+        witness={"x": 2},
+    )
+    assert (outcome(result.data["old"]), outcome(result.data["new"])) == (
+        "True",
+        "False",
+    )
+    assert result.data["assumptions"] == []
 
 
 def test_case_96_none_inside_path(tmp_path: Path) -> None:

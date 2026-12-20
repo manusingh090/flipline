@@ -32,7 +32,13 @@ from test_fuzz_grammar import (
     supported_conditions,
     vocabularies,
 )
-from test_fuzz_reports import HOLDS_FOR_NUMBERS, LABELS, ONLY_FRACTIONS, check_report
+from test_fuzz_reports import (
+    HOLDS_FOR_NUMBERS,
+    LABELS,
+    MAX_TRIED,
+    ONLY_FRACTIONS,
+    check_report,
+)
 
 # Small enough that a pair with no mismatch is searched in milliseconds.
 BUDGET = 3_000
@@ -54,6 +60,8 @@ CONCRETE = (
     *("b == float('nan')", "a in [float('nan')]", "x <= float('inf') - 1"),
     *("bool(a)", "not bool(x and b)", "a == 1 / 0", "x in [1 / 0]", "1 % 0 < a"),
     *("0 < a < 1 // 0", "x.a == {[]}", "a == (1, 1 << -1)", "len(x) != 10.0 ** 400"),
+    *("b if a else x", "x.a if x else not b", "a < b <= x", "0 <= a < len(x)"),
+    *("a < 1 < 'a'", "a is not None < b"),
 )
 # SPEC.md section 3 reads `{}` and `set()` as set literals with no elements.
 EMPTY_SETS = [
@@ -81,7 +89,12 @@ SAID = (
 
 
 def searching(examples: int, shard: int | None = None) -> Callable:
-    """Fixed examples for the normal run; another fixed set for each shard."""
+    """Fixed examples for the normal run; another fixed set for each shard.
+
+    Fixed only up to the constants that Hypothesis also draws from every local
+    module already imported (here Flipline's), so the examples change with what
+    earlier tests imported. The minimums in `assert_covered` need a margin.
+    """
     chosen = settings(
         max_examples=examples,
         derandomize=shard is None,
@@ -124,7 +137,15 @@ def judge(old: str, new: str, max_witnesses: int = 1):
         assert verdict.witness is None
         assert verdict.cases_checked is None
     elif verdict.kind == "SAME":
-        assert verdict.cases_checked
+        if verdict.cases_checked is None:
+            # SPEC.md 5.3: over the budget, one condition on both sides is `SAME`
+            # without a count. Under a larger budget it is still over this one.
+            assert oracle.same_condition(old, new), "SAME without checking any case"
+            wider = check(old, new, budget=MAX_TRIED)
+            assert wider.kind == "SAME", wider.kind
+            assert wider.cases_checked is None or wider.cases_checked > BUDGET, wider
+        else:
+            assert verdict.cases_checked > 0
         assert bool(verdict.assumptions) or not unknown
         assert mirrored(verdict) == oracle.mirrored_parts(old, new), verdict
         found = oracle.find_disagreement(old, new)
@@ -133,11 +154,11 @@ def judge(old: str, new: str, max_witnesses: int = 1):
         assert not unknown, f"DIFFERENT although {unknown} cannot be replayed"
         for witness in verdict.witnesses:
             check_witness(old, new, witness)
-        check_report(old, new, verdict, max_witnesses)
+        check_report(old, new, verdict, max_witnesses, BUDGET)
     elif verdict.kind == "MAYBE":
         assert unknown, "MAYBE although nothing in the pair is unknown"
         assert mirrored(verdict) <= oracle.mirrored_parts(old, new), verdict
-        check_report(old, new, verdict, max_witnesses)
+        check_report(old, new, verdict, max_witnesses, BUDGET)
     else:
         assert verdict.kind == "UNKNOWN", f"{verdict.kind}: {verdict.reason}"
         assert "over budget" in verdict.reason
@@ -209,11 +230,14 @@ def judge_many(counts: Counter[str], examples: int, shard: int | None = None) ->
 
 
 def table(counts: Counter[str]) -> str:
+    """Pairs per construct, their share of all pairs, and the verdicts they got."""
     kinds = (*ANSWERED, "UNKNOWN")
-    lines = [f"{'construct':<20}{'pairs':>9}" + "".join(f"{k:>11}" for k in kinds)]
+    head = f"{'construct':<20}{'pairs':>9}{'share':>8}"
+    lines = [head + "".join(f"{k:>11}" for k in kinds)]
     for name in (*CONSTRUCTS, "literals only", "NaN", "pairs"):
         cells = "".join(f"{counts[f'{name} {kind}']:>11}" for kind in kinds)
-        lines.append(f"{name:<20}{counts[name]:>9}{cells}")
+        share = f"{counts[name] / max(counts['pairs'], 1):>8.1%}"
+        lines.append(f"{name:<20}{counts[name]:>9}{share}{cells}")
     lines += [f"{name:<30}{counts[name]:>9}" for name in SAID]
     lines.append(f"also {counts['UNSUPPORTED']} pairs expected to be UNSUPPORTED")
     return "\n".join(lines)
@@ -385,6 +409,74 @@ def test_bool_calls_and_raising_literals_give_these_verdicts(
         assert verdict.witness.label == label, verdict
 
 
+# SPEC.md 3: `b if a else c` where a yes/no is asked is a condition on its three
+# parts, and a chain with a step outside the rules is its steps joined with `and`
+# if every middle operand is a reference, a literal or `len()` of a reference.
+IF_EXPRESSIONS_AND_CHAINS = [
+    ("x if x else y", "x or y", "SAME"),
+    ("0 <= i < len(a)", "0 <= i and i < len(a)", "SAME"),
+    ("a < b < c", "a < b and b < c", "SAME"),
+    ("c > b > a", "a < b < c", "SAME"),  # mirrored steps
+    ("a if (b if c else d) else e", "a if (c and b or not c and d) else e", "SAME"),
+    ("x if y else z", "y and x or z", "DIFFERENT"),
+    ("x.a if x else y", "x.a", "DIFFERENT"),  # `x.a` raises where `x` is false
+    ("(x.a if x else y) if 1 < 'a' else z", "z", "DIFFERENT"),  # raises first
+    ("0 < x in (1, 2)", "x == 1", "DIFFERENT"),
+    ("x < 1 < 'a'", "x < 1 and False", "DIFFERENT"),  # `1 < 'a'` raises
+    ("a < b < c", "a < b and b <= c", "MAYBE"),
+    ("a < f(x) < c", "a < f(x) and f(x) < c", "MAYBE"),  # one opaque part
+]
+
+
+@pytest.mark.parametrize(("old", "new", "kind"), IF_EXPRESSIONS_AND_CHAINS)
+def test_if_expressions_and_chains_are_judged_by_python(
+    old: str, new: str, kind: str
+) -> None:
+    assert judge(old, new, max_witnesses=3).kind == kind
+
+
+# Found with the seed of slow shard 1: over the budget, 20 witnesses were asked for
+# and the first 3,000 combinations held none labelled missing key/attribute, which
+# one further on, `x=N()`, would be. SPEC.md 5.3 allows that.
+CUT_BY_THE_BUDGET = (
+    (
+        "not (len(self.user['y']) == self.user['x'] < 1.5"
+        " and len(self.user['y']) >= 6) and self.user['x'] or 6 < len(tags) <= 1 / 0"
+    ),
+    (
+        "(-1 <= 2 <= bool(len(tags)) and (x.a if x else y))"
+        " and bool(bool(bool(bool(60 * 60 < self.user['x']))))"
+    ),
+)
+
+
+def test_a_report_cut_by_the_budget_may_miss_a_label() -> None:
+    assert judge(*CUT_BY_THE_BUDGET, max_witnesses=20).cases_checked == BUDGET
+
+
+# Like parts 11 and 5 of the slow run: over the budget, and one condition on both
+# sides once `bool()` and the chains are read by SPEC.md section 3.
+TWICE = (
+    "not (not (bool(data['a'].b > 9007199254740992 or (x < 1 < 'a' if x is not None"
+    " else a < b)) or bool(bool(data['a'].b) is False)) and x + y > 10)"
+)
+STEPS = "x.a < y['k'] < -1.5 is None and data['b'] > 2"
+SAME_OVER_THE_BUDGET = [
+    (TWICE, TWICE),
+    (
+        f"({STEPS}) and z.c in (1, 2) or w.d < 0.5",
+        f"bool(bool(bool({STEPS}) and z.c in (1, 2)) or w.d < 0.5)",
+    ),
+]
+
+
+@pytest.mark.parametrize(("old", "new"), SAME_OVER_THE_BUDGET)
+def test_one_condition_on_both_sides_is_same_over_the_budget(
+    old: str, new: str
+) -> None:
+    assert judge(old, new).cases_checked is None
+
+
 # Pairs equal for every input. SPEC.md 5.4: only those that order a name against
 # a number say that `SAME` was not checked for complex, Decimal or Fraction.
 NUMBER_NOTES = [
@@ -398,6 +490,9 @@ NUMBER_NOTES = [
     ("a and b", "b and a", False),
     ("x + 1 > 3", "x + 1 > 3", False),  # an opaque part
     ("2 < 1 < x", "False", False),  # Python never compares `x`
+    ("0 < x in (1, 2)", "0 < x and x in (1, 2)", True),  # a chain read as its steps
+    ("x > 1 if y else z", "y and x > 1 or not y and z", True),
+    ("a < b < c", "b > a and c > b", False),  # only opaque steps
 ]
 
 

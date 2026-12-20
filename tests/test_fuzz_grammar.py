@@ -15,7 +15,15 @@ import oracle
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from test_fuzz_reports import LABELS, contains, fixed_cases, is_false_object, report
+from test_fuzz_reports import (
+    LABELS,
+    MISSING,
+    contains,
+    fixed_cases,
+    is_false_object,
+    possible_labels,
+    report,
+)
 
 # Terms in one family share a root, so guards such as `user is not None and
 # user.age > 18` come up often. Of the mixes that section 3.2 rejects, two can come
@@ -54,24 +62,41 @@ OPAQUE = (
     "'.' in s",
     "x is SENTINEL",
     "x < None",
-    "0 < x in (1, 2)",
     "x is 5",
     "sys.version_info >= (3, 8)",
     "f'{x}' == 'a'",
-    "(x if y else s) == 1",
+    "(x if y else s) == 1",  # an `if`-expression where no yes/no is asked
     "x + 1",
     "x > 9 ** 9 ** 9",  # literal arithmetic too large to compute (section 13)
     "x == [9 ** 9 ** 9, 1 / 0]",  # too large before it raises
     "1 / 0",  # raises, but is no comparison
     "x + 1 == 1 / 0",  # no values for `x + 1`
     "1 / 0 == x + 1",  # after it as well
-    "1 / 0 == x in (1, 2)",  # `in` in a chain
-    "a < b < 1 / 0",
     "x == [1, 2]",  # a literal operand with a value, but no section 3 literal
-    "x == [1, 2] == 1 / 0",
-    "a if bool(x) else b",  # the test of an `if`-expression is no yes/no
+    "x == [1, 2] == 1 / 0",  # a chain whose middle is no section 3 literal
     "x <= True + 1",
-    "x < 1 < 'a'",  # so does a chain with a literal step that raises
+    "a < f(x) < 3",  # an unknown call in the middle of a chain
+)
+# Chains with a step outside the rules of section 3, which stand for their steps
+# joined with `and`. They used to be opaque parts.
+STEPPED = (
+    "0 < x in (1, 2)",
+    "a < b < c",
+    "c > b > a",
+    "0 <= i < len(a)",
+    "a < b < 1 / 0",
+    "1 / 0 == x in (1, 2)",  # raises at its first step
+    "x < 1 < 'a'",  # a literal step that raises
+    "x < None < 1",
+    "x.a < y['k'] < -1.5 is None",
+)
+# `b if a else c` where a yes/no is asked: a condition on its three parts.
+IF_EXPRESSIONS = (
+    "x.a if x else y",  # `x.a` only where `x` is true
+    "a if bool(x) else b",
+    "x if (y if z else 1 / 0) else f(x)",
+    "(x in (1, 2)) if y else (x == 1 / 0)",
+    "(x < 1 < 'a') if x is not None else (a < b)",
 )
 CROWDED = (
     "cfg.a and cfg.b or cfg.c and cfg.d or cfg.e",
@@ -116,6 +141,25 @@ TRUTHY = (
     ("x or y", "x is not None or y is not None"),
     ("not x or y", "x is None or y"),
 )
+# Pairs whose simplest witness is labelled membership (SPEC.md 5.5 rule 5): one
+# lookup of a subject against another. Random edits seldom leave both sides a single
+# lookup, so without these the label was 0 to 6 times in the normal run.
+MEMBERSHIP = (
+    ("x in (1, 2)", "x in (1, 3)"),
+    ("x not in {1, 2}", "x not in {1}"),
+    ("x in ('a', 'b')", "x in ['a']"),
+    ("x in (None, 1)", "x in (1,)"),
+    ("user.age in (18, 21)", "user.age in (18,)"),
+    ("data['event'] in ('push', 'pull')", "data['event'] in ('push',)"),
+    ("len(s) in (1, 2)", "len(s) in (2, 3)"),
+)
+# Pairs with a witness labelled missing key/attribute (rule 2) among several: `x.b`
+# true, so that `x.a` is never looked up. Random pairs give it once or twice in 500.
+MISSING_CHILDREN = (
+    ("x.b or x.a", "x.b is None"),
+    ("d['b'] or d['a']", "d['b'] is None"),
+    ("u.p.b or u.p.a", "u.p.b is None"),
+)
 # Number literals written another way, and chains with a step between two literals
 # (SPEC.md section 3). A NaN literal is a new object each time Python makes it, so
 # no outside value is ever in `[float('nan')]`.
@@ -156,6 +200,8 @@ CONSTRUCTS = (
     "arithmetic literal",
     "NaN literal",
     "literal step",
+    "if-expression",
+    "split chain",
 )
 # Section 3 reads both as a set literal with no elements, though `{}` is a dict.
 EMPTY_SETS = ("{}", "set()")
@@ -362,7 +408,9 @@ def atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
     if draw(st.integers(0, 79)) == 0:
         term = f"bool({term})"  # compared, it is an unknown call; alone, the term
     anything = st.one_of(numbers, numbers, TEXTS, SINGLETONS)
-    shape = draw(st.integers(0, 16))
+    shape = draw(st.integers(0, 17))
+    if shape == 17:
+        return draw(stepped_chains(terms))
     if shape == 16:
         return draw(literal_operands())
     if shape <= 4:
@@ -400,6 +448,67 @@ def atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
     return term
 
 
+# Beside `len()`, a length over 10,000 would make the pair `UNKNOWN` (SPEC.md 4.5).
+CHAIN_LENGTHS = ("0", "1", "3", "-1", "1.5")
+CHAIN_NUMBERS = (*CHAIN_LENGTHS, "2 ** 64", "float('inf')", "float('nan')")
+CHAIN_CONTAINERS = st.sampled_from(("(1, 2)", "[0, 'a']", "{None, 1}", "()", "{}"))
+NOT_NUMBERS = st.sampled_from(("'a'", "''", "None"))
+CALLS = st.sampled_from(("f(x)", "obj.count()", "is_valid(y)"))
+
+
+@st.composite
+def stepped_chains(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
+    """A chain with a step outside the rules: two references compared, `len()` in
+    the middle, `in` or `is` beside ordering, a literal step that raises, or an
+    unknown call in the middle, which keeps it one opaque part (SPEC.md 3)."""
+    shape = draw(st.integers(0, 11))
+    term, other = draw(st.sampled_from(terms)), draw(st.sampled_from(terms))
+    measured = shape == 3 or any(t.startswith("len(") for t in (term, other))
+    number = draw(st.sampled_from(CHAIN_LENGTHS if measured else CHAIN_NUMBERS))
+    op, then = (draw(st.sampled_from(ORDER + EQUAL)) for _ in range(2))
+    order = draw(st.sampled_from(ORDER))
+    lookup = draw(st.sampled_from(("in", "not in")))
+    if shape == 0:
+        return draw(st.sampled_from(STEPPED))
+    if shape == 1:
+        return f"{term} {op} {other} {then} {number}"
+    if shape == 2:
+        return f"{number} {op} {term} {then} {other}"
+    if shape == 3:
+        length = term if term.startswith("len(") else f"len({term})"
+        return f"{number} {op} {length} {then} {other}"
+    if shape == 4:
+        return f"{number} {order} {term} {lookup} {draw(CHAIN_CONTAINERS)}"
+    if shape == 5:
+        identity = draw(st.sampled_from(("is", "is not")))
+        return f"{term} {identity} {draw(SINGLETONS)} {op} {number}"
+    if shape == 6:
+        return f"{term} {op} {number} {lookup} {draw(CHAIN_CONTAINERS)}"
+    if shape == 7:
+        return f"{term} {op} {number} {order} {draw(NOT_NUMBERS)}"
+    if shape == 8:
+        equal = draw(st.sampled_from(EQUAL))
+        return f"{term} {equal} {draw(NOT_NUMBERS)} {op} {number}"
+    if shape == 9:
+        return f"{number} {order} {draw(NOT_NUMBERS)} {op} {term}"
+    end = other if shape == 10 else number
+    return f"{term} {op} {draw(CALLS)} {then} {end}"
+
+
+@st.composite
+def if_expressions(draw: st.DrawFn, terms: tuple[str, ...], depth: int) -> str:
+    """`b if a else c` of yes/no atoms; the parts may be `if`-expressions too."""
+    test, body, orelse = (draw(yes_no_atoms(terms, depth, 8)) for _ in range(3))
+    shape = draw(st.integers(0, 4))
+    if shape == 0:
+        body = test  # `x if x else y` is `x or y`
+    elif shape == 1:
+        orelse = test  # `y if x else x` is `x and y`
+    elif shape == 2:
+        return draw(st.sampled_from(IF_EXPRESSIONS))
+    return f"({body}) if ({test}) else ({orelse})"
+
+
 @st.composite
 def vocabularies(draw: st.DrawFn) -> tuple[str, ...]:
     """A few terms for both conditions, so that they talk about the same things."""
@@ -422,8 +531,13 @@ def conditions(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
 
 
 @st.composite
-def yes_no_atoms(draw: st.DrawFn, terms: tuple[str, ...]) -> str:
-    """An atom, now and then as `bool(...)`, which stands for it (SPEC.md 3)."""
+def yes_no_atoms(
+    draw: st.DrawFn, terms: tuple[str, ...], depth: int = 2, rarity: int = 20
+) -> str:
+    """An atom, now and then as `bool(...)`, which stands for it (SPEC.md 3), or
+    one in `rarity` an `if`-expression, nested up to `depth` deep."""
+    if depth and draw(st.integers(1, rarity)) == 1:
+        return draw(if_expressions(terms, depth - 1))
     text = draw(atoms(terms))
     while draw(st.integers(0, 63)) == 0:
         text = f"bool({text})"
@@ -449,6 +563,8 @@ def _operands(tree: ast.Expression) -> Iterator[tuple[ast.AST, str, int | None]]
             places += [(node, "values", index) for index in range(len(node.values))]
         elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
             places.append((node, "operand", None))
+        elif isinstance(node, ast.IfExp):
+            places += [(node, name, None) for name in ("test", "body", "orelse")]
 
 
 def _at(place: tuple[ast.AST, str, int | None]) -> ast.expr:
@@ -491,6 +607,22 @@ def _rewrites(node: ast.expr) -> Iterator[ast.expr]:
         swapped = ast.Or() if isinstance(node.op, ast.And) else ast.And()
         yield _not(ast.BoolOp(swapped, [_not(value) for value in node.values]))
         yield ast.BoolOp(node.op, node.values[::-1])
+        first, rest = node.values[0], node.values[1:]
+        others = rest[0] if len(rest) == 1 else ast.BoolOp(node.op, rest)
+        if isinstance(node.op, ast.Or):
+            yield ast.IfExp(first, first, others)  # `x or y` as `x if x else y`
+        else:
+            yield ast.IfExp(first, others, first)
+    if isinstance(node, ast.IfExp):
+        test, body, orelse = node.test, node.body, node.orelse
+        yield ast.IfExp(_not(test), orelse, body)
+        yield _not(ast.IfExp(test, _not(body), _not(orelse)))
+        either = ast.BoolOp(ast.And(), [_not(test), orelse])
+        yield ast.BoolOp(ast.Or(), [ast.BoolOp(ast.And(), [test, body]), either])
+        if ast.dump(test) == ast.dump(body):
+            yield ast.BoolOp(ast.Or(), [test, orelse])
+        if ast.dump(test) == ast.dump(orelse):
+            yield ast.BoolOp(ast.And(), [test, body])
     if not isinstance(node, ast.Compare):
         return
     terms = [node.left, *node.comparators]
@@ -552,9 +684,15 @@ def _changes(tree: ast.Expression) -> Iterator[Callable[[], None]]:
                                 index, op()
                             )
                         )
+        elif isinstance(node, ast.IfExp):
+            yield lambda node=node: _swap_branches(node)
         elif isinstance(node, ast.Constant) and id(node) not in fixed:
             for value in _neighbours(node.value, id(node) in negative):
                 yield lambda node=node, value=value: setattr(node, "value", value)
+
+
+def _swap_branches(node: ast.IfExp) -> None:
+    node.body, node.orelse = node.orelse, node.body
 
 
 def _neighbours(value: object, negative: bool) -> Iterator[object]:
@@ -590,7 +728,7 @@ def edited(draw: st.DrawFn, text: str, meaning: bool) -> str:
 def pairs(draw: st.DrawFn) -> tuple[str, str]:
     """An old and a new condition, usually near-equal."""
     terms = draw(vocabularies())
-    special = draw(st.integers(0, 30))
+    special = draw(st.integers(0, 35))
     if special == 0:
         old = draw(st.sampled_from(CROWDED))
     elif special == 1:
@@ -607,11 +745,22 @@ def pairs(draw: st.DrawFn) -> tuple[str, str]:
         return old, edited(draw, new, meaning=False)
     elif special <= 8:
         old = draw(literal_conditions())
-        if draw(st.booleans()):  # edits of literals seldom change an answer
+        other = draw(st.integers(0, 2))  # edits of literals seldom change an answer
+        if other == 0:
+            return old, f"not ({old})"  # differs, unless it raises
+        if other == 1:
             return old, draw(st.one_of(literal_conditions(), SINGLETONS))
-    elif special == 9:
+    elif special <= 10:
         old, new = draw(st.sampled_from(LITERAL_FORMS))
         return old, edited(draw, new, meaning=draw(st.integers(0, 2)) == 0)
+    elif special <= 12:
+        old, new = draw(st.sampled_from(MEMBERSHIP))
+        if draw(st.booleans()):  # most rewrites leave no single lookup
+            new = edited(draw, new, meaning=False)
+        return old, new
+    elif special == 13:
+        old, new = draw(st.sampled_from(MISSING_CHILDREN))
+        return old, edited(draw, new, meaning=False)
     else:
         old = draw(conditions(terms))
         if draw(st.integers(0, 9)) == 0:
@@ -669,7 +818,12 @@ def constructs(*texts: str) -> set[str]:
                 found.add("attribute chain")
             elif isinstance(node, ast.Call) and oracle.measured(node):
                 found.add("len")
-    for key in oracle.unknown_parts(*texts):
+    pair = oracle.Pair(*texts)
+    if pair.if_expressions:
+        found.add("if-expression")  # only where a yes/no is asked
+    if pair.split_chains:
+        found.add("split chain")
+    for key in pair.unknowns:
         is_call = isinstance(ast.parse(key, mode="eval").body, ast.Call)
         found.add("unknown call" if is_call else "opaque part")
     return found
@@ -689,19 +843,42 @@ def test_noted_pairs_disagree_only_on_fractions_or_nan() -> None:
         assert all(fractions) or all(nans), (old, new, found)
 
 
-@pytest.mark.parametrize(("old", "new"), TRUTHY)
-def test_truthy_pairs_can_only_be_labelled_truthiness(old: str, new: str) -> None:
-    """Of the simplest witnesses and labels the spec fixes, only one passes."""
+def accepted_labels(old: str, new: str) -> list[str]:
+    """Of the witnesses and labels that the spec fixes, those that pass the checks.
+
+    An object's replay is `N(...)`, which `repr` writes as `namespace(...)`.
+    """
     accepted = []
     for case in fixed_cases(oracle.Pair(old, new)):
-        replays = {name: repr(value) for name, value in case.values.items()}
+        replays = {
+            name: repr(value).replace("namespace(", "N(")
+            for name, value in case.values.items()
+        }
         for label in LABELS:
             try:
                 report(old, new, (label, replays))
             except AssertionError:
                 continue
             accepted.append(label)
-    assert accepted == ["truthiness"]
+    return accepted
+
+
+@pytest.mark.parametrize(("old", "new"), TRUTHY)
+def test_truthy_pairs_can_only_be_labelled_truthiness(old: str, new: str) -> None:
+    """Of the simplest witnesses and labels the spec fixes, only one passes."""
+    assert accepted_labels(old, new) == ["truthiness"]
+
+
+@pytest.mark.parametrize(("old", "new"), MEMBERSHIP)
+def test_membership_pairs_can_only_be_labelled_membership(old: str, new: str) -> None:
+    assert accepted_labels(old, new) == ["membership"]
+
+
+@pytest.mark.parametrize(("old", "new"), MISSING_CHILDREN)
+def test_some_witness_of_these_pairs_is_labelled_missing(old: str, new: str) -> None:
+    pair = oracle.Pair(old, new)
+    labels = [possible_labels(pair, case) for case in fixed_cases(pair)]
+    assert {MISSING} in labels, labels
 
 
 def test_false_object_pairs_need_one() -> None:

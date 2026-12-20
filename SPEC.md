@@ -42,10 +42,12 @@ A condition is one Python expression. Allowed nodes:
 - A bare reference or bare unknown call used for truthiness (`if x`, `if is_valid(x)`)
 - A bare `True` or `False` as a whole condition or operand
 - `bool(<operand>)` in a yes/no position stands for the operand, unless `bool` is used as a variable in the pair. A comparison with a literal operand that always raises is evaluated, and gives that error.
+- `b if a else c` in a yes/no position is a condition on `a`, `b` and `c`, each in a yes/no position. Only the chosen branch is evaluated.
+- A chain that has a step outside these rules stands for its steps joined with `and`, if every middle operand is a reference, a literal or `len()` of a reference. Otherwise it is one opaque part.
 
 ### 3.1 Opaque parts
 
-Any other comparison or boolean operand that `check` cannot model, but that contains only names, attributes, subscripts, calls, literals, collections, arithmetic, f-strings and `if`-expressions, is an **opaque part**. Examples: `a < b`, `x + y > 10`, `s < "b"`, `x in "abc"`, `"." in name`, `x is SENTINEL`, `x < None`, `sys.version_info >= (3, 8)`, `0 < x in (1, 2)`. An opaque part is treated exactly like an unknown call (4.8): a yes/no answer keyed by its normalised text, with the same assumptions, so it can give `SAME` (assumption printed) or `MAYBE`, never `DIFFERENT`.
+Any other comparison or boolean operand that `check` cannot model, but that contains only names, attributes, subscripts, calls, literals, collections, arithmetic, f-strings and `if`-expressions, is an **opaque part**. Examples: `a < b`, `x + y > 10`, `s < "b"`, `x in "abc"`, `"." in name`, `x is SENTINEL`, `x < None`, `sys.version_info >= (3, 8)`. An opaque part is treated exactly like an unknown call (4.8): a yes/no answer keyed by its normalised text, with the same assumptions, so it can give `SAME` (assumption printed) or `MAYBE`, never `DIFFERENT`.
 
 A boolean operand without names and calls, made only of constants, unary minus, `not`, tuples, lists, sets, dicts and comparisons of these, is not opaque. Its value is the one Python gives, including an error (`1 < "a"` is `ERROR(TypeError)`). Arithmetic is included only where section 3 gives it a value: on number literals, unless it raises or is too large to compute.
 
@@ -510,7 +512,7 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 92 | `self.user["x"] > 1` | `self.user["x"] >= 2` | DIFFERENT fraction, replay builds `self=N(user={"x": 1.5})` |
 | 93 | `not x or len(x) > 0` | `True` | DIFFERENT crash, witness x=True |
 | 94 | `x < None`; `x < True` | `x == 1` | MAYBE, opaque part |
-| 95 | `0 < x in (1, 2)` | `x == 1` | MAYBE, opaque part |
+| 95 | `0 < x in (1, 2)` | `x == 1` | DIFFERENT (membership), witness `x=2` |
 | 96 | `user.profile.age > 18` | `user.profile is not None and user.profile.age > 18` | DIFFERENT crash, witness user=N(profile=None) |
 | 97 | `x == 0` | `x == 0 and x is not False` | DIFFERENT, witness x=False (0, 0.0 and False are separate candidates) |
 | 98 | `x.a > 1` | `x["a"] > 1` | UNSUPPORTED, `x` reached by attribute and by key |
@@ -570,11 +572,10 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - Unknown calls in `blame` need their answer given in `--case`; without it the walk stops with `UNKNOWN` (section 8)
 - Unknown calls compared with numbers are given every numeric candidate, including fractions, so they usually give `MAYBE`
 - `len()` together with a key or attribute of the same reference: `len(d) > 0 and d["a"]` is `UNSUPPORTED` (3.2)
-- `b if a else c`: treated as a fixed yes/no (an opaque part)
 - `x in {"a": 1}`, `x in ""`, `x == []`, `x in [[]]`: treated as fixed yes/no answers
 - Complex numbers, `Decimal` and `Fraction`: they are not in the value model, so `SAME` can be wrong for them. `x == 1 or x > 1` against `x >= 1` differs for `1+0j`, and `x == x and x >= 1` against `x >= 1` for `Decimal("NaN")`
 - Conditions outside `if`, `elif` and `while`: `assert`, `b if a else c` as a statement's value, comprehension filters and `match` guards (`case ... if`). `diff` does not look at them
-- Arithmetic on literals that raises (`1 / 0`) or is too large to compute (`9**9**9`), and chains with a comparison of two literals that raises (`x < 1 < "a"`): treated as a fixed yes/no without error
+- Arithmetic on literals that raises (`1 / 0`) or is too large to compute (`9**9**9`): treated as a fixed yes/no without error
 - Over the budget, nothing is tried if one name alone has more than 50,000 values (an object with about 15 attributes): `UNKNOWN`
 - The similarity rule is skipped if the unpaired conditions of one function would need more than 250,000 comparisons.
 - Conditions rewritten so much that their texts are less than 0.6 alike, unless they have the same parts in another order or are the only ones left and share a part: `diff` lists them as removed and added, and `blame` says `possibly rewritten`

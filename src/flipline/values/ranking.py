@@ -22,14 +22,10 @@ def ranked(values: Iterable[object]) -> list[Value]:
     A rank is the kind of value, then its place by size among the values given.
     """
     distinct = {(type(value), replay(value)): value for value in values}
-    sizes = sorted({(_kind(value), _size(value)) for value in distinct.values()})
+    sizes = sorted({_order(value) for value in distinct.values()})
     places = {size: place for place, size in enumerate(sizes)}
     found = [
-        Value(
-            value,
-            text,
-            _kind(value) * KIND_STEP + places[_kind(value), _size(value)],
-        )
+        Value(value, text, _kind(value) * KIND_STEP + places[_order(value)])
         for (_, text), value in distinct.items()
     ]
     return in_order(found)
@@ -137,6 +133,12 @@ def _kind(value: object) -> int:
         case None:
             return NONE
     return OBJECT
+
+
+def _order(value: object) -> tuple[int, bool, float]:
+    # An object that counts as false comes after the other objects, as it does
+    # in `ranked_with_built` (SPEC.md 6.1).
+    return _kind(value), isinstance(value, FalseObject), _size(value)
 
 
 def _size(value: object) -> float:

@@ -5,6 +5,7 @@ Where `bool()` counts as a yes/no, and what a literal operand is, come from
 docs/NOTES.md (Improvements 5, 4.1): the whole condition, an operand of `and`/`or`
 there and the operand of `not` there; a literal operand is made only of constants,
 operators, tuples, lists, sets, dicts and comparisons of these, without subscripts.
+Section 3 adds the three parts of `b if a else c` in a yes/no position.
 """
 
 import ast
@@ -25,7 +26,8 @@ def assert_assumes(result: Checked, part: str) -> None:
 
 
 # `x` is only used alone or under `not` (once `bool(x)` stands for `x`), so 4.3 gives
-# it just True and False: 2 cases, and 4 with `y` too. No call is left to assume.
+# it just True and False: 2 cases, 4 with `y` too, and 8 for the three parts of an
+# `if`-expression. No call is left to assume.
 @pytest.mark.parametrize(
     ("old", "new", "cases"),
     [
@@ -34,8 +36,11 @@ def assert_assumes(result: Checked, part: str) -> None:
         ("not bool(x)", "not x", 2),
         ("bool(x) and y", "x and y", 4),
         ("y or bool(x)", "y or x", 4),
+        # Moved from test_parts_that_stay_unknown: section 3 now puts the test of an
+        # `if`-expression in a yes/no position.
+        ("b if bool(a) else c", "b if a else c", 8),
     ],
-    ids=["double_not", "alone", "under_not", "and_operand", "or_operand"],
+    ids=["double_not", "alone", "under_not", "and_operand", "or_operand", "if_test"],
 )
 def test_bool_stands_for_its_operand(
     tmp_path: Path, old: str, new: str, cases: int
@@ -55,10 +60,10 @@ def test_bool_of_a_comparison_stands_for_the_comparison(tmp_path: Path) -> None:
 
 # Each stays as it was before the rule: `bool(x) == True` is not in a yes/no
 # position, `bool` used as a variable makes `bool(x)` an ordinary call, `bool()`
-# has no operand, the test of an `if`-expression keeps its text in the part's key
-# (NOTES), `9**9**9` is too large to compute, `[][0]` has a subscript, and the value
-# model has no values for `x + 1`, before or after the operand that raises (NOTES:
-# every other operand must be a reference, an unknown call or made of literals).
+# has no operand, `9**9**9` is too large to compute, `[][0]` has a subscript, and
+# the value model has no values for `x + 1`, before or after the operand that raises
+# (NOTES: every other operand must be a reference, an unknown call or made of
+# literals).
 # Each part has a candidate answer that disagrees with the other side, so 5.4 gives
 # MAYBE. The assumption names each part as written, as for `x + y > 10` in row 18.
 @pytest.mark.parametrize(
@@ -67,11 +72,6 @@ def test_bool_of_a_comparison_stands_for_the_comparison(tmp_path: Path) -> None:
         ("x == 9**9**9", "False", ["x == 9 ** 9 ** 9"]),
         ("bool(x) and bool", "x and bool", ["bool(x)"]),
         ("bool()", "False", ["bool()"]),
-        (
-            "b if bool(a) else c",
-            "b if a else c",
-            ["b if bool(a) else c", "b if a else c"],
-        ),
         ("x == [][0]", "False", ["x == [][0]"]),
         ("x + 1 == 1/0", "False", ["x + 1 == 1 / 0"]),
         ("1/0 == x + 1", "False", ["1 / 0 == x + 1"]),
@@ -80,7 +80,6 @@ def test_bool_of_a_comparison_stands_for_the_comparison(tmp_path: Path) -> None:
         "too_large",
         "bool_as_variable",
         "no_operand",
-        "if_test",
         "subscript",
         "sum",
         "sum_after",
