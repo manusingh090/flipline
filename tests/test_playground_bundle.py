@@ -139,6 +139,17 @@ EXPECTED = {
     ],
 }
 
+# The line the page shows under a walk that reaches the oldest version. Celery's
+# oldest bundled version is where its condition first appears. Django's is the
+# commit just before the change, and the condition is already in it (with `< 0`),
+# so saying it was introduced there would be false.
+INTRODUCED = "The oldest version shown is where the condition was introduced."
+OLDEST = {
+    "celery": INTRODUCED,
+    "django": "Only these two versions are included. The condition itself is older.",
+    "guard": INTRODUCED,
+}
+
 
 @dataclass(frozen=True)
 class History:
@@ -272,7 +283,8 @@ def test_timeline_is_the_one_blame_shows(
     example = examples()[name]
     case, names = CASES[name]
     assert example["case"] == case
-    found = json.loads(timeline(name, case))
+    text = timeline(name, case)
+    found = json.loads(text)
     made = history(name)
     shown = blame(made, case)
     items = json_items(blame(made, case, "--json").json)
@@ -299,6 +311,57 @@ def test_timeline_is_the_one_blame_shows(
     # is not a stop: blame marks that row `introduced`.
     assert lines[-1].introduced
     assert found["stopped"] is None
+    # blame's `introduced` is about the repository it walks; the page's line is
+    # about the real project, so it depends on the example.
+    assert found["oldest"] == example["oldest"] == OLDEST[name]
+    said = re.search(r"\bintroduced\b", text) is not None
+    assert said == (name != "django")
+
+
+# A made-up history in which only the middle version uses `limit`, as in row 112.
+STOPPING = [
+    ("0000003", "2024-03-05", "x > 0 and x < 100"),
+    ("0000002", "2024-02-10", "x > 0 and x < limit"),
+    ("0000001", "2024-01-15", "x > 0 and x < 100"),
+]
+
+
+def made_up_timeline(folder: Path, oldest: str) -> Callable[[str], dict[str, Any]]:
+    """The page's timeline() for one made-up example with STOPPING as its history."""
+    versions = [
+        {
+            "commit": commit,
+            "date": date,
+            "code": f"def allowed(x):\n    if {condition}:\n        return True\n",
+        }
+        for commit, date, condition in STOPPING
+    ]
+    example = {"case": "x=1", "line": 2, "oldest": oldest, "versions": versions}
+    path = folder / "timeline_examples.json"
+    path.write_text(json.dumps({"made-up": example}), encoding="utf-8")
+    page = load(DOCS / "playground.py")
+    # A fresh copy of the module has not read its examples yet, so it reads these.
+    page.EXAMPLES = path
+    return lambda case: json.loads(page.timeline("made-up", case))
+
+
+def test_timeline_that_stops_early_has_no_oldest_line(tmp_path: Path) -> None:
+    oldest = "The made-up history starts here."
+    timeline = made_up_timeline(tmp_path, oldest)
+    # SPEC.md section 8, step 5: without `limit` the walk stops at the version that
+    # needs it, before the oldest version.
+    found = timeline("x=1")
+    assert "needs a value for limit at 0000002" in found["stopped"]
+    assert found["oldest"] is None
+    assert [row["commit"] for row in found["rows"]] == ["0000003"]
+    # With `limit` the same walk reaches the oldest version and shows its line.
+    found = timeline("x=1, limit=1")
+    assert found["stopped"] is None
+    assert found["oldest"] == oldest
+    names = {"x": "1", "limit": "1"}
+    expected = [(commit, python_outcome(text, names)) for commit, _, text in STOPPING]
+    assert [(row["commit"], row["answer"]) for row in found["rows"]] == expected
+    assert [answer for _, answer in expected] == ["True", "False", "True"]
 
 
 @pytest.mark.parametrize("case", ["user=", "x=1", "user=None, x=1"])
