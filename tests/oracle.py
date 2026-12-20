@@ -992,8 +992,9 @@ def same_condition(old: str, new: str) -> bool:
     Unknown parts already match by normalised text. On the values of section 4,
     `bool()` where a yes/no is asked gives what its operand gives, a chain whose
     middle operands are references, literals or `len()` of one gives what its
-    steps joined with `and` give, and `(a and b) and c` runs as `a and b and c`.
-    A comparison is not read the other way round: 3.1 calls that an assumption.
+    steps joined with `and` give, `(a and b) and c` runs as `a and b and c`, and
+    a literal stands for its value. A comparison is not read the other way
+    round: 3.1 calls that an assumption.
     """
     pair = Pair(old, new)
     old_tree, new_tree = (_as_read(tree, pair.bool_calls) for tree in pair.trees)
@@ -1019,7 +1020,32 @@ def _as_read(node: ast.expr, bool_calls: bool) -> ast.expr:
         return ast.IfExp(test=test, body=body, orelse=orelse)
     if isinstance(node, ast.Compare) and (split := steps(node)) is not None:
         return read(ast.BoolOp(op=ast.And(), values=split))
-    return node
+    return _as_values(node)
+
+
+def _as_values(node: ast.expr) -> ast.expr:
+    """Section 3 literals as the values they stand for: `60 * 60` is `3600`.
+
+    `ast.dump` then tells values apart by `repr`, so NaN is NaN, and `0`, `0.0`,
+    `-0.0` and `False` stay apart. Arithmetic that raises or is too large has no
+    value and stays as written, inside too: `1 / (2 - 2)` is not `1 / 0`.
+    """
+    known, value = literal(node)
+    if known:
+        return ast.Constant(value=value)
+    arithmetic = isinstance(node, ast.BinOp) or (
+        isinstance(node, ast.UnaryOp) and not isinstance(node.op, ast.Not)
+    )
+    if arithmetic and _is_literal_shape(node):
+        return node
+    parts: dict[str, object] = {}
+    for name, part in ast.iter_fields(node):
+        if isinstance(part, ast.expr):
+            part = _as_values(part)
+        elif isinstance(part, list):
+            part = [_as_values(p) if isinstance(p, ast.expr) else p for p in part]
+        parts[name] = part
+    return type(node)(**parts)
 
 
 def unknown_parts(old: str, new: str) -> set[str]:
