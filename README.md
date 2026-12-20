@@ -20,7 +20,7 @@ DIFFERENT (boundary)
   verified: OK, Python gives True and False
 ```
 
-**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs 2,421 tests: 9 minutes on a Windows laptop from a fresh clone, 2 to 3 minutes in CI ([more](#five-minute-tour)).
+**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs 2,431 tests: 9 minutes on a Windows laptop from a fresh clone, 2 to 3 minutes in CI ([more](#five-minute-tour)).
 
 ![The Celery condition in four commits: the answer is False, False, then True from September 2016, and False again from July 2017](docs/images/timeline.png)
 
@@ -80,7 +80,7 @@ To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both
 
 1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, and nothing else at runtime.
 
-Test command, from a clean checkout: `python3 scripts/test.py`, as above. It makes `.venv` if it is missing, installs `.[test]` into it, runs pytest with your arguments and ends with its exit code. The long random runs are left out because they are slow: `--all` runs all 2,441 tests, and its 20 random parts add about 50 minutes on the laptop (their times added up). By hand:
+Test command, from a clean checkout: `python3 scripts/test.py`, as above. It makes `.venv` if it is missing, installs `.[test]` into it, runs pytest with your arguments and ends with its exit code. The long random runs are left out because they are slow: `--all` runs all 2,451 tests, and its 20 random parts add about 50 minutes on the laptop (their times added up). By hand:
 
 ```
 python3 -m venv .venv
@@ -318,13 +318,13 @@ Measured on 19 and 20 December 2026; each number's command, and the tables, are 
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 -m pytest -m slow`): no wrong answer after the one fixed as row 121. They run in 20 parts. One of them, `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"` (7,500 pairs), takes about 3 minutes on a laptop, and CI runs that part on every push to `main`; all 20 can be started by hand.
 - **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 351 `DIFFERENT` answers, 139 of them found by trying values (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,421 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,431 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the three tests with a time limit, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
 
 ## Using it in CI
 
-This GitHub Actions workflow fails a pull request if a condition gives a different answer for some input, and with `--format github` each such condition shows up next to its line in the pull request:
+This workflow fails a pull request if a condition gives a different answer for some input, and shows each such condition next to its line in the pull request:
 
 ```yaml
 name: conditions
@@ -336,18 +336,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.14"
-      - run: pip install git+https://github.com/manusingh090/flipline
-      - run: |
-          code=0
-          flipline diff "origin/${{ github.base_ref }}..HEAD" --format github || code=$?
-          # 2, 3 and 4 mean "cannot tell"; 64 and above are errors.
-          [ "$code" -ne 1 ] && [ "$code" -lt 64 ]
+      - uses: manusingh090/flipline@v1
 ```
 
-Since Flipline tries real values for parts such as `a < b` before it says `MAYBE`, this step fails on more pull requests than a check of the model alone would. Each failure comes with an input that shows the difference.
+The action runs Flipline from its own files with the runner's Python (3.11 or later; add `actions/setup-python` for another), and installs nothing. Its inputs: `fail-on: maybe` also fails when Flipline can't tell, `fail-on: never` only reports, `verify: "true"` also runs each input in plain Python, and `revisions` names other commits. Its output `exit-code` is that of `flipline diff`: 1 for a changed answer, 2 to 4 for "cannot tell", 64 and above for an error, which always fails the step. CI runs it on this repository (`uses: ./`).
+
+Since Flipline tries real values for parts such as `a < b` before it says `MAYBE`, the action fails on more pull requests than a check of the model alone would. Each failure comes with an input that shows the difference.
 
 ## How AI tools were used
 

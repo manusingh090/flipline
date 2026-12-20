@@ -144,3 +144,28 @@ jobs:
       # The test command the README gives, as a new user runs it.
       - run: python3 scripts/test.py
       - run: bash scripts/acceptance.sh --quick
+
+  action:
+    # action.yml as other repositories use it (`uses: manusingh090/flipline@v1`).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      # A commit of this repository with a condition that changed its answer.
+      - id: known
+        uses: ./
+        with:
+          revisions: 7cb8af1
+          fail-on: never
+      - env:
+          CODE: ${{ steps.known.outputs.exit-code }}
+        run: test "$CODE" = 1
+      - uses: ./
+        with:
+          fail-on: never
+          verify: "true"
