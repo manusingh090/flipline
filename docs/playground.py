@@ -52,7 +52,8 @@ def timeline(name: str, case_text: str) -> str:
     """Walk back through the versions of one example, as `blame` walks a repository.
 
     Returns JSON: each version with its answer for the case, newest first, and why
-    the walk stopped, or the error that `blame` would print.
+    the walk stopped or what the oldest version shown is, or the error that `blame`
+    would print.
     """
     example = _examples()[name]
     versions = example["versions"]
@@ -87,5 +88,12 @@ def timeline(name: str, case_text: str) -> str:
                 "flipped": older is not None and row.outcome != older.outcome,
             }
         )
-    stopped = None if stop.reason == "introduced" else stop.reason
-    return json.dumps({"rows": rows, "stopped": stopped, "flips": result.flips})
+    introduced = stop.reason == "introduced"
+    return json.dumps(
+        {
+            "rows": rows,
+            "stopped": None if introduced else stop.reason,
+            "oldest": example["oldest"] if introduced else None,
+            "flips": result.flips,
+        }
+    )
