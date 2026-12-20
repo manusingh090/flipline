@@ -6,6 +6,7 @@ from dataclasses import replace
 from itertools import islice
 from typing import Final, Literal
 
+from flipline import search
 from flipline.enumerate import cases, count_cases
 from flipline.errors import Undecided, Unsupported
 from flipline.evaluate import evaluate_model
@@ -84,8 +85,16 @@ def _check_pair(pair: Pair, budget: int, max_witnesses: int) -> Verdict:
         notes = findings.notes()
         if pair.unknowns:
             notes += _whole_number_notes(pair, lists)
-    # No replay can run the real call or opaque part, so the difference is unproven.
+    # No replay can run the real call or opaque part, so the difference is unproven,
+    # unless real values show one (SPEC.md 5.4).
     kind: Literal["DIFFERENT", "MAYBE"] = "MAYBE" if pair.unknowns else "DIFFERENT"
+    if kind == "MAYBE":
+        found = search.differences(pair, max_witnesses, budget)
+        if found is not None:
+            tried, real = found
+            witnesses = real.shown()
+            note = (search.FOUND_NOTE,)
+            return Verdict("DIFFERENT", witnesses[0], (), None, witnesses, tried, note)
     return Verdict(kind, shown[0], assumptions, None, shown, checked, tuple(notes))
 
 

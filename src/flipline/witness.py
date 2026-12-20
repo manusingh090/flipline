@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Final, Literal
 
-from flipline.evaluate import evaluate_model
+from flipline.evaluate import evaluate_concrete, evaluate_model
 from flipline.parse import Condition, Pair, Reference, key_text, normalised_text
 from flipline.values.ranking import FalseObject, has_missing
 from flipline.verdicts import Err, Ok, Outcome, Value, Witness
@@ -47,8 +47,17 @@ _PRELUDE: Final = (
 FALSE_CLASS: Final = 'F = type("F", (N,), {"__bool__": lambda s: False})'
 
 
-def label(pair: Pair, values: Mapping[str, Value], old: Outcome, new: Outcome) -> Label:
-    """Return why the witness differs: the first rule of SPEC.md 5.5 that matches."""
+def label(
+    pair: Pair,
+    values: Mapping[str, Value],
+    old: Outcome,
+    new: Outcome,
+    concrete: bool = False,
+) -> Label:
+    """Return why the witness differs: the first rule of SPEC.md 5.5 that matches.
+
+    `concrete` evaluates opaque parts for real, for an input found by trying values.
+    """
     if isinstance(old, Err) != isinstance(new, Err):
         return "crash"
     if any(has_missing(value) for value in values.values()):
@@ -57,7 +66,8 @@ def label(pair: Pair, values: Mapping[str, Value], old: Outcome, new: Outcome) -
         return "NaN"
     if any(_contains(value.py, _is_fraction) for value in values.values()):
         return "fraction"
-    if _membership_differs(pair, {name: value.py for name, value in values.items()}):
+    plain = {name: value.py for name, value in values.items()}
+    if _membership_differs(pair, plain, concrete):
         return "membership"
     if values and all(
         value.replay in _FALSE_TEXTS and _used_alone(pair, name)
@@ -73,13 +83,15 @@ def _used_alone(pair: Pair, name: str) -> bool:
     return any(use.kind == "truth" and use.alone and not use.with_len for use in uses)
 
 
-def _membership_differs(pair: Pair, values: Mapping[str, object]) -> bool:
+def _membership_differs(
+    pair: Pair, values: Mapping[str, object], concrete: bool
+) -> bool:
     # A comparison written in both conditions gives the same answer in both, even if
     # Python reaches it in only one, so only the others can be the ones that differ.
     # They are compared per subject.
     both = _texts(pair.old) & _texts(pair.new)
-    old = _answers_by_subject(pair.old, values, both)
-    new = _answers_by_subject(pair.new, values, both)
+    old = _answers_by_subject(pair.old, values, both, concrete)
+    new = _answers_by_subject(pair.new, values, both, concrete)
     for subject in old.keys() | new.keys():
         one, other = old.get(subject, set()), new.get(subject, set())
         answers = [
@@ -113,10 +125,13 @@ def _operands(node: ast.expr) -> Iterator[ast.expr]:
 
 
 def _answers_by_subject(
-    condition: Condition, values: Mapping[str, object], skipped: set[str]
+    condition: Condition,
+    values: Mapping[str, object],
+    skipped: set[str],
+    concrete: bool,
 ) -> dict[str, set[tuple[str, bool, Outcome]]]:
     found: dict[str, set[tuple[str, bool, Outcome]]] = {}
-    for node, outcome in _reached(condition, condition.tree, values):
+    for node, outcome in _reached(condition, condition.tree, values, concrete):
         text = normalised_text(condition.source, node)
         if text not in skipped:
             subject, is_in = _subject(condition, node)
@@ -125,33 +140,36 @@ def _answers_by_subject(
 
 
 def _reached(
-    condition: Condition, node: ast.expr, values: Mapping[str, object]
+    condition: Condition, node: ast.expr, values: Mapping[str, object], concrete: bool
 ) -> Iterator[tuple[ast.expr, Outcome]]:
     """Yield each comparison and operand Python evaluates, with its outcome."""
     match node:
         case ast.BoolOp(op=op, values=operands):
             for operand in operands:
-                yield from _reached(condition, operand, values)
-                outcome = _outcome(condition, operand, values)
+                yield from _reached(condition, operand, values, concrete)
+                outcome = _outcome(condition, operand, values, concrete)
                 if isinstance(outcome, Err) or outcome.value is isinstance(op, ast.Or):
                     return
         case ast.UnaryOp(op=ast.Not(), operand=operand):
-            yield from _reached(condition, operand, values)
+            yield from _reached(condition, operand, values, concrete)
         case ast.IfExp(test=test, body=body, orelse=orelse):
-            yield from _reached(condition, test, values)
-            outcome = _outcome(condition, test, values)
+            yield from _reached(condition, test, values, concrete)
+            outcome = _outcome(condition, test, values, concrete)
             if isinstance(outcome, Ok):
                 yield from _reached(
-                    condition, body if outcome.value else orelse, values
+                    condition, body if outcome.value else orelse, values, concrete
                 )
         case _:
-            yield node, _outcome(condition, node, values)
+            yield node, _outcome(condition, node, values, concrete)
 
 
 def _outcome(
-    condition: Condition, node: ast.expr, values: Mapping[str, object]
+    condition: Condition, node: ast.expr, values: Mapping[str, object], concrete: bool
 ) -> Outcome:
-    return evaluate_model(replace(condition, tree=node), values, values)
+    part = replace(condition, tree=node)
+    if concrete:
+        return evaluate_concrete(part, values, {})
+    return evaluate_model(part, values, values)
 
 
 def _subject(condition: Condition, node: ast.expr) -> tuple[str, bool]:
@@ -179,6 +197,8 @@ def _contains(value: object, wanted: Callable[[object], bool]) -> bool:
         return any(_contains(child, wanted) for child in vars(value).values())
     if isinstance(value, dict):
         return any(_contains(child, wanted) for child in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_contains(child, wanted) for child in value)
     return wanted(value)
 
 
@@ -208,6 +228,7 @@ class Findings:
 
     pair: Pair
     wanted: int
+    concrete: bool = False  # inputs found by trying values (search.py)
     count: int = 0
     first: list[Witness] = field(default_factory=list)
     by_label: dict[str, tuple[int, Witness]] = field(default_factory=dict)
@@ -218,7 +239,8 @@ class Findings:
 
     def add(self, values: dict[str, Value], old: Outcome, new: Outcome) -> None:
         """Record one disagreeing combination, found after all earlier ones."""
-        witness = Witness(values, old, new, label(self.pair, values, old, new))
+        found = label(self.pair, values, old, new, self.concrete)
+        witness = Witness(values, old, new, found)
         if len(self.first) < self.wanted:
             self.first.append(witness)
         self.by_label.setdefault(witness.label, (self.count, witness))
