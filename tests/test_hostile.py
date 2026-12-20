@@ -209,7 +209,10 @@ class TestHonestAnswers:
             ("is_valid(x) and y", "is_valid(x) or y"),
             ("eval(x)", "x"),
             ("getattr(x, 'a')", "x.a"),
-            ("a < b < c", "a < b and b < c"),
+            # A call in the middle keeps the chain one opaque part (SPEC.md 3), and
+            # the two steps on the new side are two other parts with their own
+            # answers (4.8), so a combination disagrees.
+            ("a < f(x) < c", "a < f(x) and f(x) < c"),
         ],
     )
     def test_an_unknown_part_gives_maybe(self, run: Run, old: str, new: str) -> None:
