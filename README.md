@@ -279,7 +279,7 @@ The tests cover `NaN`, crashes from short-circuiting, huge numbers, hostile inpu
 
 - Whether code ever reaches a condition (earlier `elif`s, reassigned variables). Test: `test_not_handled_reachability_is_not_checked`.
 - Comparing two variables, arithmetic on variables, text ordering, substring `in` and similar parts in `check` and `diff`. They are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE`. `blame` evaluates them for real. Tests: `test_case_17_mirrored_opaque_part`, `test_case_18_arithmetic_is_opaque`, `test_case_28_text_ordering_is_opaque`, `test_case_30_substring_is_opaque`, `test_case_107_opaque_parts_are_evaluated`.
-- Custom objects with their own `==`, and values outside the value model. Test: `test_not_handled_custom_equality_can_make_same_wrong`.
+- Custom objects with their own `==` or truth value, and values outside the value model. For example, `x != None` against `x is not None` is `SAME`, but a NumPy array with several elements raises `ValueError` for the first one. Tests: `test_not_handled_custom_equality_can_make_same_wrong`, and the pairs in `tests/test_hostile_objects.py`.
 - A value compared with a number or text that also has attributes or keys in the same pair (`x > 0 and x.real == 5`) is `UNSUPPORTED`, because no value in the model is both. Test: `test_case_115_number_or_text_with_steps`.
 - Unknown calls that raise, have side effects, or return different answers on repeated calls. Test: `test_not_handled_unknown_calls_that_raise_or_change_their_answer`.
 - Conditions moved between functions, or between files beyond what `git log --follow` tracks. Tests: `test_case_49_moved_condition`, `test_not_handled_condition_moved_to_another_file`.
