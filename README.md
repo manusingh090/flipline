@@ -81,7 +81,7 @@ pip install -e ".[test]"
 python3 -m pytest
 ```
 
-That is over 1,800 tests: 2 to 3 minutes in CI, and 8 and a half on a Windows laptop. pytest prints a dot for each test as it goes.
+That is over 2,100 tests: 2 to 3 minutes in CI, and 5 to 9 minutes on a Windows laptop, depending on what else it is doing. pytest prints a dot for each test as it goes.
 
 `.[test]` installs only `pytest` and `hypothesis`; `.[dev]` adds the linters and `coverage` that CI uses. `python3 scripts/check_all.py` runs the tests and every other check (linters, README examples, the playground bundle, planted bugs) and prints one line for each.
 
@@ -285,11 +285,11 @@ What Flipline prints for each of the last ones is in [docs/TESTS.md](docs/TESTS.
 
 ## Numbers
 
-Measured on 19 December 2026; each number's command, and the tables, are in [docs/TESTS.md](docs/TESTS.md#numbers).
+Measured on 19 and 20 December 2026; each number's command, and the tables, are in [docs/TESTS.md](docs/TESTS.md#numbers).
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 -m pytest -m slow`): no wrong answer after the one fixed as row 121. They run in 20 parts. One of them, `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"` (7,500 pairs), takes 140 s on a laptop, and CI runs that part on every push to `main`; all 20 can be started by hand.
 - **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 212 `DIFFERENT` answers (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the over 1,800 tests take 2 to 3 minutes in CI and 8 and a half on a Windows laptop.
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the over 2,100 tests take 2 to 3 minutes in CI and 5 to 9 minutes on a Windows laptop.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the one test with a time limit of a second, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
 
