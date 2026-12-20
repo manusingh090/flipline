@@ -17,7 +17,6 @@ The tests take their expected answers from real Python, not from what Flipline p
 Why not a solver? With the usual encoding, z3 finds `not (age < 18 or banned)` and `age >= 18 and not banned` equal, because a real number is never `NaN`. With a 64-bit float encoding it does find `age = NaN`, but only once someone has written Python's rules into it. [More in the comparison](#compared-with-other-tools).
 
 - **Try it in your browser, nothing to install:** <https://manusingh090.github.io/flipline/>, with a second tab that walks the real Celery and Django versions back to the commit that changed the answer.
-<!-- The link works once GitHub Pages is on: Settings > Pages > Deploy from a branch > main, /docs. -->
 
 [Tour](#five-minute-tour) · [Real commits](#on-4000-real-commits) · [Commands](#the-three-commands) · [How it works](#how-it-works) · [Compared with other tools](#compared-with-other-tools) · [Guarantees](#guarantees) · [Not handled](#not-handled) · [Numbers](#numbers) · [AI use](#how-ai-tools-were-used) · [Licence](#licence) · [Tests and measurements](docs/TESTS.md)
 
