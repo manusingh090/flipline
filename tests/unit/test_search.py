@@ -1,0 +1,190 @@
+"""Looking for a real input before answering MAYBE (SPEC.md 5.4)."""
+
+import math
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from flipline import search
+from flipline.compare import check
+from flipline.parse import parse_pair
+from flipline.verdicts import Ok, Verdict, Witness
+
+SRC = Path(__file__).resolve().parents[2] / "src"
+
+
+def python_gives(condition: str, witness: Witness) -> bool:
+    """Plain Python's answer for the witness, built again from its replay text."""
+    scope: dict[str, object] = {"N": SimpleNamespace}
+    for name, value in witness.values.items():
+        scope[name] = eval(value.replay, {"N": SimpleNamespace})
+    return bool(eval(condition, scope))
+
+
+def found(old: str, new: str, witnesses: int = 1) -> Verdict:
+    verdict = check(old, new, max_witnesses=witnesses)
+    assert verdict.kind == "DIFFERENT", verdict
+    assert verdict.notes == (search.FOUND_NOTE,)
+    assert verdict.assumptions == ()
+    for witness in verdict.witnesses:
+        assert witness.old == Ok(python_gives(old, witness))
+        assert witness.new == Ok(python_gives(new, witness))
+        assert witness.old != witness.new
+    return verdict
+
+
+def shown(verdict: Verdict) -> dict[str, str]:
+    assert verdict.witness is not None
+    return {name: value.replay for name, value in verdict.witness.values.items()}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "values"),
+    [
+        # 0 and 0 come first, so the simplest input is shown.
+        ("a < b", "a <= b", {"a": "0", "b": "0"}),
+        ('s < "b"', 's <= "a"', {"s": '"ab"'}),
+        ("x + y > 10", "x > 10", {"x": "1", "y": "10"}),
+        ("v < (3, 9)", "v < (3, 10)", {"v": "(3, 9)"}),
+        ("user.age < limit", "user.age <= limit", {"user": "N(age=0)", "limit": "0"}),
+        ('d["n"] < m', 'd["n"] <= m', {"d": '{"n": 0}', "m": "0"}),
+    ],
+)
+def test_a_tried_input_shows_the_difference(
+    old: str, new: str, values: dict[str, str]
+) -> None:
+    assert shown(found(old, new)) == values
+
+
+def test_membership_against_its_negation() -> None:
+    verdict = found("k in d", "k not in d")
+    assert verdict.witness is not None
+    assert verdict.witness.label == "membership"
+
+
+def test_several_witnesses_are_all_real() -> None:
+    verdict = found("k in d", "k not in d", witnesses=3)
+    assert len(verdict.witnesses) == 3
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "kind"),
+    [
+        ("a < b", "b > a", "SAME"),  # one opaque part, so nothing to search
+        ("is_valid(x)", "is_valid(y)", "MAYBE"),  # an unknown call
+        ("is_valid(x) and a < b", "a <= b", "MAYBE"),
+        ("x is 5", "x == 5", "MAYBE"),  # `is` with a number depends on the build
+        ("x is y", "x == y", "MAYBE"),  # a replay can't make two names one object
+        ('"a" * x == "aaa"', "x == 3", "MAYBE"),  # `x=3.0` only gives an error
+        ("a - b == 0", "a == b", "MAYBE"),  # differences are error against answer
+        ("x and x.a < y", "x and x.a <= y", "MAYBE"),  # `x` with its own `x.a`
+        ('d.a < d["a"]', 'd.a <= d["a"]', "MAYBE"),  # attribute and key on one name
+        ("x.__class__ < y", "x.__class__ <= y", "MAYBE"),
+    ],
+)
+def test_no_difference_is_claimed(old: str, new: str, kind: str) -> None:
+    verdict = check(old, new)
+    assert verdict.kind == kind
+    assert search.FOUND_NOTE not in verdict.notes
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("a < b", "b > a"),
+        ("x + y > 10 and z", "z and x + y > 10"),
+        ("x == 3", "3 == x"),
+        ("a < b or c", "c or a < b"),
+    ],
+)
+def test_same_is_never_searched(
+    old: str, new: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = check(old, new)
+
+    def refuse(*_: object) -> None:
+        raise AssertionError("searched")
+
+    monkeypatch.setattr(search, "differences", refuse)
+    assert check(old, new) == before
+    assert before.kind == "SAME"
+
+
+def test_values_come_simplest_first_then_from_the_conditions() -> None:
+    pool = [value.replay for value in search._pool(parse_pair("x < 7", "x < (3, 9)"))]
+    # The tuple comes before its own numbers, as ast.walk visits it first; values
+    # already in the list (2 and 8) keep their first place.
+    assert pool[:21] == [
+        *("0", "1", "-1", "2"),
+        *("7", "6", "8", "[7]"),
+        *("(3, 9)", "(3, 8)", "(3, 10)", "[(3, 9)]"),
+        *("3", "4", "[3]", "9", "10", "[9]"),
+        *('""', '"a"', "None"),
+    ]
+    assert 'float("nan")' in pool
+    assert [
+        rank for rank in (value.rank for value in search._pool(parse_pair("x", "y")))
+    ] == list(range(len(search._pool(parse_pair("x", "y")))))
+
+
+def test_every_name_gets_its_own_nan() -> None:
+    leaves = search._searchable(parse_pair("a == b", "a != b"))
+    assert leaves is not None
+    built = search._build(leaves, [math.nan, math.nan])
+    assert built["a"] is not built["b"]
+    nested = search._build(leaves, [[math.nan], [math.nan]])
+    assert nested["a"] == nested["a"]  # one list holds one object
+    assert nested["a"] != nested["b"]
+
+
+def test_replays_of_built_values() -> None:
+    assert search._replay(SimpleNamespace(a=1, b="x")) == 'N(a=1, b="x")'
+    assert search._replay({"k": [0, (1,)]}) == '{"k": [0, (1,)]}'
+    assert search._replay(math.nan) == 'float("nan")'
+    assert search._replay(()) == "()"
+
+
+def test_same_output_with_any_hash_seed() -> None:
+    outputs = set()
+    for seed in ("0", "12345"):
+        env = {**os.environ, "PYTHONHASHSEED": seed, "PYTHONPATH": str(SRC)}
+        done = subprocess.run(
+            [sys.executable, "-m", "flipline", "check", "k in d", "k not in d"]
+            + ["--witnesses", "3", "--json"],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        assert done.returncode == 1, done.stderr
+        outputs.add(done.stdout)
+    assert len(outputs) == 1
+
+
+def long_pair() -> tuple[str, str]:
+    # x * y and y * x are two opaque parts that never give different answers, so
+    # every allowed try is made.
+    rest = " and ".join(["(x <= y or y <= x)"] * 400)
+    return f"x * y == 6 and {rest}", f"y * x == 6 and {rest}"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "kind"),
+    [
+        (*long_pair(), "MAYBE"),
+        (" + ".join(f"v{i}" for i in range(60)) + " > 10", "v0 > 10", "MAYBE"),
+        ("x ** y ** z > 10**18", "x > 10**18", "DIFFERENT"),
+        ('"a" * x == "a" * 9223372036854775807', "x == 3", "MAYBE"),
+        ("x ** 10**18 > y", "x > y", "DIFFERENT"),
+    ],
+)
+def test_hostile_pairs_finish(old: str, new: str, kind: str) -> None:
+    assert len(old) < 10_000
+    start = time.perf_counter()
+    assert check(old, new).kind == kind
+    assert time.perf_counter() - start < 20

@@ -132,12 +132,13 @@ def test_input_errors_are_raised() -> None:
 
 
 def test_maybe_names_calls_and_opaque_parts_as_written() -> None:
-    verdict = check("x + y > 10", "x > 10")
+    # The call keeps it MAYBE: no values are tried for a pair with an unknown call.
+    verdict = check("f(x) + y > 10", "x > 10")
     assert verdict.kind == "MAYBE"
     assert verdict.witness is not None
-    assert list(verdict.witness.values) == ["x", "x + y > 10"]
+    assert list(verdict.witness.values) == ["x", "f(x) + y > 10"]
     assert verdict.assumptions == (
-        "assumes x + y > 10 gives a fixed yes/no without error",
+        "assumes f(x) + y > 10 gives a fixed yes/no without error",
     )
 
 

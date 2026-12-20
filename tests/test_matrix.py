@@ -25,6 +25,7 @@ from support import (
     JSON_KEYS,
     Checked,
     F,
+    assert_found_by_trying,
     check,
     is_nan,
     json_program,
@@ -196,9 +197,12 @@ def test_case_17_mirrored_opaque_part(tmp_path: Path) -> None:
     assert len(result.data["assumptions"]) == 2
 
 
-def test_case_18_arithmetic_is_opaque(tmp_path: Path) -> None:
-    result = check("x + y > 10", "x > 10", cwd=tmp_path, verdict="MAYBE")
-    assert_assumes(result, "x + y > 10")
+# Rows 18, 28, 30 and the `x < True` pair of 94: an opaque part and no unknown call,
+# so 5.4 tries real values before MAYBE. SPEC.md does not list them, so the input is
+# not named here; check() replays it and runs it in plain Python.
+def test_case_18_arithmetic_found_by_trying(tmp_path: Path) -> None:
+    result = check("x + y > 10", "x > 10", cwd=tmp_path, verdict="DIFFERENT")
+    assert_found_by_trying(result)
 
 
 def test_case_19_walrus(tmp_path: Path) -> None:
@@ -265,18 +269,18 @@ def test_case_27_int_and_float_literal(tmp_path: Path) -> None:
     check("x == 1", "x == 1.0", cwd=tmp_path, verdict="SAME")
 
 
-def test_case_28_text_ordering_is_opaque(tmp_path: Path) -> None:
-    result = check('s < "b"', 's <= "a"', cwd=tmp_path, verdict="MAYBE")
-    assert len(result.data["assumptions"]) == 2
+def test_case_28_text_ordering_found_by_trying(tmp_path: Path) -> None:
+    result = check('s < "b"', 's <= "a"', cwd=tmp_path, verdict="DIFFERENT")
+    assert_found_by_trying(result)
 
 
 def test_case_29_lengths_are_whole(tmp_path: Path) -> None:
     check("len(x) > 3", "len(x) >= 4", cwd=tmp_path, verdict="SAME")
 
 
-def test_case_30_substring_is_opaque(tmp_path: Path) -> None:
-    result = check('x in "abc"', 'x == "a"', cwd=tmp_path, verdict="MAYBE")
-    assert_assumes(result, "x in 'abc'")
+def test_case_30_substring_found_by_trying(tmp_path: Path) -> None:
+    result = check('x in "abc"', 'x == "a"', cwd=tmp_path, verdict="DIFFERENT")
+    assert_found_by_trying(result)
 
 
 def test_case_31_dict_key(tmp_path: Path) -> None:
@@ -650,10 +654,43 @@ def test_case_93_truthy_without_length(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("old", ["x < None", "x < True"])
-def test_case_94_ordering_against_constant_is_opaque(tmp_path: Path, old: str) -> None:
-    result = check(old, "x == 1", cwd=tmp_path, verdict="MAYBE")
+# Values of every kind: `x < None` raises TypeError for each in plain Python.
+EVERY_KIND = [
+    "False",
+    "True",
+    "0",
+    "-1",
+    "1.5",
+    'float("nan")',
+    'float("inf")',
+    '""',
+    '"a"',
+    "None",
+    "()",
+    "(0,)",
+    "[]",
+    "[0]",
+    "{}",
+    '{"a": 1}',
+    "N()",
+    "N(a=1)",
+]
+
+
+def test_case_94_ordering_against_none_is_opaque(tmp_path: Path) -> None:
+    # A tried value can only make the old side raise, and 5.4 counts only answers
+    # that are both True or False, so the part stays a fixed yes/no.
+    assert {python_outcome("x < None", {"x": text}) for text in EVERY_KIND} == {
+        "TypeError"
+    }
+    result = check("x < None", "x == 1", cwd=tmp_path, verdict="MAYBE")
+    assert_assumes(result, "x < None")
     assert len(result.data["assumptions"]) == 1
+
+
+def test_case_94_ordering_against_true_found_by_trying(tmp_path: Path) -> None:
+    result = check("x < True", "x == 1", cwd=tmp_path, verdict="DIFFERENT")
+    assert_found_by_trying(result)
 
 
 def test_case_95_mixed_chain(tmp_path: Path) -> None:
