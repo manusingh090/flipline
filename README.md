@@ -27,7 +27,7 @@ Why the answers can be trusted:
 - **Planted bugs:** the tests catch all 19 bugs planted in the source one at a time ([how](#numbers)).
 - **Random pairs:** 120,000 random condition pairs compared with Python's own `eval`, with no wrong answer after the one fixed as row 121 ([how](#numbers)).
 - **Real commits:** on 4,000 commits of eight projects, plain Python confirmed all 351 `DIFFERENT` answers ([the results](#on-4000-real-commits)).
-- **Coverage:** the tests reached 98% of the lines and branches in `src/` when last measured, on 19 December ([how it is measured](#numbers)).
+- **Coverage:** the tests reach 98% of the lines and branches in `src/`, measured on 20 December ([how it is measured](#numbers)).
 
 ![The playground in a browser: the Celery condition gives DIFFERENT for exchange=False, routing_key=False, exchange_type=False with the replay checked; the NaN example gives DIFFERENT for age=float("nan"); the timeline tab shows the Celery condition in four commits, flipping in September 2016 and back in July 2017](docs/images/demo.gif)
 
