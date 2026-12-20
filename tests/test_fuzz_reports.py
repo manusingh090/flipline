@@ -20,6 +20,7 @@ import pytest
 Values = dict[str, object]  # by variable of an `oracle.Pair`
 
 MAX_FIXED = 600  # combinations of values that the spec fixes, simplest first
+MAX_TRIED = 20_000  # combinations tried over the budget (SPEC.md 5.3)
 MAX_FIXED_OBJECTS = 150
 UNUSUAL = "\x01\x02\x03\x04\x05\x06"  # letters of texts that are made up here
 CRASH, MISSING, NAN, FRACTION = "crash", "missing key/attribute", "NaN", "fraction"
@@ -559,8 +560,13 @@ def check_order(
     labels: list[str],
     max_witnesses: int,
     fixed: list[Case],
+    cut: bool = False,
 ) -> None:
-    """Sections 5.6 and 6.1, against each other and against the fixed cases."""
+    """Sections 5.6 and 6.1, against each other and against the fixed cases.
+
+    If the enumeration was `cut` by the budget, a fixed case may never have been
+    tried, unless it is simpler than a witness shown.
+    """
 
     def simpler(one: Case, other: Case) -> bool:
         return compare(pair, one.values, other.values) == -1
@@ -588,6 +594,8 @@ def check_order(
         elif same(case) in seen:
             continue
         assert not simpler(case, shown[0]), f"{case} is simpler than {shown[0]}"
+        if cut and not any(simpler(case, other) for other in shown):
+            continue
         assert len(shown) == max_witnesses, f"{case} is missing, but there is room"
         if firsts < len(shown):
             assert not simpler(case, shown[-1]), f"{case} instead of {shown[-1]}"
@@ -612,9 +620,15 @@ HOLDS_FOR_NUMBERS = (
 
 
 def check_notes(
-    old: str, new: str, notes: Iterable[str], shown: list[Case], fixed: list[Case]
+    old: str,
+    new: str,
+    notes: Iterable[str],
+    shown: list[Case],
+    fixed: list[Case],
+    cut: bool = False,
 ) -> None:
-    """Section 5.5: a note holds in every disagreement, and is never left out."""
+    """Section 5.5: a note holds in every disagreement, and is never left out,
+    unless the budget `cut` the enumeration (5.3)."""
     nan_note = None
     fraction_note = False
     for note in (note for note in notes if note.startswith("only")):
@@ -647,7 +661,7 @@ def check_notes(
         assert always_fraction or not fraction_note, f"{ONLY_FRACTIONS}, but {case}"
         if some_without_nan and not always_fraction:
             return
-    if not search.complete:
+    if cut or not search.complete:
         return
     assert nan_note or some_without_nan, "every disagreement has NaN, without a note"
     assert fraction_note or not always_fraction, "every one has a fraction, no note"
@@ -685,17 +699,25 @@ def named_parts(pair: oracle.Pair, text: str) -> set[tuple]:
     return found
 
 
-def check_report(old: str, new: str, verdict, max_witnesses: int) -> None:
-    """Everything a `DIFFERENT` or `MAYBE` verdict says about its witnesses."""
+def check_report(
+    old: str, new: str, verdict, max_witnesses: int, budget: int | None = None
+) -> None:
+    """Everything a `DIFFERENT` or `MAYBE` verdict says about its witnesses.
+
+    Over the `budget`, only the first combinations are tried (SPEC.md 5.3), which
+    shows as that many cases checked.
+    """
     pair = oracle.Pair(old, new)
     assert 1 <= len(verdict.witnesses) <= max_witnesses
     assert verdict.witness == verdict.witnesses[0]
     shown = shown_cases(pair, verdict.witnesses)
     labels = [witness.label for witness in verdict.witnesses]
     fixed = fixed_cases(pair)
+    tried = min(budget, MAX_TRIED) if budget else None
+    cut = tried is not None and (verdict.cases_checked or 0) >= tried
     check_labels(pair, shown, labels)
-    check_order(pair, shown, labels, max_witnesses, fixed)
-    check_notes(old, new, verdict.notes, shown, fixed)
+    check_order(pair, shown, labels, max_witnesses, fixed, cut)
+    check_notes(old, new, verdict.notes, shown, fixed, cut)
 
 
 # --- each check catches a mistake --------------------------------------------
