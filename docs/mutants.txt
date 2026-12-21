@@ -5,7 +5,7 @@
 # caught: a test failed. loops: a test ran over a minute.
 # MISSED: every test it ran passed.
 # same: gives the same answers as the real code (reason in brackets).
-# 1573 of 1653 mutants caught, 73 give the same answers, 7 missed.
+# 1626 of 1714 mutants caught, 73 give the same answers, 15 missed.
 caught  __main__.py:13  '130' -> '131'  in  main: return 130  # errors.EXIT_INTERRUPTED, which may not be imported yet
 caught  blame.py:31  '2000' -> '2001'  in  module: MAX_COMMITS: Final = 2000
 caught  blame.py:75  '!=' -> '=='  in  Blame.flips: newer.outcome != older.outcome
@@ -299,6 +299,7 @@ caught  compare.py:92  'kind == "MAYBE"' -> 'not (kind == "MAYBE")'  in  _check_
 caught  compare.py:92  '==' -> '!='  in  _check_pair: if kind == "MAYBE":
 caught  compare.py:94  'found is not None' -> 'not (found is not None)'  in  _check_pair: if found is not None:
 caught  compare.py:94  'is not' -> 'is'  in  _check_pair: if found is not None:
+caught  compare.py:97  'stand_ins' -> 'not (stand_ins)'  in  _check_pair: note = (search.FOUND_NOTE, *([stand_ins] if stand_ins else []))
 caught  compare.py:98  '0' -> '1'  in  _check_pair: return Verdict("DIFFERENT", witnesses[0], (), None, witnesses, tried, note)
 caught  compare.py:99  '0' -> '1'  in  _check_pair: return Verdict(kind, shown[0], assumptions, None, shown, checked, tuple(notes))
 caught  compare.py:106  '==' -> '!='  in  _same_notes: use.kind == "order" and not use.with_len
@@ -500,45 +501,52 @@ caught  errors.py:78  'isinstance(error, InputError)' -> 'not (isinstance(error,
 caught  errors.py:80  'isinstance(error, GitError)' -> 'not (isinstance(error, GitError))'  in  exit_code: if isinstance(error, GitError):
 caught  errors.py:82  'isinstance(error, OutputError)' -> 'not (isinstance(error, OutputError))'  in  exit_code: if isinstance(error, OutputError):
 caught  errors.py:89  'isinstance(error, FliplineError)' -> 'not (isinstance(error, FliplineError))'  in  error_message: if isinstance(error, FliplineError):
-caught  evaluate.py:22  'in' -> 'not in'  in  module: ast.In: lambda item, container: item in container,
-caught  evaluate.py:23  'not in' -> 'in'  in  module: ast.NotIn: lambda item, container: item not in container,
-caught  evaluate.py:50  '1' -> '2'  in  module: -1: lambda value: value,
-caught  evaluate.py:58  '30' -> '31'  in  module: _STACK_LIMIT: Final = 30
-caught  evaluate.py:109  'isinstance(tree, ast.expr) and is_unknown_call(tree)' -> 'not (isinstance(tree, ast.expr) and is_unknown_call(tree))'  in  unknown_calls: if isinstance(tree, ast.expr) and is_unknown_call(tree):
-caught  evaluate.py:109  'and' -> 'or'  in  unknown_calls: if isinstance(tree, ast.expr) and is_unknown_call(tree):
-caught  evaluate.py:144  'key is not None' -> 'not (key is not None)'  in  _Values.of: if key is not None:
-caught  evaluate.py:144  'is not' -> 'is'  in  _Values.of: if key is not None:
-caught  evaluate.py:164  'self.of(test)' -> 'not (self.of(test))'  in  _Values.of: return self.of(body) if self.of(test) else self.of(orelse)
-same    evaluate.py:174  'True' -> 'False'  in  _Values.comparison: result: object = True  (a comparison has at least one step, which sets result)
-caught  evaluate.py:178  'not ' -> ''  in  _Values.comparison: if not result:
-caught  evaluate.py:178  'not result' -> 'not (not result)'  in  _Values.comparison: if not result:
-caught  evaluate.py:179  'break' -> 'continue'  in  _Values.comparison: break
-caught  evaluate.py:185  'error is not None' -> 'not (error is not None)'  in  _Values.operand: if error is not None:
-caught  evaluate.py:185  'is not' -> 'is'  in  _Values.operand: if error is not None:
-caught  evaluate.py:197  'bool(value) is stops_at' -> 'not (bool(value) is stops_at)'  in  _Values.boolean: if bool(value) is stops_at:
-caught  evaluate.py:197  'is' -> 'is not'  in  _Values.boolean: if bool(value) is stops_at:
-caught  evaluate.py:198  'break' -> 'continue'  in  _Values.boolean: break
-caught  evaluate.py:213  'and' -> 'or'  in  _Values.display: return slice(*(part and self.of(part) for part in (lower, upper, step)))
-caught  evaluate.py:220  'spec' -> 'not (spec)'  in  _Values.display: return format(value, self.of(spec) if spec else "")
-caught  evaluate.py:228  'len(elements) <= _STACK_LIMIT' -> 'not (len(elements) <= _STACK_LIMIT)'  in  _Values.set_of: if len(elements) <= _STACK_LIMIT:
-caught  evaluate.py:228  '<=' -> '<'  in  _Values.set_of: if len(elements) <= _STACK_LIMIT:
-caught  evaluate.py:239  'key is None' -> 'not (key is None)'  in  _Values.dictionary: if key is None:
-caught  evaluate.py:239  'is' -> 'is not'  in  _Values.dictionary: if key is None:
-caught  evaluate.py:243  'continue' -> 'break'  in  _Values.dictionary: continue
-caught  evaluate.py:245  '2' -> '3'  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
-caught  evaluate.py:245  '2 * (len(waiting) - 1) > _STACK_LIMIT' -> 'not (2 * (len(waiting) - 1) > _STACK_LIMIT)'  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
-caught  evaluate.py:245  '-' -> '+'  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
-caught  evaluate.py:245  '1' -> '2'  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
-caught  evaluate.py:245  '>' -> '>='  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
-caught  evaluate.py:255  '2' -> '3'  in  _Values.add_items: result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
-caught  evaluate.py:255  '2 * len(items) > _STACK_LIMIT' -> 'not (2 * len(items) > _STACK_LIMIT)'  in  _Values.add_items: result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
-caught  evaluate.py:255  '>' -> '>='  in  _Values.add_items: result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
-caught  evaluate.py:267  '0' -> '1'  in  _Literals.__init__: self.size = 0
-caught  evaluate.py:271  'isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple))' -> 'not (isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple)))'  in  _Literals.of: if isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple)):
-caught  evaluate.py:271  'and' -> 'or'  in  _Literals.of: if isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple)):
-caught  evaluate.py:273  'self.size > MAX_RESULT_SIZE' -> 'not (self.size > MAX_RESULT_SIZE)'  in  _Literals.of: if self.size > MAX_RESULT_SIZE:
-caught  evaluate.py:273  '>' -> '>='  in  _Literals.of: if self.size > MAX_RESULT_SIZE:
-caught  evaluate.py:286  'is_huge(op, left, right)' -> 'not (is_huge(op, left, right))'  in  _binary: if is_huge(op, left, right):
+caught  evaluate.py:23  'in' -> 'not in'  in  module: ast.In: lambda item, container: item in container,
+caught  evaluate.py:24  'not in' -> 'in'  in  module: ast.NotIn: lambda item, container: item not in container,
+caught  evaluate.py:51  '1' -> '2'  in  module: -1: lambda value: value,
+caught  evaluate.py:59  '30' -> '31'  in  module: _STACK_LIMIT: Final = 30
+caught  evaluate.py:119  'isinstance(tree, ast.expr) and is_unknown_call(tree)' -> 'not (isinstance(tree, ast.expr) and is_unknown_call(tree))'  in  unknown_calls: if isinstance(tree, ast.expr) and is_unknown_call(tree):
+caught  evaluate.py:119  'and' -> 'or'  in  unknown_calls: if isinstance(tree, ast.expr) and is_unknown_call(tree):
+caught  evaluate.py:154  'key is not None' -> 'not (key is not None)'  in  _Values.of: if key is not None:
+caught  evaluate.py:154  'is not' -> 'is'  in  _Values.of: if key is not None:
+caught  evaluate.py:174  'self.of(test)' -> 'not (self.of(test))'  in  _Values.of: return self.of(body) if self.of(test) else self.of(orelse)
+same    evaluate.py:184  'True' -> 'False'  in  _Values.comparison: result: object = True  (a comparison has at least one step, which sets result)
+caught  evaluate.py:188  'not ' -> ''  in  _Values.comparison: if not result:
+caught  evaluate.py:188  'not result' -> 'not (not result)'  in  _Values.comparison: if not result:
+caught  evaluate.py:189  'break' -> 'continue'  in  _Values.comparison: break
+caught  evaluate.py:195  'error is not None' -> 'not (error is not None)'  in  _Values.operand: if error is not None:
+caught  evaluate.py:195  'is not' -> 'is'  in  _Values.operand: if error is not None:
+caught  evaluate.py:207  'bool(value) is stops_at' -> 'not (bool(value) is stops_at)'  in  _Values.boolean: if bool(value) is stops_at:
+caught  evaluate.py:207  'is' -> 'is not'  in  _Values.boolean: if bool(value) is stops_at:
+caught  evaluate.py:208  'break' -> 'continue'  in  _Values.boolean: break
+caught  evaluate.py:223  'and' -> 'or'  in  _Values.display: return slice(*(part and self.of(part) for part in (lower, upper, step)))
+caught  evaluate.py:230  'spec' -> 'not (spec)'  in  _Values.display: return format(value, self.of(spec) if spec else "")
+caught  evaluate.py:238  'len(elements) <= _STACK_LIMIT' -> 'not (len(elements) <= _STACK_LIMIT)'  in  _Values.set_of: if len(elements) <= _STACK_LIMIT:
+caught  evaluate.py:238  '<=' -> '<'  in  _Values.set_of: if len(elements) <= _STACK_LIMIT:
+caught  evaluate.py:249  'key is None' -> 'not (key is None)'  in  _Values.dictionary: if key is None:
+caught  evaluate.py:249  'is' -> 'is not'  in  _Values.dictionary: if key is None:
+caught  evaluate.py:253  'continue' -> 'break'  in  _Values.dictionary: continue
+caught  evaluate.py:255  '2' -> '3'  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
+caught  evaluate.py:255  '2 * (len(waiting) - 1) > _STACK_LIMIT' -> 'not (2 * (len(waiting) - 1) > _STACK_LIMIT)'  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
+caught  evaluate.py:255  '-' -> '+'  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
+caught  evaluate.py:255  '1' -> '2'  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
+caught  evaluate.py:255  '>' -> '>='  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
+caught  evaluate.py:265  '2' -> '3'  in  _Values.add_items: result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
+caught  evaluate.py:265  '2 * len(items) > _STACK_LIMIT' -> 'not (2 * len(items) > _STACK_LIMIT)'  in  _Values.add_items: result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
+caught  evaluate.py:265  '>' -> '>='  in  _Values.add_items: result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
+caught  evaluate.py:270  'not ' -> ''  in  _Trial.of: if not (isinstance(node, ast.Call) and is_unknown_call(node)):
+caught  evaluate.py:270  'not (isinstance(node, ast.Call) and is_unknown_call(node))' -> 'not (not (isinstance(node, ast.Call) and is_unknown_call(node)))'  in  _Trial.of: if not (isinstance(node, ast.Call) and is_unknown_call(node)):
+caught  evaluate.py:270  'and' -> 'or'  in  _Trial.of: if not (isinstance(node, ast.Call) and is_unknown_call(node)):
+MISSED  evaluate.py:276  'keyword.arg is None' -> 'not (keyword.arg is None)'  in  _Trial.of: if keyword.arg is None:
+MISSED  evaluate.py:276  'is' -> 'is not'  in  _Trial.of: if keyword.arg is None:
+caught  evaluate.py:279  'isinstance(function, StandIn)' -> 'not (isinstance(function, StandIn))'  in  _Trial.of: if isinstance(function, StandIn):
+MISSED  evaluate.py:281  'callable(function)' -> 'not (callable(function))'  in  _Trial.of: if callable(function):
+caught  evaluate.py:295  '0' -> '1'  in  _Literals.__init__: self.size = 0
+caught  evaluate.py:299  'isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple))' -> 'not (isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple)))'  in  _Literals.of: if isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple)):
+caught  evaluate.py:299  'and' -> 'or'  in  _Literals.of: if isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple)):
+caught  evaluate.py:301  'self.size > MAX_RESULT_SIZE' -> 'not (self.size > MAX_RESULT_SIZE)'  in  _Literals.of: if self.size > MAX_RESULT_SIZE:
+caught  evaluate.py:301  '>' -> '>='  in  _Literals.of: if self.size > MAX_RESULT_SIZE:
+caught  evaluate.py:314  'is_huge(op, left, right)' -> 'not (is_huge(op, left, right))'  in  _binary: if is_huge(op, left, right):
 caught  history.py:61  'False' -> 'True'  in  Change: old_blob: str | None = field(default=None, compare=False)
 caught  history.py:62  'False' -> 'True'  in  Change: new_blob: str | None = field(default=None, compare=False)
 caught  history.py:68  'text is None' -> 'not (text is None)'  in  timeout_seconds: if text is None:
@@ -1155,147 +1163,194 @@ caught  report.py:114  'check is None' -> 'not (check is None)'  in  verified_js
 caught  report.py:114  'is' -> 'is not'  in  verified_json: if check is None:
 caught  report.py:123  'verdict.kind == "DIFFERENT"' -> 'not (verdict.kind == "DIFFERENT")'  in  _witness_json: if verdict.kind == "DIFFERENT":
 caught  report.py:123  '==' -> '!='  in  _witness_json: if verdict.kind == "DIFFERENT":
-caught  search.py:26  '4_000' -> '4001'  in  module: TRIES: Final = 4_000
-same    search.py:28  '2_000_000' -> '2000001'  in  module: NODE_BUDGET: Final = 2_000_000  (2,000,001 is 3 x 666,667, so only a pair of 666,667 nodes would get another limit, far over the 10,000-character cap)
-caught  search.py:31  '0' -> '1'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
-caught  search.py:31  '1' -> '2'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
-caught  search.py:31  '1' -> '2'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
-caught  search.py:31  '2' -> '3'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
-caught  search.py:33  'False' -> 'True'  in  module: *("", "a", None, False, True, 1.5, math.nan, "b", "ab"),
-caught  search.py:33  'True' -> 'False'  in  module: *("", "a", None, False, True, 1.5, math.nan, "b", "ab"),
-caught  search.py:34  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
-caught  search.py:34  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
-caught  search.py:34  '1' -> '2'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
-caught  search.py:34  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
-caught  search.py:34  '1' -> '2'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
-caught  search.py:37  'True' -> 'False'  in  module: _SINGLETONS: Final = (None, True, False)
-caught  search.py:37  'False' -> 'True'  in  module: _SINGLETONS: Final = (None, True, False)
-caught  search.py:53  'kind == "attribute"' -> 'not (kind == "attribute")'  in  Leaf.text: parts.append(f".{step}" if kind == "attribute" else f"[{key_text(step)}]")
-caught  search.py:53  '==' -> '!='  in  Leaf.text: parts.append(f".{step}" if kind == "attribute" else f"[{key_text(step)}]")
-caught  search.py:63  'leaves is None' -> 'not (leaves is None)'  in  differences: if leaves is None:
-caught  search.py:63  'is' -> 'is not'  in  differences: if leaves is None:
-caught  search.py:67  '1' -> '2'  in  differences: 1 for condition in (pair.old, pair.new) for _ in ast.walk(condition.tree)
-same    search.py:69  '1' -> '2'  in  differences: limit = max(1, min(TRIES, budget, NODE_BUDGET // nodes))  (the search follows a MAYBE, which needs a budget of 2 (an unknown has two answers), and no pair under 10,000 characters has a million nodes)
-caught  search.py:70  'True' -> 'False'  in  differences: findings = Findings(pair, wanted, concrete=True)
-caught  search.py:71  '0' -> '1'  in  differences: tried = 0
-caught  search.py:73  '1' -> '2'  in  differences: tried += 1
-caught  search.py:79  'continue' -> 'break'  in  differences: continue  # a result too large to compute is no answer
-caught  search.py:82  'isinstance(old, Ok) and isinstance(new, Ok) and old != new' -> 'not (isinstance(old, Ok) and isinstance(new, Ok) and old != new)'  in  differences: if isinstance(old, Ok) and isinstance(new, Ok) and old != new:
-caught  search.py:82  'and isinstance(new, Ok) and' -> 'or isinstance(new, Ok) or'  in  differences: if isinstance(old, Ok) and isinstance(new, Ok) and old != new:
-caught  search.py:82  '!=' -> '=='  in  differences: if isinstance(old, Ok) and isinstance(new, Ok) and old != new:
-caught  search.py:84  'len(findings.by_label) >= wanted' -> 'not (len(findings.by_label) >= wanted)'  in  differences: if len(findings.by_label) >= wanted:
-caught  search.py:84  '>=' -> '>'  in  differences: if len(findings.by_label) >= wanted:
-caught  search.py:85  'break' -> 'continue'  in  differences: break  # later inputs are less simple and add no new label
-caught  search.py:86  'not ' -> ''  in  differences: if not findings.count:
-caught  search.py:86  'not findings.count' -> 'not (not findings.count)'  in  differences: if not findings.count:
-caught  search.py:95  'next(unknown_calls(tree), None) is not None or not _plain_identity(tree)' -> 'not (next(unknown_calls(tree), None) is not None or not _plain_identity(tree))'  in  _searchable: if next(unknown_calls(tree), None) is not None or not _plain_identity(tree):
-caught  search.py:95  'is not' -> 'is'  in  _searchable: if next(unknown_calls(tree), None) is not None or not _plain_identity(tree):
-caught  search.py:95  'or' -> 'and'  in  _searchable: if next(unknown_calls(tree), None) is not None or not _plain_identity(tree):
-caught  search.py:95  'not ' -> ''  in  _searchable: if next(unknown_calls(tree), None) is not None or not _plain_identity(tree):
-caught  search.py:109  'leaf is None' -> 'not (leaf is None)'  in  leaves_of: if leaf is None:
-caught  search.py:109  'is' -> 'is not'  in  leaves_of: if leaf is None:
-caught  search.py:118  '(root, *steps[:end]) in paths' -> 'not ((root, *steps[:end]) in paths)'  in  leaves_of: if (root, *steps[:end]) in paths:
-caught  search.py:118  'in' -> 'not in'  in  leaves_of: if (root, *steps[:end]) in paths:
-caught  search.py:123  'kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind' -> 'not (kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind)'  in  leaves_of: if kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind:
-caught  search.py:123  '!=' -> '=='  in  leaves_of: if kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind:
-caught  search.py:132  'not ' -> ''  in  _plain_identity: if not isinstance(node, ast.Compare):
-caught  search.py:132  'not isinstance(node, ast.Compare)' -> 'not (not isinstance(node, ast.Compare))'  in  _plain_identity: if not isinstance(node, ast.Compare):
-caught  search.py:133  'continue' -> 'break'  in  _plain_identity: continue
-caught  search.py:136  'isinstance(op, (ast.Is, ast.IsNot)) and not any(\n                _is_singleton(operand) for operand in operands[place : place + 2]\n            )' -> 'not (isinstance(op, (ast.Is, ast.IsNot)) and not any(\n                _is_singleton(operand) for operand in operands[place : place + 2]\n            ))'  in  _plain_identity: if isinstance(op, (ast.Is, ast.IsNot)) and not any(
-caught  search.py:136  'and' -> 'or'  in  _plain_identity: if isinstance(op, (ast.Is, ast.IsNot)) and not any(
-caught  search.py:136  'not ' -> ''  in  _plain_identity: if isinstance(op, (ast.Is, ast.IsNot)) and not any(
-caught  search.py:137  '+' -> '-'  in  _plain_identity: _is_singleton(operand) for operand in operands[place : place + 2]
-caught  search.py:137  '2' -> '3'  in  _plain_identity: _is_singleton(operand) for operand in operands[place : place + 2]
-caught  search.py:139  'False' -> 'True'  in  _plain_identity: return False
-caught  search.py:140  'True' -> 'False'  in  _plain_identity: return True
-caught  search.py:144  'and' -> 'or'  in  _is_singleton: return isinstance(node, ast.Constant) and any(
-caught  search.py:145  'is' -> 'is not'  in  _is_singleton: node.value is singleton for singleton in _SINGLETONS
-caught  search.py:152  'chain is not None' -> 'not (chain is not None)'  in  _leaves: if chain is not None:
-caught  search.py:152  'is not' -> 'is'  in  _leaves: if chain is not None:
-caught  search.py:154  'root in _FIXED or any(step in _FIXED for _, step in steps)' -> 'not (root in _FIXED or any(step in _FIXED for _, step in steps))'  in  _leaves: if root in _FIXED or any(step in _FIXED for _, step in steps):
-caught  search.py:154  'in' -> 'not in'  in  _leaves: if root in _FIXED or any(step in _FIXED for _, step in steps):
-caught  search.py:154  'or' -> 'and'  in  _leaves: if root in _FIXED or any(step in _FIXED for _, step in steps):
-caught  search.py:154  'in' -> 'not in'  in  _leaves: if root in _FIXED or any(step in _FIXED for _, step in steps):
-caught  search.py:159  'isinstance(node, ast.Call)' -> 'not (isinstance(node, ast.Call))'  in  _leaves: if isinstance(node, ast.Call):
-caught  search.py:169  'not ' -> ''  in  _chain: while not isinstance(node, ast.Name):
-caught  search.py:169  'not isinstance(node, ast.Name)' -> 'not (not isinstance(node, ast.Name))'  in  _chain: while not isinstance(node, ast.Name):
-caught  search.py:170  'isinstance(node, ast.Attribute)' -> 'not (isinstance(node, ast.Attribute))'  in  _chain: if isinstance(node, ast.Attribute):
-caught  search.py:172  'isinstance(node, ast.Subscript) and _constant_key(node.slice) is not None' -> 'not (isinstance(node, ast.Subscript) and _constant_key(node.slice) is not None)'  in  _chain: elif isinstance(node, ast.Subscript) and _constant_key(node.slice) is not None:
-caught  search.py:172  'and' -> 'or'  in  _chain: elif isinstance(node, ast.Subscript) and _constant_key(node.slice) is not None:
-caught  search.py:172  'is not' -> 'is'  in  _chain: elif isinstance(node, ast.Subscript) and _constant_key(node.slice) is not None:
-caught  search.py:174  'is not' -> 'is'  in  _chain: assert key is not None
-caught  search.py:185  '1' -> '2'  in  _constant_key: sign = 1
-caught  search.py:186  'isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub)' -> 'not (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub))'  in  _constant_key: if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-caught  search.py:186  'and' -> 'or'  in  _constant_key: if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
-caught  search.py:187  '1' -> '2'  in  _constant_key: sign, node = -1, node.operand
-caught  search.py:188  'isinstance(node, ast.Constant)' -> 'not (isinstance(node, ast.Constant))'  in  _constant_key: value = node.value if isinstance(node, ast.Constant) else None
-caught  search.py:189  'isinstance(value, int) and not isinstance(value, bool)' -> 'not (isinstance(value, int) and not isinstance(value, bool))'  in  _constant_key: if isinstance(value, int) and not isinstance(value, bool):
-caught  search.py:189  'and' -> 'or'  in  _constant_key: if isinstance(value, int) and not isinstance(value, bool):
-caught  search.py:189  'not ' -> ''  in  _constant_key: if isinstance(value, int) and not isinstance(value, bool):
-caught  search.py:191  'isinstance(value, str) and sign == 1' -> 'not (isinstance(value, str) and sign == 1)'  in  _constant_key: if isinstance(value, str) and sign == 1:
-caught  search.py:191  'and' -> 'or'  in  _constant_key: if isinstance(value, str) and sign == 1:
-caught  search.py:191  '==' -> '!='  in  _constant_key: if isinstance(value, str) and sign == 1:
-caught  search.py:191  '1' -> '2'  in  _constant_key: if isinstance(value, str) and sign == 1:
-caught  search.py:214  'not ' -> ''  in  _from_literal: if not isinstance(node, (ast.Constant, ast.Tuple, ast.List, ast.UnaryOp)):
-caught  search.py:214  'not isinstance(node, (ast.Constant, ast.Tuple, ast.List, ast.UnaryOp))' -> 'not (not isinstance(node, (ast.Constant, ast.Tuple, ast.List, ast.UnaryOp)))'  in  _from_literal: if not isinstance(node, (ast.Constant, ast.Tuple, ast.List, ast.UnaryOp)):
-caught  search.py:220  'not ' -> ''  in  _from_literal: if not _small(literal):
-caught  search.py:220  'not _small(literal)' -> 'not (not _small(literal))'  in  _from_literal: if not _small(literal):
-caught  search.py:223  'isinstance(literal, (int, float)) and not isinstance(literal, bool)' -> 'not (isinstance(literal, (int, float)) and not isinstance(literal, bool))'  in  _from_literal: if isinstance(literal, (int, float)) and not isinstance(literal, bool):
-caught  search.py:223  'and' -> 'or'  in  _from_literal: if isinstance(literal, (int, float)) and not isinstance(literal, bool):
-caught  search.py:223  'not ' -> ''  in  _from_literal: if isinstance(literal, (int, float)) and not isinstance(literal, bool):
-caught  search.py:224  '-' -> '+'  in  _from_literal: found += [literal - 1, literal + 1]
-caught  search.py:224  '1' -> '2'  in  _from_literal: found += [literal - 1, literal + 1]
-caught  search.py:224  '+' -> '-'  in  _from_literal: found += [literal - 1, literal + 1]
-caught  search.py:224  '1' -> '2'  in  _from_literal: found += [literal - 1, literal + 1]
-caught  search.py:225  'isinstance(literal, (tuple, list)) and literal' -> 'not (isinstance(literal, (tuple, list)) and literal)'  in  _from_literal: if isinstance(literal, (tuple, list)) and literal:
-caught  search.py:225  'and' -> 'or'  in  _from_literal: if isinstance(literal, (tuple, list)) and literal:
-caught  search.py:226  '1' -> '2'  in  _from_literal: last = literal[-1]
-caught  search.py:227  'isinstance(last, int) and not isinstance(last, bool)' -> 'not (isinstance(last, int) and not isinstance(last, bool))'  in  _from_literal: if isinstance(last, int) and not isinstance(last, bool):
-caught  search.py:227  'and' -> 'or'  in  _from_literal: if isinstance(last, int) and not isinstance(last, bool):
-caught  search.py:227  'not ' -> ''  in  _from_literal: if isinstance(last, int) and not isinstance(last, bool):
-caught  search.py:228  '1' -> '2'  in  _from_literal: found += [type(literal)([*literal[:-1], last + step]) for step in (-1, 1)]
-caught  search.py:228  '+' -> '-'  in  _from_literal: found += [type(literal)([*literal[:-1], last + step]) for step in (-1, 1)]
-caught  search.py:228  '1' -> '2'  in  _from_literal: found += [type(literal)([*literal[:-1], last + step]) for step in (-1, 1)]
-caught  search.py:228  '1' -> '2'  in  _from_literal: found += [type(literal)([*literal[:-1], last + step]) for step in (-1, 1)]
-caught  search.py:234  'isinstance(value, (tuple, list))' -> 'not (isinstance(value, (tuple, list)))'  in  _small: if isinstance(value, (tuple, list)):
-caught  search.py:235  '<=' -> '<'  in  _small: return len(value) <= 20 and all(_small(item) for item in value)
-caught  search.py:235  '20' -> '21'  in  _small: return len(value) <= 20 and all(_small(item) for item in value)
-caught  search.py:235  'and' -> 'or'  in  _small: return len(value) <= 20 and all(_small(item) for item in value)
-caught  search.py:236  'isinstance(value, str)' -> 'not (isinstance(value, str))'  in  _small: if isinstance(value, str):
-caught  search.py:237  '<=' -> '<'  in  _small: return len(value) <= 100
-caught  search.py:237  '100' -> '101'  in  _small: return len(value) <= 100
-caught  search.py:238  'isinstance(value, int)' -> 'not (isinstance(value, int))'  in  _small: if isinstance(value, int):
-caught  search.py:239  '<=' -> '<'  in  _small: return value.bit_length() <= 64
-caught  search.py:239  '64' -> '65'  in  _small: return value.bit_length() <= 64
-caught  search.py:240  'is' -> 'is not'  in  _small: return value is None or isinstance(value, (bool, float))
-caught  search.py:240  'or' -> 'and'  in  _small: return value is None or isinstance(value, (bool, float))
-caught  search.py:247  'not ' -> ''  in  build: if not leaf.steps:
-caught  search.py:247  'not leaf.steps' -> 'not (not leaf.steps)'  in  build: if not leaf.steps:
-caught  search.py:249  'continue' -> 'break'  in  build: continue
-caught  search.py:250  '0' -> '1'  in  build: parent = roots.setdefault(leaf.root, _container(leaf.steps[0][0]))
-caught  search.py:250  '0' -> '1'  in  build: parent = roots.setdefault(leaf.root, _container(leaf.steps[0][0]))
-caught  search.py:251  '1' -> '2'  in  build: for (_, step), (next_kind, _) in zip(leaf.steps, leaf.steps[1:]):
-caught  search.py:253  '1' -> '2'  in  build: _set(parent, leaf.steps[-1][1], _fresh(value))
-caught  search.py:253  '1' -> '2'  in  build: _set(parent, leaf.steps[-1][1], _fresh(value))
-caught  search.py:258  'kind == "attribute"' -> 'not (kind == "attribute")'  in  _container: return SimpleNamespace() if kind == "attribute" else {}
-caught  search.py:258  '==' -> '!='  in  _container: return SimpleNamespace() if kind == "attribute" else {}
-caught  search.py:262  'isinstance(parent, dict)' -> 'not (isinstance(parent, dict))'  in  _child: if isinstance(parent, dict):
-caught  search.py:265  'not ' -> ''  in  _child: if not hasattr(parent, step):
-caught  search.py:265  'not hasattr(parent, step)' -> 'not (not hasattr(parent, step))'  in  _child: if not hasattr(parent, step):
-caught  search.py:271  'isinstance(parent, dict)' -> 'not (isinstance(parent, dict))'  in  _set: if isinstance(parent, dict):
-caught  search.py:281  'isinstance(value, float) and math.isnan(value)' -> 'not (isinstance(value, float) and math.isnan(value))'  in  _fresh: if isinstance(value, float) and math.isnan(value):
-caught  search.py:281  'and' -> 'or'  in  _fresh: if isinstance(value, float) and math.isnan(value):
-caught  search.py:283  'isinstance(value, list)' -> 'not (isinstance(value, list))'  in  _fresh: if isinstance(value, list):
-caught  search.py:285  'isinstance(value, tuple)' -> 'not (isinstance(value, tuple))'  in  _fresh: if isinstance(value, tuple):
-caught  search.py:287  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _fresh: if isinstance(value, dict):
-same    search.py:293  '0' -> '1'  in  _witness_values: return {name: Value(value, _replay(value), 0) for name, value in values.items()}  (nothing reads the rank of a value found by trying)
-caught  search.py:298  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  _replay: if isinstance(value, SimpleNamespace):
-caught  search.py:303  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _replay: if isinstance(value, dict):
-caught  search.py:308  'isinstance(value, list)' -> 'not (isinstance(value, list))'  in  _replay: if isinstance(value, list):
-caught  search.py:310  'isinstance(value, tuple)' -> 'not (isinstance(value, tuple))'  in  _replay: if isinstance(value, tuple):
-caught  search.py:311  'len(value) == 1' -> 'not (len(value) == 1)'  in  _replay: if len(value) == 1:
-caught  search.py:311  '==' -> '!='  in  _replay: if len(value) == 1:
-caught  search.py:311  '1' -> '2'  in  _replay: if len(value) == 1:
+caught  search.py:28  '4_000' -> '4001'  in  module: TRIES: Final = 4_000
+same    search.py:30  '2_000_000' -> '2000001'  in  module: NODE_BUDGET: Final = 2_000_000  (2,000,001 is 3 x 666,667, so only a pair of 666,667 nodes would get another limit, far over the 10,000-character cap)
+caught  search.py:35  '0' -> '1'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
+caught  search.py:35  '1' -> '2'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
+caught  search.py:35  '1' -> '2'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
+caught  search.py:35  '2' -> '3'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
+caught  search.py:37  'False' -> 'True'  in  module: *("", "a", None, False, True, 1.5, math.nan, "b", "ab"),
+caught  search.py:37  'True' -> 'False'  in  module: *("", "a", None, False, True, 1.5, math.nan, "b", "ab"),
+caught  search.py:38  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
+caught  search.py:38  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
+caught  search.py:38  '1' -> '2'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
+caught  search.py:38  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
+caught  search.py:38  '1' -> '2'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
+caught  search.py:41  'True' -> 'False'  in  module: _SINGLETONS: Final = (None, True, False)
+caught  search.py:41  'False' -> 'True'  in  module: _SINGLETONS: Final = (None, True, False)
+caught  search.py:54  'False' -> 'True'  in  _Holder: def __init__(self, counts_as_false: bool = False) -> None:
+caught  search.py:59  'True' -> 'False'  in  module: _FALSE_HOLDER: Final = _Holder(counts_as_false=True)
+caught  search.py:72  'kind == "attribute"' -> 'not (kind == "attribute")'  in  Leaf.text: parts.append(f".{step}" if kind == "attribute" else f"[{key_text(step)}]")
+caught  search.py:72  '==' -> '!='  in  Leaf.text: parts.append(f".{step}" if kind == "attribute" else f"[{key_text(step)}]")
+caught  search.py:84  'leaves is None' -> 'not (leaves is None)'  in  differences: if leaves is None:
+caught  search.py:84  'is' -> 'is not'  in  differences: if leaves is None:
+caught  search.py:88  '1' -> '2'  in  differences: 1 for condition in (pair.old, pair.new) for _ in ast.walk(condition.tree)
+same    search.py:90  '1' -> '2'  in  differences: limit = max(1, min(TRIES, budget, NODE_BUDGET // nodes))  (the search follows a MAYBE, which needs a budget of 2 (an unknown has two answers), and no pair under 10,000 characters has a million nodes)
+caught  search.py:91  'True' -> 'False'  in  differences: findings = Findings(pair, wanted, concrete=True)
+caught  search.py:92  '0' -> '1'  in  differences: tried = 0
+caught  search.py:96  '1' -> '2'  in  differences: tried += 1
+caught  search.py:101  'built in seen' -> 'not (built in seen)'  in  differences: if built in seen:
+caught  search.py:101  'in' -> 'not in'  in  differences: if built in seen:
+caught  search.py:102  'continue' -> 'break'  in  differences: continue
+caught  search.py:108  'continue' -> 'break'  in  differences: continue  # a result too large to compute is no answer
+caught  search.py:111  'isinstance(old, Ok) and isinstance(new, Ok) and old != new' -> 'not (isinstance(old, Ok) and isinstance(new, Ok) and old != new)'  in  differences: if isinstance(old, Ok) and isinstance(new, Ok) and old != new:
+caught  search.py:111  'and isinstance(new, Ok) and' -> 'or isinstance(new, Ok) or'  in  differences: if isinstance(old, Ok) and isinstance(new, Ok) and old != new:
+caught  search.py:111  '!=' -> '=='  in  differences: if isinstance(old, Ok) and isinstance(new, Ok) and old != new:
+caught  search.py:113  'len(findings.by_label) >= wanted' -> 'not (len(findings.by_label) >= wanted)'  in  differences: if len(findings.by_label) >= wanted:
+caught  search.py:113  '>=' -> '>'  in  differences: if len(findings.by_label) >= wanted:
+caught  search.py:114  'break' -> 'continue'  in  differences: break  # later inputs are less simple and add no new label
+caught  search.py:115  'not ' -> ''  in  differences: if not findings.count:
+caught  search.py:115  'not findings.count' -> 'not (not findings.count)'  in  differences: if not findings.count:
+caught  search.py:122  '==' -> '!='  in  stand_ins: names = sorted({leaf.text for leaf in leaves if leaf.role == "function"})
+caught  search.py:123  'not ' -> ''  in  stand_ins: if not names:
+caught  search.py:123  'not names' -> 'not (not names)'  in  stand_ins: if not names:
+caught  search.py:131  'not ' -> ''  in  _searchable: if not _plain_identity(condition.tree):
+caught  search.py:131  'not _plain_identity(condition.tree)' -> 'not (not _plain_identity(condition.tree))'  in  _searchable: if not _plain_identity(condition.tree):
+caught  search.py:135  '_calls(pair.old) != _calls(pair.new)' -> 'not (_calls(pair.old) != _calls(pair.new))'  in  _searchable: if _calls(pair.old) != _calls(pair.new):
+caught  search.py:135  '!=' -> '=='  in  _searchable: if _calls(pair.old) != _calls(pair.new):
+caught  search.py:139  'True' -> 'False'  in  _searchable: for leaf in _leaves(condition.tree, calls=True):
+caught  search.py:140  'leaf is None' -> 'not (leaf is None)'  in  _searchable: if leaf is None:
+caught  search.py:140  'is' -> 'is not'  in  _searchable: if leaf is None:
+caught  search.py:143  'found.setdefault(path, leaf).role != leaf.role' -> 'not (found.setdefault(path, leaf).role != leaf.role)'  in  _searchable: if found.setdefault(path, leaf).role != leaf.role:
+caught  search.py:143  '!=' -> '=='  in  _searchable: if found.setdefault(path, leaf).role != leaf.role:
+caught  search.py:148  'kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind' -> 'not (kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind)'  in  _searchable: if kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind:
+caught  search.py:148  '!=' -> '=='  in  _searchable: if kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind:
+caught  search.py:152  'where in kinds' -> 'not (where in kinds)'  in  _searchable: if where in kinds:
+caught  search.py:152  'in' -> 'not in'  in  _searchable: if where in kinds:
+caught  search.py:153  'leaf.role == "function"' -> 'not (leaf.role == "function")'  in  _searchable: if leaf.role == "function":
+caught  search.py:153  '==' -> '!='  in  _searchable: if leaf.role == "function":
+caught  search.py:157  'kinds[where] == "attribute"' -> 'not (kinds[where] == "attribute")'  in  _searchable: leaf, role="object" if kinds[where] == "attribute" else "dict"
+caught  search.py:157  '==' -> '!='  in  _searchable: leaf, role="object" if kinds[where] == "attribute" else "dict"
+MISSED  search.py:167  'and' -> 'or'  in  _calls: if isinstance(node, ast.Call) and is_unknown_call(node)
+caught  search.py:172  'leaf.role == "function"' -> 'not (leaf.role == "function")'  in  _pool_of: if leaf.role == "function":
+caught  search.py:172  '==' -> '!='  in  _pool_of: if leaf.role == "function":
+caught  search.py:174  'leaf.role == "value"' -> 'not (leaf.role == "value")'  in  _pool_of: if leaf.role == "value":
+caught  search.py:174  '==' -> '!='  in  _pool_of: if leaf.role == "value":
+caught  search.py:176  'leaf.role == "object"' -> 'not (leaf.role == "object")'  in  _pool_of: holders = [_HOLDER, _FALSE_HOLDER] if leaf.role == "object" else [_HOLDER]
+caught  search.py:176  '==' -> '!='  in  _pool_of: holders = [_HOLDER, _FALSE_HOLDER] if leaf.role == "object" else [_HOLDER]
+caught  search.py:178  '+' -> '-'  in  _pool_of: return first + [replace(v, rank=v.rank + len(first)) for v in pool]
+MISSED  search.py:178  '+' -> '-'  in  _pool_of: return first + [replace(v, rank=v.rank + len(first)) for v in pool]
+caught  search.py:190  'leaf is None' -> 'not (leaf is None)'  in  leaves_of: if leaf is None:
+caught  search.py:190  'is' -> 'is not'  in  leaves_of: if leaf is None:
+caught  search.py:199  '(root, *steps[:end]) in paths' -> 'not ((root, *steps[:end]) in paths)'  in  leaves_of: if (root, *steps[:end]) in paths:
+caught  search.py:199  'in' -> 'not in'  in  leaves_of: if (root, *steps[:end]) in paths:
+caught  search.py:204  'kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind' -> 'not (kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind)'  in  leaves_of: if kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind:
+caught  search.py:204  '!=' -> '=='  in  leaves_of: if kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind:
+caught  search.py:213  'not ' -> ''  in  _plain_identity: if not isinstance(node, ast.Compare):
+caught  search.py:213  'not isinstance(node, ast.Compare)' -> 'not (not isinstance(node, ast.Compare))'  in  _plain_identity: if not isinstance(node, ast.Compare):
+caught  search.py:214  'continue' -> 'break'  in  _plain_identity: continue
+caught  search.py:217  'isinstance(op, (ast.Is, ast.IsNot)) and not any(\n                _is_singleton(operand) for operand in operands[place : place + 2]\n            )' -> 'not (isinstance(op, (ast.Is, ast.IsNot)) and not any(\n                _is_singleton(operand) for operand in operands[place : place + 2]\n            ))'  in  _plain_identity: if isinstance(op, (ast.Is, ast.IsNot)) and not any(
+caught  search.py:217  'and' -> 'or'  in  _plain_identity: if isinstance(op, (ast.Is, ast.IsNot)) and not any(
+caught  search.py:217  'not ' -> ''  in  _plain_identity: if isinstance(op, (ast.Is, ast.IsNot)) and not any(
+caught  search.py:218  '+' -> '-'  in  _plain_identity: _is_singleton(operand) for operand in operands[place : place + 2]
+caught  search.py:218  '2' -> '3'  in  _plain_identity: _is_singleton(operand) for operand in operands[place : place + 2]
+caught  search.py:220  'False' -> 'True'  in  _plain_identity: return False
+caught  search.py:221  'True' -> 'False'  in  _plain_identity: return True
+caught  search.py:225  'and' -> 'or'  in  _is_singleton: return isinstance(node, ast.Constant) and any(
+caught  search.py:226  'is' -> 'is not'  in  _is_singleton: node.value is singleton for singleton in _SINGLETONS
+MISSED  search.py:230  'False' -> 'True'  in  module: def _leaves(node: ast.AST, calls: bool = False) -> Iterator[Leaf | None]:
+caught  search.py:237  'chain is not None' -> 'not (chain is not None)'  in  _leaves: if chain is not None:
+caught  search.py:237  'is not' -> 'is'  in  _leaves: if chain is not None:
+caught  search.py:239  'root in _FIXED or any(step in _FIXED for _, step in steps)' -> 'not (root in _FIXED or any(step in _FIXED for _, step in steps))'  in  _leaves: if root in _FIXED or any(step in _FIXED for _, step in steps):
+caught  search.py:239  'in' -> 'not in'  in  _leaves: if root in _FIXED or any(step in _FIXED for _, step in steps):
+caught  search.py:239  'or' -> 'and'  in  _leaves: if root in _FIXED or any(step in _FIXED for _, step in steps):
+caught  search.py:239  'in' -> 'not in'  in  _leaves: if root in _FIXED or any(step in _FIXED for _, step in steps):
+caught  search.py:244  'isinstance(node, ast.Call)' -> 'not (isinstance(node, ast.Call))'  in  _leaves: if isinstance(node, ast.Call):
+caught  search.py:245  'calls and is_unknown_call(node)' -> 'not (calls and is_unknown_call(node))'  in  _leaves: if calls and is_unknown_call(node):
+caught  search.py:245  'and' -> 'or'  in  _leaves: if calls and is_unknown_call(node):
+caught  search.py:256  'chain is None or any(keyword.arg is None for keyword in call.keywords)' -> 'not (chain is None or any(keyword.arg is None for keyword in call.keywords))'  in  _function: if chain is None or any(keyword.arg is None for keyword in call.keywords):
+caught  search.py:256  'is' -> 'is not'  in  _function: if chain is None or any(keyword.arg is None for keyword in call.keywords):
+caught  search.py:256  'or' -> 'and'  in  _function: if chain is None or any(keyword.arg is None for keyword in call.keywords):
+MISSED  search.py:256  'is' -> 'is not'  in  _function: if chain is None or any(keyword.arg is None for keyword in call.keywords):
+caught  search.py:259  'root in _BUILTINS or root in _FIXED or any(step in _FIXED for _, step in steps)' -> 'not (root in _BUILTINS or root in _FIXED or any(step in _FIXED for _, step in steps))'  in  _function: if root in _BUILTINS or root in _FIXED or any(step in _FIXED for _, step in steps):
+caught  search.py:259  'in' -> 'not in'  in  _function: if root in _BUILTINS or root in _FIXED or any(step in _FIXED for _, step in steps):
+caught  search.py:259  'or root in _FIXED or' -> 'and root in _FIXED and'  in  _function: if root in _BUILTINS or root in _FIXED or any(step in _FIXED for _, step in steps):
+caught  search.py:259  'in' -> 'not in'  in  _function: if root in _BUILTINS or root in _FIXED or any(step in _FIXED for _, step in steps):
+caught  search.py:259  'in' -> 'not in'  in  _function: if root in _BUILTINS or root in _FIXED or any(step in _FIXED for _, step in steps):
+caught  search.py:266  'not ' -> ''  in  _chain: while not isinstance(node, ast.Name):
+caught  search.py:266  'not isinstance(node, ast.Name)' -> 'not (not isinstance(node, ast.Name))'  in  _chain: while not isinstance(node, ast.Name):
+caught  search.py:267  'isinstance(node, ast.Attribute)' -> 'not (isinstance(node, ast.Attribute))'  in  _chain: if isinstance(node, ast.Attribute):
+caught  search.py:269  'isinstance(node, ast.Subscript) and _constant_key(node.slice) is not None' -> 'not (isinstance(node, ast.Subscript) and _constant_key(node.slice) is not None)'  in  _chain: elif isinstance(node, ast.Subscript) and _constant_key(node.slice) is not None:
+caught  search.py:269  'and' -> 'or'  in  _chain: elif isinstance(node, ast.Subscript) and _constant_key(node.slice) is not None:
+caught  search.py:269  'is not' -> 'is'  in  _chain: elif isinstance(node, ast.Subscript) and _constant_key(node.slice) is not None:
+caught  search.py:271  'is not' -> 'is'  in  _chain: assert key is not None
+caught  search.py:282  '1' -> '2'  in  _constant_key: sign = 1
+caught  search.py:283  'isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub)' -> 'not (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub))'  in  _constant_key: if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+caught  search.py:283  'and' -> 'or'  in  _constant_key: if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+caught  search.py:284  '1' -> '2'  in  _constant_key: sign, node = -1, node.operand
+caught  search.py:285  'isinstance(node, ast.Constant)' -> 'not (isinstance(node, ast.Constant))'  in  _constant_key: value = node.value if isinstance(node, ast.Constant) else None
+caught  search.py:286  'isinstance(value, int) and not isinstance(value, bool)' -> 'not (isinstance(value, int) and not isinstance(value, bool))'  in  _constant_key: if isinstance(value, int) and not isinstance(value, bool):
+caught  search.py:286  'and' -> 'or'  in  _constant_key: if isinstance(value, int) and not isinstance(value, bool):
+caught  search.py:286  'not ' -> ''  in  _constant_key: if isinstance(value, int) and not isinstance(value, bool):
+caught  search.py:288  'isinstance(value, str) and sign == 1' -> 'not (isinstance(value, str) and sign == 1)'  in  _constant_key: if isinstance(value, str) and sign == 1:
+caught  search.py:288  'and' -> 'or'  in  _constant_key: if isinstance(value, str) and sign == 1:
+caught  search.py:288  '==' -> '!='  in  _constant_key: if isinstance(value, str) and sign == 1:
+caught  search.py:288  '1' -> '2'  in  _constant_key: if isinstance(value, str) and sign == 1:
+caught  search.py:311  'not ' -> ''  in  _from_literal: if not isinstance(node, (ast.Constant, ast.Tuple, ast.List, ast.UnaryOp)):
+caught  search.py:311  'not isinstance(node, (ast.Constant, ast.Tuple, ast.List, ast.UnaryOp))' -> 'not (not isinstance(node, (ast.Constant, ast.Tuple, ast.List, ast.UnaryOp)))'  in  _from_literal: if not isinstance(node, (ast.Constant, ast.Tuple, ast.List, ast.UnaryOp)):
+caught  search.py:317  'not ' -> ''  in  _from_literal: if not _small(literal):
+caught  search.py:317  'not _small(literal)' -> 'not (not _small(literal))'  in  _from_literal: if not _small(literal):
+caught  search.py:320  'isinstance(literal, (int, float)) and not isinstance(literal, bool)' -> 'not (isinstance(literal, (int, float)) and not isinstance(literal, bool))'  in  _from_literal: if isinstance(literal, (int, float)) and not isinstance(literal, bool):
+caught  search.py:320  'and' -> 'or'  in  _from_literal: if isinstance(literal, (int, float)) and not isinstance(literal, bool):
+caught  search.py:320  'not ' -> ''  in  _from_literal: if isinstance(literal, (int, float)) and not isinstance(literal, bool):
+caught  search.py:321  '-' -> '+'  in  _from_literal: found += [literal - 1, literal + 1]
+caught  search.py:321  '1' -> '2'  in  _from_literal: found += [literal - 1, literal + 1]
+caught  search.py:321  '+' -> '-'  in  _from_literal: found += [literal - 1, literal + 1]
+caught  search.py:321  '1' -> '2'  in  _from_literal: found += [literal - 1, literal + 1]
+caught  search.py:322  'isinstance(literal, (tuple, list)) and literal' -> 'not (isinstance(literal, (tuple, list)) and literal)'  in  _from_literal: if isinstance(literal, (tuple, list)) and literal:
+caught  search.py:322  'and' -> 'or'  in  _from_literal: if isinstance(literal, (tuple, list)) and literal:
+caught  search.py:323  '1' -> '2'  in  _from_literal: last = literal[-1]
+caught  search.py:324  'isinstance(last, int) and not isinstance(last, bool)' -> 'not (isinstance(last, int) and not isinstance(last, bool))'  in  _from_literal: if isinstance(last, int) and not isinstance(last, bool):
+caught  search.py:324  'and' -> 'or'  in  _from_literal: if isinstance(last, int) and not isinstance(last, bool):
+caught  search.py:324  'not ' -> ''  in  _from_literal: if isinstance(last, int) and not isinstance(last, bool):
+caught  search.py:325  '1' -> '2'  in  _from_literal: found += [type(literal)([*literal[:-1], last + step]) for step in (-1, 1)]
+caught  search.py:325  '+' -> '-'  in  _from_literal: found += [type(literal)([*literal[:-1], last + step]) for step in (-1, 1)]
+caught  search.py:325  '1' -> '2'  in  _from_literal: found += [type(literal)([*literal[:-1], last + step]) for step in (-1, 1)]
+caught  search.py:325  '1' -> '2'  in  _from_literal: found += [type(literal)([*literal[:-1], last + step]) for step in (-1, 1)]
+caught  search.py:331  'isinstance(value, (tuple, list))' -> 'not (isinstance(value, (tuple, list)))'  in  _small: if isinstance(value, (tuple, list)):
+caught  search.py:332  '<=' -> '<'  in  _small: return len(value) <= 20 and all(_small(item) for item in value)
+caught  search.py:332  '20' -> '21'  in  _small: return len(value) <= 20 and all(_small(item) for item in value)
+caught  search.py:332  'and' -> 'or'  in  _small: return len(value) <= 20 and all(_small(item) for item in value)
+caught  search.py:333  'isinstance(value, str)' -> 'not (isinstance(value, str))'  in  _small: if isinstance(value, str):
+caught  search.py:334  '<=' -> '<'  in  _small: return len(value) <= 100
+caught  search.py:334  '100' -> '101'  in  _small: return len(value) <= 100
+caught  search.py:335  'isinstance(value, int)' -> 'not (isinstance(value, int))'  in  _small: if isinstance(value, int):
+caught  search.py:336  '<=' -> '<'  in  _small: return value.bit_length() <= 64
+caught  search.py:336  '64' -> '65'  in  _small: return value.bit_length() <= 64
+caught  search.py:337  'is' -> 'is not'  in  _small: return value is None or isinstance(value, (bool, float))
+caught  search.py:337  'or' -> 'and'  in  _small: return value is None or isinstance(value, (bool, float))
+caught  search.py:348  'not ' -> ''  in  build: if not isinstance(value, _Holder)
+caught  search.py:353  'not ' -> ''  in  build: if not any(
+caught  search.py:354  'in' -> 'not in'  in  build: (leaf.root, *leaf.steps[:end]) in plain for end in range(len(leaf.steps))
+caught  search.py:361  '0' -> '1'  in  build: key=lambda item: len(item[0].steps),
+caught  search.py:365  'leaf.role == "dict"' -> 'not (leaf.role == "dict")'  in  build: if leaf.role == "dict":
+caught  search.py:365  '==' -> '!='  in  build: if leaf.role == "dict":
+MISSED  search.py:368  'marker.counts_as_false' -> 'not (marker.counts_as_false)'  in  build: holder = FalseObject() if marker.counts_as_false else SimpleNamespace()
+caught  search.py:371  'not ' -> ''  in  build: if not isinstance(value, _Holder):
+caught  search.py:371  'not isinstance(value, _Holder)' -> 'not (not isinstance(value, _Holder))'  in  build: if not isinstance(value, _Holder):
+caught  search.py:374  'in' -> 'not in'  in  build: return {root: roots[root] for root in order if root in roots}
+caught  search.py:378  'not ' -> ''  in  _place: if not leaf.steps:
+caught  search.py:378  'not leaf.steps' -> 'not (not leaf.steps)'  in  _place: if not leaf.steps:
+caught  search.py:381  '0' -> '1'  in  _place: parent = roots.setdefault(leaf.root, _container(leaf.steps[0][0]))
+caught  search.py:381  '0' -> '1'  in  _place: parent = roots.setdefault(leaf.root, _container(leaf.steps[0][0]))
+caught  search.py:382  '1' -> '2'  in  _place: for (_, step), (next_kind, _) in zip(leaf.steps, leaf.steps[1:]):
+caught  search.py:384  '1' -> '2'  in  _place: _set(parent, leaf.steps[-1][1], value)
+caught  search.py:384  '1' -> '2'  in  _place: _set(parent, leaf.steps[-1][1], value)
+caught  search.py:388  'kind == "attribute"' -> 'not (kind == "attribute")'  in  _container: return SimpleNamespace() if kind == "attribute" else {}
+caught  search.py:388  '==' -> '!='  in  _container: return SimpleNamespace() if kind == "attribute" else {}
+caught  search.py:392  'isinstance(parent, dict)' -> 'not (isinstance(parent, dict))'  in  _child: if isinstance(parent, dict):
+caught  search.py:395  'not ' -> ''  in  _child: if not hasattr(parent, step):
+caught  search.py:395  'not hasattr(parent, step)' -> 'not (not hasattr(parent, step))'  in  _child: if not hasattr(parent, step):
+caught  search.py:401  'isinstance(parent, dict)' -> 'not (isinstance(parent, dict))'  in  _set: if isinstance(parent, dict):
+same    search.py:409  '0' -> '1'  in  _witness_values: return {name: Value(value, _replay(value), 0) for name, value in values.items()}  (nothing reads the rank of a value found by trying)
+caught  search.py:414  'isinstance(value, StandIn)' -> 'not (isinstance(value, StandIn))'  in  _replay: if isinstance(value, StandIn):
+caught  search.py:416  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  _replay: if isinstance(value, SimpleNamespace):
+caught  search.py:421  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _replay: if isinstance(value, dict):
+caught  search.py:426  'isinstance(value, list)' -> 'not (isinstance(value, list))'  in  _replay: if isinstance(value, list):
+caught  search.py:428  'isinstance(value, tuple)' -> 'not (isinstance(value, tuple))'  in  _replay: if isinstance(value, tuple):
+caught  search.py:429  'len(value) == 1' -> 'not (len(value) == 1)'  in  _replay: if len(value) == 1:
+caught  search.py:429  '==' -> '!='  in  _replay: if len(value) == 1:
+caught  search.py:429  '1' -> '2'  in  _replay: if len(value) == 1:
 caught  values/numbers.py:22  'not ' -> ''  in  number_values: if not (isinstance(literal, float) and math.isnan(literal))
 caught  values/numbers.py:22  'and' -> 'or'  in  number_values: if not (isinstance(literal, float) and math.isnan(literal))
 caught  values/numbers.py:27  '0' -> '1'  in  number_values: values: list[object] = [-math.inf, math.inf, 0, math.nan]
@@ -1431,55 +1486,60 @@ same    values/ranking.py:14  '12' -> '13'  in  module: KIND_STEP: Final = 10**1
 caught  values/ranking.py:16  '20' -> '21'  in  module: _SHOWN_LENGTH: Final = 20
 caught  values/ranking.py:28  '+' -> '-'  in  ranked: Value(value, text, _kind(value) * KIND_STEP + places[_order(value)])
 caught  values/ranking.py:38  'False' -> 'True'  in  FalseObject.__bool__: return False
-same    values/ranking.py:45  '0' -> '1'  in  Built: missing: int = 0  # how many children it lacks, at any depth  (both places that make a Built give every field)
-same    values/ranking.py:46  'False' -> 'True'  in  Built: has_false: bool = False  # whether it is or holds a FalseObject, at any depth  (both places that make a Built give every field)
-caught  values/ranking.py:51  'isinstance(value, Built)' -> 'not (isinstance(value, Built))'  in  holds_false: if isinstance(value, Built):
-caught  values/ranking.py:70  'first <= value.rank < first + KIND_STEP' -> 'not (first <= value.rank < first + KIND_STEP)'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:
-same    values/ranking.py:70  '<=' -> '<'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:  (no plain candidate of a node with steps is an object: the uses that add one conflict with steps (3.2))
-same    values/ranking.py:70  '<' -> '<='  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:  (no plain candidate of a node with steps is a fraction: numbers conflict with steps (3.2))
-same    values/ranking.py:70  '+' -> '-'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:  (no plain candidate of a node with steps is an object: the uses that add one conflict with steps (3.2))
-same    values/ranking.py:71  '0' -> '1'  in  ranked_with_built: keys.append((value, (holds_false(value), 0, value.rank - first)))  (never runs: no plain candidate of a node with steps is an object (3.2))
-same    values/ranking.py:71  '-' -> '+'  in  ranked_with_built: keys.append((value, (holds_false(value), 0, value.rank - first)))  (never runs: no plain candidate of a node with steps is an object (3.2))
-caught  values/ranking.py:76  '+' -> '-'  in  ranked_with_built: [*others, *(replace(value, rank=first + places[key]) for value, key in keys)]
-caught  values/ranking.py:82  'and' -> 'or'  in  has_missing: return isinstance(value, Built) and value.missing > 0
-caught  values/ranking.py:82  '>' -> '>='  in  has_missing: return isinstance(value, Built) and value.missing > 0
-caught  values/ranking.py:82  '0' -> '1'  in  has_missing: return isinstance(value, Built) and value.missing > 0
-caught  values/ranking.py:92  'isinstance(value, str)' -> 'not (isinstance(value, str))'  in  replay: if isinstance(value, str):
-caught  values/ranking.py:93  'len(value) > _SHOWN_LENGTH and len(set(value)) == 1' -> 'not (len(value) > _SHOWN_LENGTH and len(set(value)) == 1)'  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
-same    values/ranking.py:93  '>' -> '>='  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:  (a text of 20 equal letters is then written as "a" * 20: the same value)
-caught  values/ranking.py:93  'and' -> 'or'  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
-caught  values/ranking.py:93  '==' -> '!='  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
-caught  values/ranking.py:93  '1' -> '2'  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
-caught  values/ranking.py:96  'isinstance(value, list) and len(value) > _SHOWN_LENGTH' -> 'not (isinstance(value, list) and len(value) > _SHOWN_LENGTH)'  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:
-caught  values/ranking.py:96  'and' -> 'or'  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:
-same    values/ranking.py:96  '>' -> '>='  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:  (the only lists are [0] * n, so [0] * 20 is the same value)
-caught  values/ranking.py:98  'isinstance(value, set) and len(value) > _SHOWN_LENGTH' -> 'not (isinstance(value, set) and len(value) > _SHOWN_LENGTH)'  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:
-caught  values/ranking.py:98  'and' -> 'or'  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:
-same    values/ranking.py:98  '>' -> '>='  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:  (the only sets are set(range(n)), so set(range(20)) is the same value)
-caught  values/ranking.py:100  'isinstance(value, float) and not math.isfinite(value)' -> 'not (isinstance(value, float) and not math.isfinite(value))'  in  replay: if isinstance(value, float) and not math.isfinite(value):
-caught  values/ranking.py:100  'and' -> 'or'  in  replay: if isinstance(value, float) and not math.isfinite(value):
-caught  values/ranking.py:100  'not ' -> ''  in  replay: if isinstance(value, float) and not math.isfinite(value):
-caught  values/ranking.py:102  'isinstance(value, int) and value.bit_length() > 10_000' -> 'not (isinstance(value, int) and value.bit_length() > 10_000)'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:
-caught  values/ranking.py:102  'and' -> 'or'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:
-same    values/ranking.py:102  '>' -> '>='  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:  (an int of 10,000 bits has under 4,300 digits: repr and hex write the same value)
-same    values/ranking.py:102  '10_000' -> '10001'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:  (an int of 10,001 bits has under 4,300 digits: repr and hex write the same value)
-caught  values/ranking.py:104  'isinstance(value, FalseObject)' -> 'not (isinstance(value, FalseObject))'  in  replay: if isinstance(value, FalseObject):
-caught  values/ranking.py:106  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  replay: if isinstance(value, SimpleNamespace):
-caught  values/ranking.py:108  'type(value) is object' -> 'not (type(value) is object)'  in  replay: if type(value) is object:
-caught  values/ranking.py:108  'is' -> 'is not'  in  replay: if type(value) is object:
-caught  values/ranking.py:115  'char == \'"\'' -> 'not (char == \'"\')'  in  quoted: inner = "".join('\\"' if char == '"' else repr(char)[1:-1] for char in text)
-caught  values/ranking.py:115  '==' -> '!='  in  quoted: inner = "".join('\\"' if char == '"' else repr(char)[1:-1] for char in text)
-caught  values/ranking.py:115  '1' -> '2'  in  quoted: inner = "".join('\\"' if char == '"' else repr(char)[1:-1] for char in text)
-caught  values/ranking.py:115  '1' -> '2'  in  quoted: inner = "".join('\\"' if char == '"' else repr(char)[1:-1] for char in text)
-caught  values/ranking.py:126  'math.isnan(value)' -> 'not (math.isnan(value))'  in  _kind: if math.isnan(value):
-caught  values/ranking.py:128  'math.isinf(value)' -> 'not (math.isinf(value))'  in  _kind: if math.isinf(value):
-caught  values/ranking.py:130  'value.is_integer()' -> 'not (value.is_integer())'  in  _kind: return INT if value.is_integer() else FRACTION
-caught  values/ranking.py:145  'isinstance(value, float) and math.isnan(value)' -> 'not (isinstance(value, float) and math.isnan(value))'  in  _size: if isinstance(value, float) and math.isnan(value):
-caught  values/ranking.py:145  'and' -> 'or'  in  _size: if isinstance(value, float) and math.isnan(value):
-same    values/ranking.py:146  '0' -> '1'  in  _size: return 0  (NaN is alone in the last kind, so its size orders nothing)
-caught  values/ranking.py:147  'isinstance(value, (int, float))' -> 'not (isinstance(value, (int, float)))'  in  _size: if isinstance(value, (int, float)):
-caught  values/ranking.py:149  'isinstance(value, (str, list, set))' -> 'not (isinstance(value, (str, list, set)))'  in  _size: return len(value) if isinstance(value, (str, list, set)) else 0
-caught  values/ranking.py:149  '0' -> '1'  in  _size: return len(value) if isinstance(value, (str, list, set)) else 0
+caught  values/ranking.py:59  'isinstance(value, float) and math.isnan(value)' -> 'not (isinstance(value, float) and math.isnan(value))'  in  fresh: if isinstance(value, float) and math.isnan(value):
+caught  values/ranking.py:59  'and' -> 'or'  in  fresh: if isinstance(value, float) and math.isnan(value):
+caught  values/ranking.py:61  'isinstance(value, list)' -> 'not (isinstance(value, list))'  in  fresh: if isinstance(value, list):
+caught  values/ranking.py:63  'isinstance(value, tuple)' -> 'not (isinstance(value, tuple))'  in  fresh: if isinstance(value, tuple):
+caught  values/ranking.py:65  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  fresh: if isinstance(value, dict):
+same    values/ranking.py:74  '0' -> '1'  in  Built: missing: int = 0  # how many children it lacks, at any depth  (both places that make a Built give every field)
+same    values/ranking.py:75  'False' -> 'True'  in  Built: has_false: bool = False  # whether it is or holds a FalseObject, at any depth  (both places that make a Built give every field)
+caught  values/ranking.py:80  'isinstance(value, Built)' -> 'not (isinstance(value, Built))'  in  holds_false: if isinstance(value, Built):
+caught  values/ranking.py:99  'first <= value.rank < first + KIND_STEP' -> 'not (first <= value.rank < first + KIND_STEP)'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:
+same    values/ranking.py:99  '<=' -> '<'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:  (no plain candidate of a node with steps is an object: the uses that add one conflict with steps (3.2))
+same    values/ranking.py:99  '<' -> '<='  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:  (no plain candidate of a node with steps is a fraction: numbers conflict with steps (3.2))
+same    values/ranking.py:99  '+' -> '-'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:  (no plain candidate of a node with steps is an object: the uses that add one conflict with steps (3.2))
+same    values/ranking.py:100  '0' -> '1'  in  ranked_with_built: keys.append((value, (holds_false(value), 0, value.rank - first)))  (never runs: no plain candidate of a node with steps is an object (3.2))
+same    values/ranking.py:100  '-' -> '+'  in  ranked_with_built: keys.append((value, (holds_false(value), 0, value.rank - first)))  (never runs: no plain candidate of a node with steps is an object (3.2))
+caught  values/ranking.py:105  '+' -> '-'  in  ranked_with_built: [*others, *(replace(value, rank=first + places[key]) for value, key in keys)]
+caught  values/ranking.py:111  'and' -> 'or'  in  has_missing: return isinstance(value, Built) and value.missing > 0
+caught  values/ranking.py:111  '>' -> '>='  in  has_missing: return isinstance(value, Built) and value.missing > 0
+caught  values/ranking.py:111  '0' -> '1'  in  has_missing: return isinstance(value, Built) and value.missing > 0
+caught  values/ranking.py:121  'isinstance(value, str)' -> 'not (isinstance(value, str))'  in  replay: if isinstance(value, str):
+caught  values/ranking.py:122  'len(value) > _SHOWN_LENGTH and len(set(value)) == 1' -> 'not (len(value) > _SHOWN_LENGTH and len(set(value)) == 1)'  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
+same    values/ranking.py:122  '>' -> '>='  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:  (a text of 20 equal letters is then written as "a" * 20: the same value)
+caught  values/ranking.py:122  'and' -> 'or'  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
+caught  values/ranking.py:122  '==' -> '!='  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
+caught  values/ranking.py:122  '1' -> '2'  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
+caught  values/ranking.py:125  'isinstance(value, list) and len(value) > _SHOWN_LENGTH' -> 'not (isinstance(value, list) and len(value) > _SHOWN_LENGTH)'  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:
+caught  values/ranking.py:125  'and' -> 'or'  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:
+same    values/ranking.py:125  '>' -> '>='  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:  (the only lists are [0] * n, so [0] * 20 is the same value)
+caught  values/ranking.py:127  'isinstance(value, set) and len(value) > _SHOWN_LENGTH' -> 'not (isinstance(value, set) and len(value) > _SHOWN_LENGTH)'  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:
+caught  values/ranking.py:127  'and' -> 'or'  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:
+same    values/ranking.py:127  '>' -> '>='  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:  (the only sets are set(range(n)), so set(range(20)) is the same value)
+caught  values/ranking.py:129  'isinstance(value, float) and not math.isfinite(value)' -> 'not (isinstance(value, float) and not math.isfinite(value))'  in  replay: if isinstance(value, float) and not math.isfinite(value):
+caught  values/ranking.py:129  'and' -> 'or'  in  replay: if isinstance(value, float) and not math.isfinite(value):
+caught  values/ranking.py:129  'not ' -> ''  in  replay: if isinstance(value, float) and not math.isfinite(value):
+caught  values/ranking.py:131  'isinstance(value, int) and value.bit_length() > 10_000' -> 'not (isinstance(value, int) and value.bit_length() > 10_000)'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:
+caught  values/ranking.py:131  'and' -> 'or'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:
+same    values/ranking.py:131  '>' -> '>='  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:  (an int of 10,000 bits has under 4,300 digits: repr and hex write the same value)
+same    values/ranking.py:131  '10_000' -> '10001'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:  (an int of 10,001 bits has under 4,300 digits: repr and hex write the same value)
+caught  values/ranking.py:133  'isinstance(value, FalseObject)' -> 'not (isinstance(value, FalseObject))'  in  replay: if isinstance(value, FalseObject):
+caught  values/ranking.py:135  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  replay: if isinstance(value, SimpleNamespace):
+caught  values/ranking.py:137  'type(value) is object' -> 'not (type(value) is object)'  in  replay: if type(value) is object:
+caught  values/ranking.py:137  'is' -> 'is not'  in  replay: if type(value) is object:
+caught  values/ranking.py:144  'char == \'"\'' -> 'not (char == \'"\')'  in  quoted: inner = "".join('\\"' if char == '"' else repr(char)[1:-1] for char in text)
+caught  values/ranking.py:144  '==' -> '!='  in  quoted: inner = "".join('\\"' if char == '"' else repr(char)[1:-1] for char in text)
+caught  values/ranking.py:144  '1' -> '2'  in  quoted: inner = "".join('\\"' if char == '"' else repr(char)[1:-1] for char in text)
+caught  values/ranking.py:144  '1' -> '2'  in  quoted: inner = "".join('\\"' if char == '"' else repr(char)[1:-1] for char in text)
+caught  values/ranking.py:155  'math.isnan(value)' -> 'not (math.isnan(value))'  in  _kind: if math.isnan(value):
+caught  values/ranking.py:157  'math.isinf(value)' -> 'not (math.isinf(value))'  in  _kind: if math.isinf(value):
+caught  values/ranking.py:159  'value.is_integer()' -> 'not (value.is_integer())'  in  _kind: return INT if value.is_integer() else FRACTION
+caught  values/ranking.py:174  'isinstance(value, float) and math.isnan(value)' -> 'not (isinstance(value, float) and math.isnan(value))'  in  _size: if isinstance(value, float) and math.isnan(value):
+caught  values/ranking.py:174  'and' -> 'or'  in  _size: if isinstance(value, float) and math.isnan(value):
+same    values/ranking.py:175  '0' -> '1'  in  _size: return 0  (NaN is alone in the last kind, so its size orders nothing)
+caught  values/ranking.py:176  'isinstance(value, (int, float))' -> 'not (isinstance(value, (int, float)))'  in  _size: if isinstance(value, (int, float)):
+caught  values/ranking.py:178  'isinstance(value, (str, list, set))' -> 'not (isinstance(value, (str, list, set)))'  in  _size: return len(value) if isinstance(value, (str, list, set)) else 0
+caught  values/ranking.py:178  '0' -> '1'  in  _size: return len(value) if isinstance(value, (str, list, set)) else 0
 caught  values/text.py:10  '10_000' -> '10001'  in  module: MAX_TEXT_LENGTH: Final = 10_000
 caught  values/text.py:17  '1' -> '2'  in  text_values: return [*literals, "", text_of_length(1, literals)]
 caught  values/text.py:22  '0' -> '1'  in  needed_lengths: lengths = {0}
@@ -1591,71 +1651,72 @@ caught  witness.py:181  'is not' -> 'is'  in  _subject: if key is not None:
 caught  witness.py:184  'not ' -> ''  in  _subject: subject = next((o for o in operands if not _is_literal(o)), node.left)
 caught  witness.py:191  'True' -> 'False'  in  _is_literal: return True
 caught  witness.py:192  'False' -> 'True'  in  _is_literal: return False
-caught  witness.py:196  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  _contains: if isinstance(value, SimpleNamespace):
-caught  witness.py:198  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _contains: if isinstance(value, dict):
-caught  witness.py:200  'isinstance(value, (list, tuple))' -> 'not (isinstance(value, (list, tuple)))'  in  _contains: if isinstance(value, (list, tuple)):
-caught  witness.py:207  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  _nan_paths: if isinstance(value, SimpleNamespace):
-caught  witness.py:210  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _nan_paths: elif isinstance(value, dict):
-caught  witness.py:213  '_is_nan(value)' -> 'not (_is_nan(value))'  in  _nan_paths: elif _is_nan(value):
-caught  witness.py:218  'and' -> 'or'  in  _is_nan: return isinstance(value, float) and math.isnan(value)
-caught  witness.py:222  'and math.isfinite(value) and' -> 'or math.isfinite(value) or'  in  _is_fraction: return isinstance(value, float) and math.isfinite(value) and not value.is_integer()
-caught  witness.py:222  'not ' -> ''  in  _is_fraction: return isinstance(value, float) and math.isfinite(value) and not value.is_integer()
-caught  witness.py:231  'False' -> 'True'  in  Findings: concrete: bool = False  # inputs found by trying values (search.py)
-caught  witness.py:232  '0' -> '1'  in  Findings: count: int = 0
-caught  witness.py:237  'True' -> 'False'  in  Findings: nan_everywhere: bool = True
-caught  witness.py:238  'True' -> 'False'  in  Findings: fraction_everywhere: bool = True
-caught  witness.py:244  'len(self.first) < self.wanted' -> 'not (len(self.first) < self.wanted)'  in  Findings.add: if len(self.first) < self.wanted:
-same    witness.py:244  '<' -> '<='  in  Findings.add: if len(self.first) < self.wanted:  (shown() never reaches a witness past the first wanted ones)
-same    witness.py:247  '1' -> '2'  in  Findings.add: self.count += 1  (count is only tested for zero and used to order witnesses)
-caught  witness.py:249  'self.nan_in_all is None' -> 'not (self.nan_in_all is None)'  in  Findings.add: self.nan_in_all = nan if self.nan_in_all is None else self.nan_in_all & nan
-caught  witness.py:249  'is' -> 'is not'  in  Findings.add: self.nan_in_all = nan if self.nan_in_all is None else self.nan_in_all & nan
-caught  witness.py:252  'not ' -> ''  in  Findings.add: if not any(_contains(v.py, _is_fraction) for v in values.values()):
-caught  witness.py:252  'not any(_contains(v.py, _is_fraction) for v in values.values())' -> 'not (not any(_contains(v.py, _is_fraction) for v in values.values()))'  in  Findings.add: if not any(_contains(v.py, _is_fraction) for v in values.values()):
-caught  witness.py:253  'False' -> 'True'  in  Findings.add: self.fraction_everywhere = False
-caught  witness.py:262  'not ' -> ''  in  Findings.complete: notes_decided = not self.nan_everywhere and not self.fraction_everywhere
-caught  witness.py:262  'and' -> 'or'  in  Findings.complete: notes_decided = not self.nan_everywhere and not self.fraction_everywhere
-caught  witness.py:262  'not ' -> ''  in  Findings.complete: notes_decided = not self.nan_everywhere and not self.fraction_everywhere
-caught  witness.py:263  '>=' -> '>'  in  Findings.complete: return len(self.by_label) >= self.wanted and notes_decided
-caught  witness.py:263  'and' -> 'or'  in  Findings.complete: return len(self.by_label) >= self.wanted and notes_decided
-caught  witness.py:270  'len(shown) == self.wanted' -> 'not (len(shown) == self.wanted)'  in  Findings.shown: if len(shown) == self.wanted:
-caught  witness.py:270  '==' -> '!='  in  Findings.shown: if len(shown) == self.wanted:
-same    witness.py:271  'break' -> 'continue'  in  Findings.shown: break  (with as many shown as wanted, every later turn of the loop adds nothing)
-caught  witness.py:272  'all(witness is not other for other in shown)' -> 'not (all(witness is not other for other in shown))'  in  Findings.shown: if all(witness is not other for other in shown):
-caught  witness.py:272  'is not' -> 'is'  in  Findings.shown: if all(witness is not other for other in shown):
-caught  witness.py:279  'self.count and self.nan_everywhere' -> 'not (self.count and self.nan_everywhere)'  in  Findings.notes: if self.count and self.nan_everywhere:
-caught  witness.py:279  'and' -> 'or'  in  Findings.notes: if self.count and self.nan_everywhere:
-caught  witness.py:280  'or' -> 'and'  in  Findings.notes: names = sorted(self.nan_in_all or self.nan_in_any)
-caught  witness.py:281  'self.nan_in_all' -> 'not (self.nan_in_all)'  in  Findings.notes: if self.nan_in_all:
-caught  witness.py:282  'len(names) == 1' -> 'not (len(names) == 1)'  in  Findings.notes: verb = "is" if len(names) == 1 else "are"
-caught  witness.py:282  '==' -> '!='  in  Findings.notes: verb = "is" if len(names) == 1 else "are"
-caught  witness.py:282  '1' -> '2'  in  Findings.notes: verb = "is" if len(names) == 1 else "are"
-caught  witness.py:286  'self.count and self.fraction_everywhere' -> 'not (self.count and self.fraction_everywhere)'  in  Findings.notes: if self.count and self.fraction_everywhere:
-caught  witness.py:286  'and' -> 'or'  in  Findings.notes: if self.count and self.fraction_everywhere:
-caught  witness.py:292  '0' -> '1'  in  _index: return item[0]
-caught  witness.py:297  'isinstance(outcome, Ok)' -> 'not (isinstance(outcome, Ok))'  in  outcome_text: if isinstance(outcome, Ok):
-caught  witness.py:313  'len(values) <= SHOWN_NAMES' -> 'not (len(values) <= SHOWN_NAMES)'  in  shown_assignments: if len(values) <= SHOWN_NAMES:
-caught  witness.py:313  '<=' -> '<'  in  shown_assignments: if len(values) <= SHOWN_NAMES:
-same    witness.py:315  '1' -> '2'  in  shown_assignments: common, count = Counter(value.replay for value in values.values()).most_common(1)[0]  (the first of the two most common is the most common)
-caught  witness.py:315  '0' -> '1'  in  shown_assignments: common, count = Counter(value.replay for value in values.values()).most_common(1)[0]
-caught  witness.py:316  '!=' -> '=='  in  shown_assignments: others = {name: value for name, value in values.items() if value.replay != common}
-caught  witness.py:317  'len(others) > SHOWN_NAMES' -> 'not (len(others) > SHOWN_NAMES)'  in  shown_assignments: if len(others) > SHOWN_NAMES:
-caught  witness.py:317  '>' -> '>='  in  shown_assignments: if len(others) > SHOWN_NAMES:
-caught  witness.py:322  'count == 1' -> 'not (count == 1)'  in  shown_assignments: if count == 1
-caught  witness.py:322  '==' -> '!='  in  shown_assignments: if count == 1
-caught  witness.py:322  '1' -> '2'  in  shown_assignments: if count == 1
-caught  witness.py:325  'not ' -> ''  in  shown_assignments: if not others:
-caught  witness.py:325  'not others' -> 'not (not others)'  in  shown_assignments: if not others:
-caught  witness.py:332  '+' -> '-'  in  replay_command: return "python3 -c " + shlex.quote(replay_program(old, new, values))
-caught  witness.py:337  'holds_false_object(values)' -> 'not (holds_false_object(values))'  in  replay_program: defined = [FALSE_CLASS] if holds_false_object(values) else []
-caught  witness.py:338  'defined' -> 'not (defined)'  in  replay_program: taken = REPLAY_NAMES | {"F"} if defined else REPLAY_NAMES
-caught  witness.py:351  'isinstance(value, FalseObject)' -> 'not (isinstance(value, FalseObject))'  in  _holds_false: if isinstance(value, FalseObject):
-caught  witness.py:352  'True' -> 'False'  in  _holds_false: return True
-caught  witness.py:353  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  _holds_false: if isinstance(value, SimpleNamespace):
-caught  witness.py:355  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _holds_false: if isinstance(value, dict):
-caught  witness.py:357  'False' -> 'True'  in  _holds_false: return False
-caught  witness.py:368  'taken.isdisjoint(values)' -> 'not (taken.isdisjoint(values))'  in  evaluation: if taken.isdisjoint(values):
-caught  witness.py:376  '"\\n" in condition or "\\r" in condition or "#" in condition' -> 'not ("\\n" in condition or "\\r" in condition or "#" in condition)'  in  _bracketed: if "\n" in condition or "\r" in condition or "#" in condition:
-caught  witness.py:376  'in' -> 'not in'  in  _bracketed: if "\n" in condition or "\r" in condition or "#" in condition:
-caught  witness.py:376  'or "\\r" in condition or' -> 'and "\\r" in condition and'  in  _bracketed: if "\n" in condition or "\r" in condition or "#" in condition:
-caught  witness.py:376  'in' -> 'not in'  in  _bracketed: if "\n" in condition or "\r" in condition or "#" in condition:
-caught  witness.py:376  'in' -> 'not in'  in  _bracketed: if "\n" in condition or "\r" in condition or "#" in condition:
+caught  witness.py:196  'isinstance(value, StandIn)' -> 'not (isinstance(value, StandIn))'  in  _contains: if isinstance(value, StandIn):
+caught  witness.py:198  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  _contains: if isinstance(value, SimpleNamespace):
+caught  witness.py:200  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _contains: if isinstance(value, dict):
+caught  witness.py:202  'isinstance(value, (list, tuple))' -> 'not (isinstance(value, (list, tuple)))'  in  _contains: if isinstance(value, (list, tuple)):
+caught  witness.py:209  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  _nan_paths: if isinstance(value, SimpleNamespace):
+caught  witness.py:212  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _nan_paths: elif isinstance(value, dict):
+caught  witness.py:215  '_is_nan(value)' -> 'not (_is_nan(value))'  in  _nan_paths: elif _is_nan(value):
+caught  witness.py:220  'and' -> 'or'  in  _is_nan: return isinstance(value, float) and math.isnan(value)
+caught  witness.py:224  'and math.isfinite(value) and' -> 'or math.isfinite(value) or'  in  _is_fraction: return isinstance(value, float) and math.isfinite(value) and not value.is_integer()
+caught  witness.py:224  'not ' -> ''  in  _is_fraction: return isinstance(value, float) and math.isfinite(value) and not value.is_integer()
+caught  witness.py:233  'False' -> 'True'  in  Findings: concrete: bool = False  # inputs found by trying values (search.py)
+caught  witness.py:234  '0' -> '1'  in  Findings: count: int = 0
+caught  witness.py:239  'True' -> 'False'  in  Findings: nan_everywhere: bool = True
+caught  witness.py:240  'True' -> 'False'  in  Findings: fraction_everywhere: bool = True
+caught  witness.py:246  'len(self.first) < self.wanted' -> 'not (len(self.first) < self.wanted)'  in  Findings.add: if len(self.first) < self.wanted:
+same    witness.py:246  '<' -> '<='  in  Findings.add: if len(self.first) < self.wanted:  (shown() never reaches a witness past the first wanted ones)
+same    witness.py:249  '1' -> '2'  in  Findings.add: self.count += 1  (count is only tested for zero and used to order witnesses)
+caught  witness.py:251  'self.nan_in_all is None' -> 'not (self.nan_in_all is None)'  in  Findings.add: self.nan_in_all = nan if self.nan_in_all is None else self.nan_in_all & nan
+caught  witness.py:251  'is' -> 'is not'  in  Findings.add: self.nan_in_all = nan if self.nan_in_all is None else self.nan_in_all & nan
+caught  witness.py:254  'not ' -> ''  in  Findings.add: if not any(_contains(v.py, _is_fraction) for v in values.values()):
+caught  witness.py:254  'not any(_contains(v.py, _is_fraction) for v in values.values())' -> 'not (not any(_contains(v.py, _is_fraction) for v in values.values()))'  in  Findings.add: if not any(_contains(v.py, _is_fraction) for v in values.values()):
+caught  witness.py:255  'False' -> 'True'  in  Findings.add: self.fraction_everywhere = False
+caught  witness.py:264  'not ' -> ''  in  Findings.complete: notes_decided = not self.nan_everywhere and not self.fraction_everywhere
+caught  witness.py:264  'and' -> 'or'  in  Findings.complete: notes_decided = not self.nan_everywhere and not self.fraction_everywhere
+caught  witness.py:264  'not ' -> ''  in  Findings.complete: notes_decided = not self.nan_everywhere and not self.fraction_everywhere
+caught  witness.py:265  '>=' -> '>'  in  Findings.complete: return len(self.by_label) >= self.wanted and notes_decided
+caught  witness.py:265  'and' -> 'or'  in  Findings.complete: return len(self.by_label) >= self.wanted and notes_decided
+caught  witness.py:272  'len(shown) == self.wanted' -> 'not (len(shown) == self.wanted)'  in  Findings.shown: if len(shown) == self.wanted:
+caught  witness.py:272  '==' -> '!='  in  Findings.shown: if len(shown) == self.wanted:
+same    witness.py:273  'break' -> 'continue'  in  Findings.shown: break  (with as many shown as wanted, every later turn of the loop adds nothing)
+caught  witness.py:274  'all(witness is not other for other in shown)' -> 'not (all(witness is not other for other in shown))'  in  Findings.shown: if all(witness is not other for other in shown):
+caught  witness.py:274  'is not' -> 'is'  in  Findings.shown: if all(witness is not other for other in shown):
+caught  witness.py:281  'self.count and self.nan_everywhere' -> 'not (self.count and self.nan_everywhere)'  in  Findings.notes: if self.count and self.nan_everywhere:
+caught  witness.py:281  'and' -> 'or'  in  Findings.notes: if self.count and self.nan_everywhere:
+caught  witness.py:282  'or' -> 'and'  in  Findings.notes: names = sorted(self.nan_in_all or self.nan_in_any)
+caught  witness.py:283  'self.nan_in_all' -> 'not (self.nan_in_all)'  in  Findings.notes: if self.nan_in_all:
+caught  witness.py:284  'len(names) == 1' -> 'not (len(names) == 1)'  in  Findings.notes: verb = "is" if len(names) == 1 else "are"
+caught  witness.py:284  '==' -> '!='  in  Findings.notes: verb = "is" if len(names) == 1 else "are"
+caught  witness.py:284  '1' -> '2'  in  Findings.notes: verb = "is" if len(names) == 1 else "are"
+caught  witness.py:288  'self.count and self.fraction_everywhere' -> 'not (self.count and self.fraction_everywhere)'  in  Findings.notes: if self.count and self.fraction_everywhere:
+caught  witness.py:288  'and' -> 'or'  in  Findings.notes: if self.count and self.fraction_everywhere:
+caught  witness.py:294  '0' -> '1'  in  _index: return item[0]
+caught  witness.py:299  'isinstance(outcome, Ok)' -> 'not (isinstance(outcome, Ok))'  in  outcome_text: if isinstance(outcome, Ok):
+caught  witness.py:315  'len(values) <= SHOWN_NAMES' -> 'not (len(values) <= SHOWN_NAMES)'  in  shown_assignments: if len(values) <= SHOWN_NAMES:
+caught  witness.py:315  '<=' -> '<'  in  shown_assignments: if len(values) <= SHOWN_NAMES:
+same    witness.py:317  '1' -> '2'  in  shown_assignments: common, count = Counter(value.replay for value in values.values()).most_common(1)[0]  (the first of the two most common is the most common)
+caught  witness.py:317  '0' -> '1'  in  shown_assignments: common, count = Counter(value.replay for value in values.values()).most_common(1)[0]
+caught  witness.py:318  '!=' -> '=='  in  shown_assignments: others = {name: value for name, value in values.items() if value.replay != common}
+caught  witness.py:319  'len(others) > SHOWN_NAMES' -> 'not (len(others) > SHOWN_NAMES)'  in  shown_assignments: if len(others) > SHOWN_NAMES:
+caught  witness.py:319  '>' -> '>='  in  shown_assignments: if len(others) > SHOWN_NAMES:
+caught  witness.py:324  'count == 1' -> 'not (count == 1)'  in  shown_assignments: if count == 1
+caught  witness.py:324  '==' -> '!='  in  shown_assignments: if count == 1
+caught  witness.py:324  '1' -> '2'  in  shown_assignments: if count == 1
+caught  witness.py:327  'not ' -> ''  in  shown_assignments: if not others:
+caught  witness.py:327  'not others' -> 'not (not others)'  in  shown_assignments: if not others:
+caught  witness.py:334  '+' -> '-'  in  replay_command: return "python3 -c " + shlex.quote(replay_program(old, new, values))
+caught  witness.py:339  'holds_false_object(values)' -> 'not (holds_false_object(values))'  in  replay_program: defined = [FALSE_CLASS] if holds_false_object(values) else []
+caught  witness.py:340  'defined' -> 'not (defined)'  in  replay_program: taken = REPLAY_NAMES | {"F"} if defined else REPLAY_NAMES
+caught  witness.py:353  'isinstance(value, FalseObject)' -> 'not (isinstance(value, FalseObject))'  in  _holds_false: if isinstance(value, FalseObject):
+caught  witness.py:354  'True' -> 'False'  in  _holds_false: return True
+caught  witness.py:355  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  _holds_false: if isinstance(value, SimpleNamespace):
+caught  witness.py:357  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _holds_false: if isinstance(value, dict):
+caught  witness.py:359  'False' -> 'True'  in  _holds_false: return False
+caught  witness.py:370  'taken.isdisjoint(values)' -> 'not (taken.isdisjoint(values))'  in  evaluation: if taken.isdisjoint(values):
+caught  witness.py:378  '"\\n" in condition or "\\r" in condition or "#" in condition' -> 'not ("\\n" in condition or "\\r" in condition or "#" in condition)'  in  _bracketed: if "\n" in condition or "\r" in condition or "#" in condition:
+caught  witness.py:378  'in' -> 'not in'  in  _bracketed: if "\n" in condition or "\r" in condition or "#" in condition:
+caught  witness.py:378  'or "\\r" in condition or' -> 'and "\\r" in condition and'  in  _bracketed: if "\n" in condition or "\r" in condition or "#" in condition:
+caught  witness.py:378  'in' -> 'not in'  in  _bracketed: if "\n" in condition or "\r" in condition or "#" in condition:
+caught  witness.py:378  'in' -> 'not in'  in  _bracketed: if "\n" in condition or "\r" in condition or "#" in condition:
