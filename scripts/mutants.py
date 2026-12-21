@@ -39,7 +39,7 @@ test takes over a minute (scripts/mutants_limit.py) counts as caught: it loops. 
 most half the workers run tests that make Git repositories at once.
 
 Each result is kept in .mutants/results.jsonl as it comes. Started again, a run
-skips every mutant it has a result for, as long as src/ is unchanged; `--retry`
+skips every mutant it has a result for, as long as the file it changed is unchanged; `--retry`
 runs the missed ones again, for a new test, and `--fresh` forgets every result.
 
 A mutant the tests don't catch is printed with its line. One that can't change any
@@ -51,6 +51,7 @@ in .mutants/ until src/ or tests/ change. Needs coverage (`pip install -e ".[dev
 import argparse
 import ast
 import bisect
+import functools
 import hashlib
 import io
 import json
@@ -75,11 +76,6 @@ ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "src" / "flipline"
 STORE = ROOT / ".mutants"
 PYTEST = ["-m", "pytest", "-q", "-p", "no:cacheprovider"]
-
-# These tests make Git hang and stop it with `taskkill /F /T`, which on Windows also
-# ends any process whose long-dead parent had the same process id. Run over and
-# over by mutants, they ended this script itself.
-LEFT_OUT = ("tests/git/test_git_history.py::test_a_timeout_is_kept",)
 
 # Each mutant runs at most this many of the tests that run its line.
 MOST = 40
@@ -417,7 +413,6 @@ def tests_for(
         found = {test for tests in by_line.values() for test in tests if test}
     if not fuzz:
         found = {test for test in found if "fuzz" not in test.split("::")[0]}
-    found = {test for test in found if not test.startswith(LEFT_OUT)}
     return sorted(found, key=lambda test: (times.get(test, 0.0), test))
 
 
@@ -513,12 +508,13 @@ def run_tests(
 class Saved:
     """Each mutant's result, kept in .mutants/ as it comes, so a stopped run can go on.
 
-    A caught mutant counts as caught while src/ is as it was; `--fresh` runs all again.
+    A result counts while the file it changed is as it was, so a change to one file
+    runs only that file's mutants again; `--fresh` runs all again.
     """
 
-    def __init__(self, key: str, fresh: bool, retry: bool) -> None:
+    def __init__(self, settings: str, fresh: bool, retry: bool) -> None:
         self.path = STORE / "results.jsonl"
-        self.key = key
+        self.settings = settings
         self.results: dict[tuple[str, int, str], tuple[int, str]] = {}
         if fresh:
             self.path.unlink(missing_ok=True)
@@ -528,11 +524,18 @@ class Saved:
                 kept = (
                     ("caught", "timeout") if retry else ("caught", "timeout", "missed")
                 )
-                if row["fingerprint"] == key and row["result"] in kept:
+                same = row["fingerprint"] == self.key(row["file"])
+                if same and row["result"] in kept:
                     where = (row["file"], row["start"], row["after"])
                     self.results[where] = (row["tests"], row["result"])
         else:
             STORE.mkdir(exist_ok=True)
+
+    @functools.cache  # noqa: B019 - one Saved for each run
+    def key(self, file: str) -> str:
+        path = PACKAGE / file
+        text = path.read_bytes() if path.is_file() else b""
+        return hashlib.sha256(text).hexdigest() + self.settings
 
     def get(self, mutant: Mutant) -> Outcome | None:
         found = self.results.get((mutant.file, mutant.start, mutant.after))
@@ -541,7 +544,7 @@ class Saved:
     def put(self, outcome: Outcome) -> None:
         m = outcome.mutant
         row = {
-            "fingerprint": self.key,
+            "fingerprint": self.key(m.file),
             "file": m.file,
             "start": m.start,
             "after": m.after,
@@ -648,9 +651,8 @@ def main() -> int:
             with git:
                 return run_mutant(mutant, tests, copies, seconds)
 
-        key = fingerprint(("src",)) + f" most {options.most}" * bool(options.most)
-        key += " fuzz" * options.fuzz
-        saved = Saved(key, fresh=options.fresh, retry=options.retry)
+        settings = f" most {options.most}" * bool(options.most) + " fuzz" * options.fuzz
+        saved = Saved(settings, fresh=options.fresh, retry=options.retry)
         known = {m: saved.get(m) for m in mutants}
         for m, outcome in known.items():
             # A mutant missed by only some of its tests still needs the rest.
