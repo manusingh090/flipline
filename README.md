@@ -20,7 +20,7 @@ DIFFERENT (boundary)
   verified: OK, Python gives True and False
 ```
 
-**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs all 2,492 tests, several files at a time: 3 minutes on a Windows laptop from a fresh clone, installing included. `python3 scripts/test.py --quick` runs the 599 tests that catch the most in 17 s ([more](#five-minute-tour)).
+**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs all 2,519 tests, several files at a time: 3 minutes on a Windows laptop from a fresh clone, installing included. `python3 scripts/test.py --quick` runs the 599 tests that catch the most in 17 s ([more](#five-minute-tour)).
 
 Why the answers can be trusted:
 
@@ -291,7 +291,7 @@ Measured on 19 and 20 December 2026; each number's command, and the tables, are 
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 scripts/test.py --all`, in 20 parts): no wrong answer after the one fixed as row 121. CI runs one part, 7,500 pairs, on every push to `main`.
 - **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 351 `DIFFERENT` answers, 139 of them found by trying values (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,492 tests take 2 to 3 minutes in CI, and 3 minutes with `python3 scripts/test.py` on a Windows laptop from a fresh clone.
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,519 tests take 2 to 3 minutes in CI, and 3 minutes with `python3 scripts/test.py` on a Windows laptop from a fresh clone.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the three tests with a time limit, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
 - **Mutants:** 1,389 of 1,639 caught, 2 that can't change an answer, 248 missed (`python3 scripts/mutants.py --out docs/mutants.txt`). Each mutant ran up to 40 of the tests that run its line, those that caught other mutants of its file first, without the random fuzz runs; one outside any function ran every test of its module. [docs/mutants.txt](docs/mutants.txt) has every mutant and what became of it.
