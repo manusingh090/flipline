@@ -513,6 +513,30 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "_, findings = _search(pair, {**lists, key: whole}, 1)",
         "'1' -> '2'",
     ): "the note shows only the first witness, the simplest either way",
+    (
+        "parse.py",
+        "Use",
+        "repr=False,",
+        "'False' -> 'True'",
+    ): "a Use is never printed in an answer",
+    (
+        "parse.py",
+        "Use",
+        "compare=False,",
+        "'False' -> 'True'",
+    ): "Flipline never compares or hashes a Use or a Node that holds one",
+    (
+        "match.py",
+        "_clear_best",
+        "if limit < MIN_RATIO > first:  # both under it",
+        "'<' -> '<='",
+    ): "a limit is 2s/t + 1e-9, which is never exactly 0.6 for a text under 5 MB",
+    (
+        "history.py",
+        "Repository.file_history",
+        "continue",
+        "'continue' -> 'break'",
+    ): "the -z output has an empty field only at its end",
 }
 
 
@@ -737,7 +761,10 @@ def map_one(test_file: str, folder: Path) -> Path:
     data = folder / (test_file.replace("/", "_") + ".coverage")
     env = {
         **os.environ,
-        "PYTHONPATH": os.pathsep.join([str(ROOT / "src"), str(ROOT / "scripts")]),
+        # The folder first: its sitecustomize.py maps the Pythons a test starts.
+        "PYTHONPATH": os.pathsep.join(
+            [str(folder), str(ROOT / "src"), str(ROOT / "scripts")]
+        ),
         "PYTHONDONTWRITEBYTECODE": "1",
         "MUTANTS_DATA": str(data),
     }
@@ -778,18 +805,26 @@ def line_map(jobs: int) -> tuple[dict[str, dict[int, list[str]]], dict[str, floa
     lines: dict[str, dict[int, set[str]]] = {}
     times: dict[str, float] = {}
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(jobs) as pool:
+        from mutants_map import CHILD
+
+        (Path(folder) / "sitecustomize.py").write_text(CHILD, encoding="utf-8")
         files = test_files()
         for data in pool.map(lambda f: map_one(f, Path(folder)), files):
             if not data.exists():
                 continue
             times.update(json.loads(Path(str(data) + ".times").read_text("utf-8")))
-            measured = coverage.CoverageData(basename=str(data))
-            measured.read()
-            for name in measured.measured_files():
-                file = Path(name).resolve().relative_to(PACKAGE).as_posix()
-                by_line = lines.setdefault(file, {})
-                for number, tests in measured.contexts_by_lineno(name).items():
-                    by_line.setdefault(number, set()).update(tests)
+            # The file of the test process, then one for each Python a test started.
+            for found in [data, *Path(folder).glob(f"{data.name}.child.*")]:
+                measured = coverage.CoverageData(basename=str(found))
+                measured.read()
+                for name in measured.measured_files():
+                    path = Path(name).resolve()
+                    if not path.is_relative_to(PACKAGE):
+                        continue  # a copy of Flipline that a test made
+                    file = path.relative_to(PACKAGE).as_posix()
+                    by_line = lines.setdefault(file, {})
+                    for number, tests in measured.contexts_by_lineno(name).items():
+                        by_line.setdefault(number, set()).update(tests)
     print(f"mapped lines to tests in {time.perf_counter() - started:.0f} s", flush=True)
     result = {
         file: {n: sorted(tests) for n, tests in by_line.items()}
@@ -870,9 +905,12 @@ def run_mutant(
             file.write_text(original, encoding="utf-8")
     finally:
         copies.put(source)
-    # 2: a test module could not even be imported with the mutant in place.
+    # 2: a test module could not even be imported with the mutant in place; with -x,
+    # pytest says so with 4.
     results = {-1: "timeout", 124: "timeout", 0: "missed", 1: "caught", 2: "caught"}
     result = results.get(code, "error")
+    if code == 4 and "ERROR collecting" in output:
+        result = "caught"
     if result == "error":
         STORE.mkdir(exist_ok=True)
         with (STORE / "errors.log").open("a", encoding="utf-8") as log:
