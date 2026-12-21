@@ -5,7 +5,7 @@
 # caught: a test failed. loops: a test ran over a minute.
 # MISSED: every test it ran passed.
 # same: gives the same answers as the real code (reason in brackets).
-# 1400 of 1656 mutants caught, 2 give the same answers, 254 missed.
+# 1550 of 1656 mutants caught, 69 give the same answers, 37 missed.
 caught  __main__.py:13  '130' -> '131'  in  main: return 130  # errors.EXIT_INTERRUPTED, which may not be imported yet
 caught  blame.py:31  '2000' -> '2001'  in  module: MAX_COMMITS: Final = 2000
 caught  blame.py:75  '!=' -> '=='  in  Blame.flips: newer.outcome != older.outcome
@@ -165,7 +165,7 @@ caught  case.py:101  '1' -> '2'  in  _top_level: depth += 1
 caught  case.py:102  'char in ")]}"' -> 'not (char in ")]}")'  in  _top_level: elif char in ")]}":
 caught  case.py:102  'in' -> 'not in'  in  _top_level: elif char in ")]}":
 caught  case.py:103  '1' -> '2'  in  _top_level: depth -= 1
-loops   case.py:104  'char == wanted and depth == 0' -> 'not (char == wanted and depth == 0)'  in  _top_level: elif char == wanted and depth == 0:
+caught  case.py:104  'char == wanted and depth == 0' -> 'not (char == wanted and depth == 0)'  in  _top_level: elif char == wanted and depth == 0:
 caught  case.py:104  '==' -> '!='  in  _top_level: elif char == wanted and depth == 0:
 caught  case.py:104  'and' -> 'or'  in  _top_level: elif char == wanted and depth == 0:
 caught  case.py:104  '==' -> '!='  in  _top_level: elif char == wanted and depth == 0:
@@ -211,7 +211,7 @@ caught  case.py:229  'not in' -> 'in'  in  check_used: if name not in used:
 caught  case.py:242  'waiting' -> 'not (waiting)'  in  missing_names: while waiting:
 caught  case.py:244  'isinstance(node, ast.expr) and is_unknown_call(node)' -> 'not (isinstance(node, ast.expr) and is_unknown_call(node))'  in  missing_names: if isinstance(node, ast.expr) and is_unknown_call(node):
 caught  case.py:244  'and' -> 'or'  in  missing_names: if isinstance(node, ast.expr) and is_unknown_call(node):
-MISSED  case.py:245  'continue' -> 'break'  in  missing_names: continue
+caught  case.py:245  'continue' -> 'break'  in  missing_names: continue
 caught  case.py:246  'isinstance(node, ast.Name) and node.id not in needed' -> 'not (isinstance(node, ast.Name) and node.id not in needed)'  in  missing_names: if isinstance(node, ast.Name) and node.id not in needed:
 caught  case.py:246  'and' -> 'or'  in  missing_names: if isinstance(node, ast.Name) and node.id not in needed:
 caught  case.py:246  'not in' -> 'in'  in  missing_names: if isinstance(node, ast.Name) and node.id not in needed:
@@ -241,8 +241,8 @@ caught  cli.py:75  'and' -> 'or'  in  _run_check: if emit_to is not None and ver
 caught  cli.py:77  'args.json' -> 'not (args.json)'  in  _run_check: if args.json:
 caught  cli.py:81  'not ' -> ''  in  _run_check: if not verified:
 caught  cli.py:81  'not verified' -> 'not (not verified)'  in  _run_check: if not verified:
-MISSED  cli.py:83  'emitted is not None' -> 'not (emitted is not None)'  in  _run_check: if emitted is not None:
-MISSED  cli.py:83  'is not' -> 'is'  in  _run_check: if emitted is not None:
+caught  cli.py:83  'emitted is not None' -> 'not (emitted is not None)'  in  _run_check: if emitted is not None:
+caught  cli.py:83  'is not' -> 'is'  in  _run_check: if emitted is not None:
 caught  cli.py:90  'verdict.kind != "DIFFERENT"' -> 'not (verdict.kind != "DIFFERENT")'  in  _emit: if verdict.kind != "DIFFERENT":
 caught  cli.py:90  '!=' -> '=='  in  _emit: if verdict.kind != "DIFFERENT":
 caught  cli.py:105  'args.json and args.format == "github"' -> 'not (args.json and args.format == "github")'  in  _run_diff: if args.json and args.format == "github":
@@ -266,7 +266,7 @@ caught  cli.py:240  'False' -> 'True'  in  _add_blame: allow_abbrev=False,
 caught  cli.py:251  'True' -> 'False'  in  _add_blame: required=True,
 caught  cli.py:271  'False' -> 'True'  in  _build_parser: allow_abbrev=False,
 caught  cli.py:276  'True' -> 'False'  in  _build_parser: commands = parser.add_subparsers(dest="command", metavar="COMMAND", required=True)
-MISSED  cli.py:286  'False' -> 'True'  in  main: debug = False
+caught  cli.py:286  'False' -> 'True'  in  main: debug = False
 caught  cli.py:288  'in' -> 'not in'  in  main: as_json = "--json" in (sys.argv[1:] if argv is None else argv)
 caught  cli.py:288  '1' -> '2'  in  main: as_json = "--json" in (sys.argv[1:] if argv is None else argv)
 caught  cli.py:288  'argv is None' -> 'not (argv is None)'  in  main: as_json = "--json" in (sys.argv[1:] if argv is None else argv)
@@ -278,15 +278,15 @@ caught  cli.py:305  'and' -> 'or'  in  main: if debug and code == EXIT_INTERNAL:
 caught  cli.py:305  '==' -> '!='  in  main: if debug and code == EXIT_INTERNAL:
 caught  cli.py:309  'as_json' -> 'not (as_json)'  in  main: if as_json:
 caught  compare.py:21  '20_000' -> '20001'  in  module: SHORT_SEARCH: Final = 20_000
-MISSED  compare.py:23  '50_000' -> '50001'  in  module: LONGEST_LIST: Final = 50_000
-MISSED  compare.py:31  '200_000' -> '200001'  in  module: def check(old: str, new: str, budget: int = 200_000, max_witnesses: int = 1) -> Verdict:
+caught  compare.py:23  '50_000' -> '50001'  in  module: LONGEST_LIST: Final = 50_000
+caught  compare.py:31  '200_000' -> '200001'  in  module: def check(old: str, new: str, budget: int = 200_000, max_witnesses: int = 1) -> Verdict:
 caught  compare.py:31  '1' -> '2'  in  module: def check(old: str, new: str, budget: int = 200_000, max_witnesses: int = 1) -> Verdict:
 caught  compare.py:57  'total > budget' -> 'not (total > budget)'  in  _check_pair: if total > budget:
-MISSED  compare.py:57  '>' -> '>='  in  _check_pair: if total > budget:
+caught  compare.py:57  '>' -> '>='  in  _check_pair: if total > budget:
 caught  compare.py:60  'ast.dump(pair.old.tree) == ast.dump(pair.new.tree)' -> 'not (ast.dump(pair.old.tree) == ast.dump(pair.new.tree))'  in  _check_pair: if ast.dump(pair.old.tree) == ast.dump(pair.new.tree):
 caught  compare.py:60  '==' -> '!='  in  _check_pair: if ast.dump(pair.old.tree) == ast.dump(pair.new.tree):
 caught  compare.py:64  'max(lengths) > min(LONGEST_LIST, budget)' -> 'not (max(lengths) > min(LONGEST_LIST, budget))'  in  _check_pair: if max(lengths) > min(LONGEST_LIST, budget):
-MISSED  compare.py:64  '>' -> '>='  in  _check_pair: if max(lengths) > min(LONGEST_LIST, budget):
+caught  compare.py:64  '>' -> '>='  in  _check_pair: if max(lengths) > min(LONGEST_LIST, budget):
 caught  compare.py:71  'not ' -> ''  in  _check_pair: if not findings.count:
 caught  compare.py:71  'not findings.count' -> 'not (not findings.count)'  in  _check_pair: if not findings.count:
 caught  compare.py:72  'limit is not None' -> 'not (limit is not None)'  in  _check_pair: if limit is not None:
@@ -324,9 +324,9 @@ caught  compare.py:187  'all(use.kind == "truth" for use in unknown.uses)' -> 'n
 caught  compare.py:187  '==' -> '!='  in  _assumption: if all(use.kind == "truth" for use in unknown.uses):
 caught  compare.py:196  'not ' -> ''  in  _whole_number_notes: if not _compared_only_with_ints(unknown):
 caught  compare.py:196  'not _compared_only_with_ints(unknown)' -> 'not (not _compared_only_with_ints(unknown))'  in  _whole_number_notes: if not _compared_only_with_ints(unknown):
-MISSED  compare.py:197  'continue' -> 'break'  in  _whole_number_notes: continue
+caught  compare.py:197  'continue' -> 'break'  in  _whole_number_notes: continue
 caught  compare.py:198  'is' -> 'is not'  in  _whole_number_notes: whole = [value for value in lists[key] if type(value.py) is int]
-MISSED  compare.py:199  '1' -> '2'  in  _whole_number_notes: _, findings = _search(pair, {**lists, key: whole}, 1)
+same    compare.py:199  '1' -> '2'  in  _whole_number_notes: _, findings = _search(pair, {**lists, key: whole}, 1)  (the note shows only the first witness, the simplest either way)
 caught  compare.py:201  'not ' -> ''  in  _whole_number_notes: if not findings.count:
 caught  compare.py:201  'not findings.count' -> 'not (not findings.count)'  in  _whole_number_notes: if not findings.count:
 caught  compare.py:212  'in' -> 'not in'  in  _compared_only_with_ints: use.kind in ("order", "equality")
@@ -373,7 +373,7 @@ caught  diff.py:86  'is not' -> 'is'  in  verified: if item.verdict is not None 
 caught  diff.py:93  'or change.old_path or' -> 'and change.old_path and'  in  _file_items: path = change.new_path or change.old_path or ""
 caught  diff.py:95  'blob' -> 'not (blob)'  in  _file_items: repository.show(blob) if blob else b""
 caught  diff.py:98  'any(len(data) > MAX_FILE_SIZE for data in sides)' -> 'not (any(len(data) > MAX_FILE_SIZE for data in sides))'  in  _file_items: if any(len(data) > MAX_FILE_SIZE for data in sides):
-MISSED  diff.py:98  '>' -> '>='  in  _file_items: if any(len(data) > MAX_FILE_SIZE for data in sides):
+caught  diff.py:98  '>' -> '>='  in  _file_items: if any(len(data) > MAX_FILE_SIZE for data in sides):
 caught  diff.py:103  'name' -> 'not (name)'  in  _file_items: sources.append(read(data) if name else _NOTHING)
 caught  diff.py:112  'not in' -> 'in'  in  _file_items: for function in [*new_groups, *(f for f in old_groups if f not in new_groups)]:
 caught  diff.py:126  '!=' -> '=='  in  _function_items: if before.text != after.text
@@ -393,10 +393,10 @@ caught  diff.py:173  'item.kind == "removed"' -> 'not (item.kind == "removed")' 
 caught  diff.py:173  '==' -> '!='  in  diff_lines: if item.kind == "removed":
 caught  diff.py:176  'item.kind == "pair" and item.verdict is not None' -> 'not (item.kind == "pair" and item.verdict is not None)'  in  diff_lines: if item.kind == "pair" and item.verdict is not None:
 caught  diff.py:176  '==' -> '!='  in  diff_lines: if item.kind == "pair" and item.verdict is not None:
-MISSED  diff.py:176  'and' -> 'or'  in  diff_lines: if item.kind == "pair" and item.verdict is not None:
+same    diff.py:176  'and' -> 'or'  in  diff_lines: if item.kind == "pair" and item.verdict is not None:  (every pair has a verdict, and no other item has one)
 caught  diff.py:176  'is not' -> 'is'  in  diff_lines: if item.kind == "pair" and item.verdict is not None:
 caught  diff.py:177  'is not' -> 'is'  in  diff_lines: assert item.old is not None and item.new is not None
-MISSED  diff.py:177  'and' -> 'or'  in  diff_lines: assert item.old is not None and item.new is not None
+same    diff.py:177  'and' -> 'or'  in  diff_lines: assert item.old is not None and item.new is not None  (every pair has both texts, so the assert never fails either way)
 caught  diff.py:177  'is not' -> 'is'  in  diff_lines: assert item.old is not None and item.new is not None
 caught  diff.py:182  'not ' -> ''  in  diff_lines: f"  {line}" for line in shown if not line.startswith("  replay: ")
 caught  diff.py:184  'item.kind == "unknown"' -> 'not (item.kind == "unknown")'  in  diff_lines: elif item.kind == "unknown":
@@ -408,7 +408,7 @@ caught  diff.py:199  'kind == "DIFFERENT"' -> 'not (kind == "DIFFERENT")'  in  g
 caught  diff.py:199  '==' -> '!='  in  github_lines: command = "warning" if kind == "DIFFERENT" else "notice"
 caught  diff.py:201  'item.line is not None and item.kind != "skipped"' -> 'not (item.line is not None and item.kind != "skipped")'  in  github_lines: if item.line is not None and item.kind != "skipped":
 caught  diff.py:201  'is not' -> 'is'  in  github_lines: if item.line is not None and item.kind != "skipped":
-MISSED  diff.py:201  'and' -> 'or'  in  github_lines: if item.line is not None and item.kind != "skipped":
+caught  diff.py:201  'and' -> 'or'  in  github_lines: if item.line is not None and item.kind != "skipped":
 caught  diff.py:201  '!=' -> '=='  in  github_lines: if item.line is not None and item.kind != "skipped":
 caught  diff.py:210  'item.kind == "skipped"' -> 'not (item.kind == "skipped")'  in  _finding: if item.kind == "skipped":
 caught  diff.py:210  '==' -> '!='  in  _finding: if item.kind == "skipped":
@@ -448,12 +448,12 @@ caught  emit.py:52  '_is_builtin_error(outcome.type_name)' -> 'not (_is_builtin_
 caught  emit.py:62  'and' -> 'or'  in  _is_builtin_error: return isinstance(found, type) and issubclass(found, BaseException)
 caught  enumerate.py:23  'any(not values for values in lists)' -> 'not (any(not values for values in lists))'  in  cases: if any(not values for values in lists):
 caught  enumerate.py:23  'not ' -> ''  in  cases: if any(not values for values in lists):
-MISSED  enumerate.py:26  '0' -> '1'  in  cases: rank = sum(values[0].rank for values in lists)
-MISSED  enumerate.py:27  '0' -> '1'  in  cases: tie = sum(found[0] * weight for found, weight in zip(places, weights))
+caught  enumerate.py:26  '0' -> '1'  in  cases: rank = sum(values[0].rank for values in lists)
+caught  enumerate.py:27  '0' -> '1'  in  cases: tie = sum(found[0] * weight for found, weight in zip(places, weights))
 caught  enumerate.py:30  '0' -> '1'  in  cases: start = (0,) * len(lists)
-MISSED  enumerate.py:31  '1' -> '2'  in  cases: waiting: list[tuple[int, int, tuple[int, ...], int]] = [(rank, tie, start, -1)]
+same    enumerate.py:31  '1' -> '2'  in  cases: waiting: list[tuple[int, int, tuple[int, ...], int]] = [(rank, tie, start, -1)]  (any negative place means none moved: it is only compared with 0 and raised to 0)
 caught  enumerate.py:32  'waiting' -> 'not (waiting)'  in  cases: while waiting:
-loops   enumerate.py:35  'moved >= 0' -> 'not (moved >= 0)'  in  cases: if moved >= 0:
+caught  enumerate.py:35  'moved >= 0' -> 'not (moved >= 0)'  in  cases: if moved >= 0:
 loops   enumerate.py:35  '>=' -> '>'  in  cases: if moved >= 0:
 loops   enumerate.py:35  '0' -> '1'  in  cases: if moved >= 0:
 caught  enumerate.py:36  '+' -> '-'  in  cases: indices = (*parent[:moved], parent[moved] + 1, *parent[moved + 1 :])
@@ -475,7 +475,7 @@ caught  enumerate.py:49  '1' -> '2'  in  cases: tie + (found[index + 1] - found[
 caught  enumerate.py:49  '-' -> '+'  in  cases: tie + (found[index + 1] - found[index]) * weights[place],
 caught  enumerate.py:66  '+' -> '-'  in  _tie_digits: prod(len(values) for values in lists[i + 1 :]) for i in range(len(lists))
 caught  enumerate.py:66  '1' -> '2'  in  _tie_digits: prod(len(values) for values in lists[i + 1 :]) for i in range(len(lists))
-MISSED  enumerate.py:73  '0' -> '1'  in  _places_by_replay: places = [0] * len(values)
+same    enumerate.py:73  '0' -> '1'  in  _places_by_replay: places = [0] * len(values)  (every entry is set in the loop that follows)
 caught  errors.py:5  '64' -> '65'  in  module: EXIT_INPUT: Final = 64
 caught  errors.py:6  '66' -> '67'  in  module: EXIT_GIT_OR_FILE: Final = 66
 caught  errors.py:7  '70' -> '71'  in  module: EXIT_INTERNAL: Final = 70
@@ -509,7 +509,7 @@ caught  evaluate.py:109  'and' -> 'or'  in  unknown_calls: if isinstance(tree, a
 caught  evaluate.py:144  'key is not None' -> 'not (key is not None)'  in  _Values.of: if key is not None:
 caught  evaluate.py:144  'is not' -> 'is'  in  _Values.of: if key is not None:
 caught  evaluate.py:164  'self.of(test)' -> 'not (self.of(test))'  in  _Values.of: return self.of(body) if self.of(test) else self.of(orelse)
-MISSED  evaluate.py:174  'True' -> 'False'  in  _Values.comparison: result: object = True
+same    evaluate.py:174  'True' -> 'False'  in  _Values.comparison: result: object = True  (a comparison has at least one step, which sets result)
 caught  evaluate.py:178  'not ' -> ''  in  _Values.comparison: if not result:
 caught  evaluate.py:178  'not result' -> 'not (not result)'  in  _Values.comparison: if not result:
 caught  evaluate.py:179  'break' -> 'continue'  in  _Values.comparison: break
@@ -524,7 +524,7 @@ caught  evaluate.py:228  'len(elements) <= _STACK_LIMIT' -> 'not (len(elements) 
 caught  evaluate.py:228  '<=' -> '<'  in  _Values.set_of: if len(elements) <= _STACK_LIMIT:
 caught  evaluate.py:239  'key is None' -> 'not (key is None)'  in  _Values.dictionary: if key is None:
 caught  evaluate.py:239  'is' -> 'is not'  in  _Values.dictionary: if key is None:
-MISSED  evaluate.py:243  'continue' -> 'break'  in  _Values.dictionary: continue
+caught  evaluate.py:243  'continue' -> 'break'  in  _Values.dictionary: continue
 caught  evaluate.py:245  '2' -> '3'  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
 caught  evaluate.py:245  '2 * (len(waiting) - 1) > _STACK_LIMIT' -> 'not (2 * (len(waiting) - 1) > _STACK_LIMIT)'  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
 caught  evaluate.py:245  '-' -> '+'  in  _Values.dictionary: if 2 * (len(waiting) - 1) > _STACK_LIMIT:
@@ -533,11 +533,11 @@ caught  evaluate.py:245  '>' -> '>='  in  _Values.dictionary: if 2 * (len(waitin
 caught  evaluate.py:255  '2' -> '3'  in  _Values.add_items: result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
 caught  evaluate.py:255  '2 * len(items) > _STACK_LIMIT' -> 'not (2 * len(items) > _STACK_LIMIT)'  in  _Values.add_items: result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
 caught  evaluate.py:255  '>' -> '>='  in  _Values.add_items: result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
-MISSED  evaluate.py:267  '0' -> '1'  in  _Literals.__init__: self.size = 0
+caught  evaluate.py:267  '0' -> '1'  in  _Literals.__init__: self.size = 0
 caught  evaluate.py:271  'isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple))' -> 'not (isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple)))'  in  _Literals.of: if isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple)):
 caught  evaluate.py:271  'and' -> 'or'  in  _Literals.of: if isinstance(node, ast.BinOp) and isinstance(value, (str, bytes, list, tuple)):
 caught  evaluate.py:273  'self.size > MAX_RESULT_SIZE' -> 'not (self.size > MAX_RESULT_SIZE)'  in  _Literals.of: if self.size > MAX_RESULT_SIZE:
-MISSED  evaluate.py:273  '>' -> '>='  in  _Literals.of: if self.size > MAX_RESULT_SIZE:
+caught  evaluate.py:273  '>' -> '>='  in  _Literals.of: if self.size > MAX_RESULT_SIZE:
 caught  evaluate.py:286  'is_huge(op, left, right)' -> 'not (is_huge(op, left, right))'  in  _binary: if is_huge(op, left, right):
 caught  history.py:61  'False' -> 'True'  in  Change: old_blob: str | None = field(default=None, compare=False)
 caught  history.py:62  'False' -> 'True'  in  Change: new_blob: str | None = field(default=None, compare=False)
@@ -550,19 +550,19 @@ caught  history.py:74  '>' -> '>='  in  timeout_seconds: if not (math.isfinite(s
 caught  history.py:74  '0' -> '1'  in  timeout_seconds: if not (math.isfinite(seconds) and seconds > 0):
 caught  history.py:85  'os.name == "nt"' -> 'not (os.name == "nt")'  in  git_program: name = "git.exe" if os.name == "nt" else "git"
 caught  history.py:85  '==' -> '!='  in  git_program: name = "git.exe" if os.name == "nt" else "git"
-MISSED  history.py:89  'and' -> 'or'  in  git_program: usable = os.path.isfile(program) and os.access(program, os.X_OK)
+caught  history.py:89  'and' -> 'or'  in  git_program: usable = os.path.isfile(program) and os.access(program, os.X_OK)
 caught  history.py:90  'os.path.isabs(folder) and usable' -> 'not (os.path.isabs(folder) and usable)'  in  git_program: if os.path.isabs(folder) and usable:
 caught  history.py:90  'and' -> 'or'  in  git_program: if os.path.isabs(folder) and usable:
 caught  history.py:104  'top is None and self._try("rev-parse", "--git-dir") is None' -> 'not (top is None and self._try("rev-parse", "--git-dir") is None)'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
 caught  history.py:104  'is' -> 'is not'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
-MISSED  history.py:104  'and' -> 'or'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
+caught  history.py:104  'and' -> 'or'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
 caught  history.py:104  'is' -> 'is not'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
 caught  history.py:106  'top' -> 'not (top)'  in  Repository.__init__: if top:
 caught  history.py:112  'done.returncode != 0' -> 'not (done.returncode != 0)'  in  Repository.run: if done.returncode != 0:
 caught  history.py:112  '!=' -> '=='  in  Repository.run: if done.returncode != 0:
 caught  history.py:112  '0' -> '1'  in  Repository.run: if done.returncode != 0:
-MISSED  history.py:114  '1' -> '2'  in  Repository.run: detail = message[-1] if message else f"exit {done.returncode}"
-MISSED  history.py:114  'message' -> 'not (message)'  in  Repository.run: detail = message[-1] if message else f"exit {done.returncode}"
+caught  history.py:114  '1' -> '2'  in  Repository.run: detail = message[-1] if message else f"exit {done.returncode}"
+caught  history.py:114  'message' -> 'not (message)'  in  Repository.run: detail = message[-1] if message else f"exit {done.returncode}"
 caught  history.py:121  'done.returncode != 0' -> 'not (done.returncode != 0)'  in  Repository.prefix: if done.returncode != 0:
 caught  history.py:121  '!=' -> '=='  in  Repository.prefix: if done.returncode != 0:
 caught  history.py:121  '0' -> '1'  in  Repository.prefix: if done.returncode != 0:
@@ -570,13 +570,13 @@ caught  history.py:127  'done.returncode == 0' -> 'not (done.returncode == 0)'  
 caught  history.py:127  '==' -> '!='  in  Repository._try: return done.stdout if done.returncode == 0 else None
 caught  history.py:127  '0' -> '1'  in  Repository._try: return done.stdout if done.returncode == 0 else None
 caught  history.py:132  'or' -> 'and'  in  Repository._call: command = [self.program, "-C", folder or self.path, *_SETTINGS, *args]
-MISSED  history.py:133  'not in' -> 'in'  in  Repository._call: env = {k: v for k, v in os.environ.items() if k not in _OTHER_REPOSITORY}
+caught  history.py:133  'not in' -> 'in'  in  Repository._call: env = {k: v for k, v in os.environ.items() if k not in _OTHER_REPOSITORY}
 caught  history.py:164  '==' -> '!='  in  Repository.is_shallow: return self.run("rev-parse", "--is-shallow-repository").strip() == b"true"
 caught  history.py:170  '+' -> '-'  in  Repository.commit: target = revision + "^{commit}"
 caught  history.py:174  'or' -> 'and'  in  Repository.commit: full = (found or b"").decode().strip()
 caught  history.py:176  'not ' -> ''  in  Repository.commit: if not _HASH.fullmatch(full):
 caught  history.py:176  'not _HASH.fullmatch(full)' -> 'not (not _HASH.fullmatch(full))'  in  Repository.commit: if not _HASH.fullmatch(full):
-MISSED  history.py:183  '1' -> '2'  in  Repository.first_parent: header = self.run("cat-file", "commit", commit.full).split(b"\n\n", 1)[0]
+same    history.py:183  '1' -> '2'  in  Repository.first_parent: header = self.run("cat-file", "commit", commit.full).split(b"\n\n", 1)[0]  (the first part is the same however many times the rest is split)
 caught  history.py:183  '0' -> '1'  in  Repository.first_parent: header = self.run("cat-file", "commit", commit.full).split(b"\n\n", 1)[0]
 caught  history.py:185  '1' -> '2'  in  Repository.first_parent: line.split()[1].decode()
 caught  history.py:189  'not ' -> ''  in  Repository.first_parent: if not parents:
@@ -588,8 +588,8 @@ caught  history.py:191  'is' -> 'is not'  in  Repository.first_parent: if self._
 caught  history.py:196  '0' -> '1'  in  Repository.first_parent: return self.commit(parents[0])
 caught  history.py:210  'not ' -> ''  in  Repository.changed_files: if not line:
 caught  history.py:210  'not line' -> 'not (not line)'  in  Repository.changed_files: if not line:
-MISSED  history.py:211  'break' -> 'continue'  in  Repository.changed_files: break
-MISSED  history.py:212  '1' -> '2'  in  Repository.changed_files: old_mode, new_mode, old_blob, new_blob, status = line[1:].split(" ")
+same    history.py:211  'break' -> 'continue'  in  Repository.changed_files: break  (the -z output has an empty field only at its end)
+caught  history.py:212  '1' -> '2'  in  Repository.changed_files: old_mode, new_mode, old_blob, new_blob, status = line[1:].split(" ")
 caught  history.py:214  'status[0] in "RC"' -> 'not (status[0] in "RC")'  in  Repository.changed_files: if status[0] in "RC":
 caught  history.py:214  '0' -> '1'  in  Repository.changed_files: if status[0] in "RC":
 caught  history.py:214  'in' -> 'not in'  in  Repository.changed_files: if status[0] in "RC":
@@ -620,8 +620,8 @@ caught  history.py:274  '0' -> '1'  in  Repository.file_history: if status[0] in
 caught  history.py:274  'in' -> 'not in'  in  Repository.file_history: if status[0] in "RC":
 caught  history.py:277  '0' -> '1'  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
 caught  history.py:277  '==' -> '!='  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
-MISSED  history.py:277  'or' -> 'and'  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
-MISSED  history.py:277  '<=' -> '<'  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
+same    history.py:277  'or' -> 'and'  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB  (Git lists a blob of zeros exactly for a deleted file)
+same    history.py:277  '<=' -> '<'  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB  (Git lists a blob of zeros exactly for a deleted file, and no blob is empty)
 caught  history.py:278  'gone' -> 'not (gone)'  in  Repository.file_history: versions.append(Version(commit, changed, None if gone else blob))
 caught  history.py:280  'commit is not None' -> 'not (commit is not None)'  in  Repository.file_history: if commit is not None:
 caught  history.py:280  'is not' -> 'is'  in  Repository.file_history: if commit is not None:
@@ -631,12 +631,12 @@ caught  history.py:297  'job is not None' -> 'not (job is not None)'  in  _stop:
 caught  history.py:297  'is not' -> 'is'  in  _stop: if job is not None:
 caught  history.py:303  'sys.platform == "win32"' -> 'not (sys.platform == "win32")'  in  module: if sys.platform == "win32":
 caught  history.py:303  '==' -> '!='  in  module: if sys.platform == "win32":
-MISSED  history.py:310  'True' -> 'False'  in  module: _KERNEL32: Final = ctypes.WinDLL("kernel32", use_last_error=True)
+same    history.py:310  'True' -> 'False'  in  module: _KERNEL32: Final = ctypes.WinDLL("kernel32", use_last_error=True)  (ctypes.get_last_error is never read)
 caught  history.py:322  '0x00000004' -> '5'  in  module: _START_FLAGS: Final = 0x00000004
-MISSED  history.py:324  '0x0100' -> '257'  in  module: _ACCESS: Final = 0x0100 | 0x0001 | 0x0800
+same    history.py:324  '0x0100' -> '257'  in  module: _ACCESS: Final = 0x0100 | 0x0001 | 0x0800  (257 is 0x0100 | 0x0001, and 0x0001 is in the mask already)
 caught  history.py:324  '0x0001' -> '2'  in  module: _ACCESS: Final = 0x0100 | 0x0001 | 0x0800
-MISSED  history.py:324  '0x0800' -> '2049'  in  module: _ACCESS: Final = 0x0100 | 0x0001 | 0x0800
-MISSED  history.py:331  'False' -> 'True'  in  _hold: process = _KERNEL32.OpenProcess(_ACCESS, False, pid)
+same    history.py:324  '0x0800' -> '2049'  in  module: _ACCESS: Final = 0x0100 | 0x0001 | 0x0800  (2049 is 0x0800 | 0x0001, and 0x0001 is in the mask already)
+same    history.py:331  'False' -> 'True'  in  _hold: process = _KERNEL32.OpenProcess(_ACCESS, False, pid)  (the handle is closed before Flipline starts another process)
 caught  history.py:332  'not ' -> ''  in  _hold: if not process:
 caught  history.py:332  'not process' -> 'not (not process)'  in  _hold: if not process:
 caught  history.py:335  'and' -> 'or'  in  _hold: held = bool(job) and bool(_KERNEL32.AssignProcessToJobObject(job, process))
@@ -644,9 +644,9 @@ caught  history.py:338  'job and not held' -> 'not (job and not held)'  in  _hol
 caught  history.py:338  'and' -> 'or'  in  _hold: if job and not held:
 caught  history.py:338  'not ' -> ''  in  _hold: if job and not held:
 caught  history.py:340  'held' -> 'not (held)'  in  _hold: return int(job) if held else None
-MISSED  history.py:343  '1' -> '2'  in  _end_job: _KERNEL32.TerminateJobObject(job, 1)
-MISSED  history.py:348  'job is not None' -> 'not (job is not None)'  in  _close_job: if job is not None:
-MISSED  history.py:348  'is not' -> 'is'  in  _close_job: if job is not None:
+same    history.py:343  '1' -> '2'  in  _end_job: _KERNEL32.TerminateJobObject(job, 1)  (the exit code of a Git that is ended is never read: the timeout is reported)
+same    history.py:348  'job is not None' -> 'not (job is not None)'  in  _close_job: if job is not None:  (closing a job only frees a handle; nothing in it ends, so no answer changes)
+same    history.py:348  'is not' -> 'is'  in  _close_job: if job is not None:  (closing a job only frees a handle; nothing in it ends, so no answer changes)
 MISSED  history.py:353  '0' -> '1'  in  module: _START_FLAGS: Final = 0
 caught  history.py:367  '!=' -> '=='  in  _is_file: return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
 caught  history.py:367  'and' -> 'or'  in  _is_file: return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
@@ -657,8 +657,8 @@ caught  limits.py:13  '200' -> '201'  in  module: MAX_DEPTH: Final = 200
 caught  limits.py:15  '4_300' -> '4301'  in  module: MAX_DIGITS: Final = 4_300
 caught  limits.py:45  'len(source) > MAX_LENGTH' -> 'not (len(source) > MAX_LENGTH)'  in  checked_tree: if len(source) > MAX_LENGTH:
 caught  limits.py:45  '>' -> '>='  in  checked_tree: if len(source) > MAX_LENGTH:
-MISSED  limits.py:46  '1' -> '2'  in  checked_tree: raise Unsupported("input too long", source, 1, 1)
-MISSED  limits.py:46  '1' -> '2'  in  checked_tree: raise Unsupported("input too long", source, 1, 1)
+caught  limits.py:46  '1' -> '2'  in  checked_tree: raise Unsupported("input too long", source, 1, 1)
+caught  limits.py:46  '1' -> '2'  in  checked_tree: raise Unsupported("input too long", source, 1, 1)
 caught  limits.py:55  '"\\0" in source' -> 'not ("\\0" in source)'  in  _check_characters: if "\0" in source:
 caught  limits.py:55  'in' -> 'not in'  in  _check_characters: if "\0" in source:
 caught  limits.py:62  'not ' -> ''  in  _check_characters: if not source.strip():
@@ -670,12 +670,12 @@ caught  limits.py:68  '+' -> '-'  in  _line_and_column: return len(lines), len(l
 caught  limits.py:68  '1' -> '2'  in  _line_and_column: return len(lines), len(lines[-1]) + 1
 caught  limits.py:78  '-' -> '+'  in  _syntax_tree: indent = len(source) - len(stripped)
 caught  limits.py:83  '+' -> '-'  in  _syntax_tree: tree = ast.parse(stripped + "\n", mode="eval").body
-MISSED  limits.py:86  '1' -> '2'  in  _syntax_tree: raise Unsupported(TOO_DEEP, source, 1, 1) from None
-MISSED  limits.py:86  '1' -> '2'  in  _syntax_tree: raise Unsupported(TOO_DEEP, source, 1, 1) from None
-MISSED  limits.py:89  '1' -> '2'  in  _syntax_tree: raise InputError("invalid syntax", 1, 1) from None
-MISSED  limits.py:89  '1' -> '2'  in  _syntax_tree: raise InputError("invalid syntax", 1, 1) from None
+caught  limits.py:86  '1' -> '2'  in  _syntax_tree: raise Unsupported(TOO_DEEP, source, 1, 1) from None
+caught  limits.py:86  '1' -> '2'  in  _syntax_tree: raise Unsupported(TOO_DEEP, source, 1, 1) from None
+caught  limits.py:89  '1' -> '2'  in  _syntax_tree: raise InputError("invalid syntax", 1, 1) from None
+caught  limits.py:89  '1' -> '2'  in  _syntax_tree: raise InputError("invalid syntax", 1, 1) from None
 caught  limits.py:91  'or' -> 'and'  in  _syntax_tree: line = error.lineno or 1
-MISSED  limits.py:91  '1' -> '2'  in  _syntax_tree: line = error.lineno or 1
+same    limits.py:91  '1' -> '2'  in  _syntax_tree: line = error.lineno or 1  (only null bytes give a SyntaxError without a line, and they are refused before parsing)
 caught  limits.py:92  'or' -> 'and'  in  _syntax_tree: column = max(error.offset or 1, 1) + (indent if line == 1 else 0)
 caught  limits.py:92  '1' -> '2'  in  _syntax_tree: column = max(error.offset or 1, 1) + (indent if line == 1 else 0)
 caught  limits.py:92  '1' -> '2'  in  _syntax_tree: column = max(error.offset or 1, 1) + (indent if line == 1 else 0)
@@ -687,13 +687,13 @@ caught  limits.py:92  '0' -> '1'  in  _syntax_tree: column = max(error.offset or
 caught  limits.py:93  'error.msg == "too many nested parentheses"' -> 'not (error.msg == "too many nested parentheses")'  in  _syntax_tree: if error.msg == "too many nested parentheses":
 caught  limits.py:93  '==' -> '!='  in  _syntax_tree: if error.msg == "too many nested parentheses":
 caught  limits.py:95  'error.msg.startswith("Exceeds the limit")' -> 'not (error.msg.startswith("Exceeds the limit"))'  in  _syntax_tree: if error.msg.startswith("Exceeds the limit"):
-MISSED  limits.py:97  '1' -> '2'  in  _syntax_tree: for line, column, text in long_numbers(source)[:1]:
+same    limits.py:97  '1' -> '2'  in  _syntax_tree: for line, column, text in long_numbers(source)[:1]:  (the loop raises on its first pass)
 caught  limits.py:98  '+' -> '-'  in  _syntax_tree: raise Unsupported(TOO_LONG_NUMBER, text, line, column + 1) from None
 caught  limits.py:98  '1' -> '2'  in  _syntax_tree: raise Unsupported(TOO_LONG_NUMBER, text, line, column + 1) from None
 MISSED  limits.py:99  '1' -> '2'  in  _syntax_tree: raise Unsupported(TOO_LONG_NUMBER, source, line, 1) from None
 caught  limits.py:107  'not ' -> ''  in  long_numbers: if not _DIGIT_RUN.search(source):
 caught  limits.py:107  'not _DIGIT_RUN.search(source)' -> 'not (not _DIGIT_RUN.search(source))'  in  long_numbers: if not _DIGIT_RUN.search(source):
-MISSED  limits.py:113  '>' -> '>='  in  long_numbers: long = len(text.replace("_", "")) > MAX_DIGITS
+caught  limits.py:113  '>' -> '>='  in  long_numbers: long = len(text.replace("_", "")) > MAX_DIGITS
 caught  limits.py:114  'token.type == tokenize.NUMBER and long and _DECIMAL.fullmatch(text)' -> 'not (token.type == tokenize.NUMBER and long and _DECIMAL.fullmatch(text))'  in  long_numbers: if token.type == tokenize.NUMBER and long and _DECIMAL.fullmatch(text):
 caught  limits.py:114  '==' -> '!='  in  long_numbers: if token.type == tokenize.NUMBER and long and _DECIMAL.fullmatch(text):
 caught  limits.py:114  'and long and' -> 'or long or'  in  long_numbers: if token.type == tokenize.NUMBER and long and _DECIMAL.fullmatch(text):
@@ -711,14 +711,14 @@ caught  limits.py:137  '1' -> '2'  in  _shift_first_line: if isinstance(node, as
 caught  limits.py:139  'node.end_lineno == 1 and node.end_col_offset is not None' -> 'not (node.end_lineno == 1 and node.end_col_offset is not None)'  in  _shift_first_line: if node.end_lineno == 1 and node.end_col_offset is not None:
 caught  limits.py:139  '==' -> '!='  in  _shift_first_line: if node.end_lineno == 1 and node.end_col_offset is not None:
 caught  limits.py:139  '1' -> '2'  in  _shift_first_line: if node.end_lineno == 1 and node.end_col_offset is not None:
-MISSED  limits.py:139  'and' -> 'or'  in  _shift_first_line: if node.end_lineno == 1 and node.end_col_offset is not None:
+caught  limits.py:139  'and' -> 'or'  in  _shift_first_line: if node.end_lineno == 1 and node.end_col_offset is not None:
 caught  limits.py:139  'is not' -> 'is'  in  _shift_first_line: if node.end_lineno == 1 and node.end_col_offset is not None:
-MISSED  limits.py:145  '0' -> '1'  in  _check_depth: waiting: list[tuple[ast.AST, int]] = [(tree, 0)]
-MISSED  limits.py:146  'waiting' -> 'not (waiting)'  in  _check_depth: while waiting:
+caught  limits.py:145  '0' -> '1'  in  _check_depth: waiting: list[tuple[ast.AST, int]] = [(tree, 0)]
+caught  limits.py:146  'waiting' -> 'not (waiting)'  in  _check_depth: while waiting:
 caught  limits.py:148  'depth > MAX_DEPTH and isinstance(node, ast.expr)' -> 'not (depth > MAX_DEPTH and isinstance(node, ast.expr))'  in  _check_depth: if depth > MAX_DEPTH and isinstance(node, ast.expr):
-MISSED  limits.py:148  '>' -> '>='  in  _check_depth: if depth > MAX_DEPTH and isinstance(node, ast.expr):
+caught  limits.py:148  '>' -> '>='  in  _check_depth: if depth > MAX_DEPTH and isinstance(node, ast.expr):
 caught  limits.py:148  'and' -> 'or'  in  _check_depth: if depth > MAX_DEPTH and isinstance(node, ast.expr):
-MISSED  limits.py:151  '+' -> '-'  in  _check_depth: waiting.append((child, depth + isinstance(child, ast.expr)))
+caught  limits.py:151  '+' -> '-'  in  _check_depth: waiting.append((child, depth + isinstance(child, ast.expr)))
 caught  limits.py:158  'not ' -> ''  in  _check_nodes: if not isinstance(node, _ALLOWED_NODES):
 caught  limits.py:158  'not isinstance(node, _ALLOWED_NODES)' -> 'not (not isinstance(node, _ALLOWED_NODES))'  in  _check_nodes: if not isinstance(node, _ALLOWED_NODES):
 caught  limits.py:165  '-' -> '+'  in  unsupported: line = _lines(source)[node.lineno - 1]
@@ -731,9 +731,9 @@ caught  literals.py:46  'isinstance(op, ast.Mult)' -> 'not (isinstance(op, ast.M
 caught  literals.py:47  'isinstance(left, int)' -> 'not (isinstance(left, int))'  in  is_huge: if isinstance(left, int):
 caught  literals.py:49  'isinstance(right, int) and isinstance(left, (str, bytes, list, tuple))' -> 'not (isinstance(right, int) and isinstance(left, (str, bytes, list, tuple)))'  in  is_huge: if isinstance(right, int) and isinstance(left, (str, bytes, list, tuple)):
 caught  literals.py:49  'and' -> 'or'  in  is_huge: if isinstance(right, int) and isinstance(left, (str, bytes, list, tuple)):
-MISSED  literals.py:51  '<=' -> '<'  in  is_huge: return right <= sys.maxsize and len(left) * right > MAX_RESULT_SIZE
+caught  literals.py:51  '<=' -> '<'  in  is_huge: return right <= sys.maxsize and len(left) * right > MAX_RESULT_SIZE
 caught  literals.py:51  'and' -> 'or'  in  is_huge: return right <= sys.maxsize and len(left) * right > MAX_RESULT_SIZE
-MISSED  literals.py:51  '>' -> '>='  in  is_huge: return right <= sys.maxsize and len(left) * right > MAX_RESULT_SIZE
+caught  literals.py:51  '>' -> '>='  in  is_huge: return right <= sys.maxsize and len(left) * right > MAX_RESULT_SIZE
 caught  literals.py:52  'isinstance(left, int) and isinstance(right, int) and left != 0' -> 'not (isinstance(left, int) and isinstance(right, int) and left != 0)'  in  is_huge: if isinstance(left, int) and isinstance(right, int) and left != 0:
 caught  literals.py:52  'and isinstance(right, int) and' -> 'or isinstance(right, int) or'  in  is_huge: if isinstance(left, int) and isinstance(right, int) and left != 0:
 caught  literals.py:52  '!=' -> '=='  in  is_huge: if isinstance(left, int) and isinstance(right, int) and left != 0:
@@ -742,12 +742,12 @@ loops   literals.py:53  'isinstance(op, ast.Pow) and abs(left) > 1' -> 'not (isi
 caught  literals.py:53  'and' -> 'or'  in  is_huge: if isinstance(op, ast.Pow) and abs(left) > 1:
 caught  literals.py:53  '>' -> '>='  in  is_huge: if isinstance(op, ast.Pow) and abs(left) > 1:
 loops   literals.py:53  '1' -> '2'  in  is_huge: if isinstance(op, ast.Pow) and abs(left) > 1:
-MISSED  literals.py:54  '>' -> '>='  in  is_huge: return left.bit_length() * right > MAX_RESULT_SIZE
+caught  literals.py:54  '>' -> '>='  in  is_huge: return left.bit_length() * right > MAX_RESULT_SIZE
 caught  literals.py:55  'isinstance(op, ast.LShift)' -> 'not (isinstance(op, ast.LShift))'  in  is_huge: if isinstance(op, ast.LShift):
 MISSED  literals.py:56  '>' -> '>='  in  is_huge: return right > MAX_RESULT_SIZE
 caught  literals.py:57  'False' -> 'True'  in  is_huge: return False
-MISSED  literals.py:72  'not ' -> ''  in  as_written: if not any(hasattr(part, _WRITTEN) for part in ast.walk(node)):
-MISSED  literals.py:72  'not any(hasattr(part, _WRITTEN) for part in ast.walk(node))' -> 'not (not any(hasattr(part, _WRITTEN) for part in ast.walk(node)))'  in  as_written: if not any(hasattr(part, _WRITTEN) for part in ast.walk(node)):
+caught  literals.py:72  'not ' -> ''  in  as_written: if not any(hasattr(part, _WRITTEN) for part in ast.walk(node)):
+caught  literals.py:72  'not any(hasattr(part, _WRITTEN) for part in ast.walk(node))' -> 'not (not any(hasattr(part, _WRITTEN) for part in ast.walk(node)))'  in  as_written: if not any(hasattr(part, _WRITTEN) for part in ast.walk(node)):
 caught  literals.py:82  'True' -> 'False'  in  is_empty_set_call: return True
 caught  literals.py:83  'False' -> 'True'  in  is_empty_set_call: return False
 caught  literals.py:90  'and node.id == name and' -> 'or node.id == name or'  in  uses_as_a_name: isinstance(node, ast.Name) and node.id == name and id(node) not in callees
@@ -769,7 +769,7 @@ caught  literals.py:130  '0' -> '1'  in  _Folder.visit_BinOp: value = calculate(
 caught  literals.py:130  '0' -> '1'  in  _Folder.visit_BinOp: value = calculate(left[0], right[0])
 caught  literals.py:140  'sign is None or operand is None or _number(node) is not None' -> 'not (sign is None or operand is None or _number(node) is not None)'  in  _Folder.visit_UnaryOp: if sign is None or operand is None or _number(node) is not None:
 caught  literals.py:140  'is' -> 'is not'  in  _Folder.visit_UnaryOp: if sign is None or operand is None or _number(node) is not None:
-MISSED  literals.py:140  'or operand is None or' -> 'and operand is None and'  in  _Folder.visit_UnaryOp: if sign is None or operand is None or _number(node) is not None:
+same    literals.py:140  'or operand is None or' -> 'and operand is None and'  in  _Folder.visit_UnaryOp: if sign is None or operand is None or _number(node) is not None:  (a missing sign or operand raises TypeError, which is caught, and -5 folded is read as the same number as -5)
 caught  literals.py:140  'is' -> 'is not'  in  _Folder.visit_UnaryOp: if sign is None or operand is None or _number(node) is not None:
 caught  literals.py:140  'is not' -> 'is'  in  _Folder.visit_UnaryOp: if sign is None or operand is None or _number(node) is not None:
 caught  literals.py:143  '0' -> '1'  in  _Folder.visit_UnaryOp: value = sign(operand[0])
@@ -779,22 +779,22 @@ caught  literals.py:160  'or' -> 'and'  in  _Folder.visit_Call: if math.isinf(va
 caught  literals.py:168  'written is None' -> 'not (written is None)'  in  _Restorer.visit_Constant: if written is None:
 caught  literals.py:168  'is' -> 'is not'  in  _Restorer.visit_Constant: if written is None:
 caught  match.py:18  '6' -> '7'  in  module: MIN_RATIO: Final = Fraction(6, 10)
-MISSED  match.py:18  '10' -> '11'  in  module: MIN_RATIO: Final = Fraction(6, 10)
+caught  match.py:18  '10' -> '11'  in  module: MIN_RATIO: Final = Fraction(6, 10)
 caught  match.py:19  '1' -> '2'  in  module: MARGIN: Final = Fraction(1, 10)
-MISSED  match.py:19  '10' -> '11'  in  module: MARGIN: Final = Fraction(1, 10)
-MISSED  match.py:20  '250_000' -> '250001'  in  module: MAX_COMPARISONS: Final = 250_000
-MISSED  match.py:24  '+' -> '-'  in  module: _LONG_NUMBER: Final = "_" * (MAX_DIGITS + 1)
+caught  match.py:19  '10' -> '11'  in  module: MARGIN: Final = Fraction(1, 10)
+caught  match.py:20  '250_000' -> '250001'  in  module: MAX_COMPARISONS: Final = 250_000
+caught  match.py:24  '+' -> '-'  in  module: _LONG_NUMBER: Final = "_" * (MAX_DIGITS + 1)
 caught  match.py:24  '1' -> '2'  in  module: _LONG_NUMBER: Final = "_" * (MAX_DIGITS + 1)
 caught  match.py:55  'not ' -> ''  in  read: if not error.msg.startswith("Exceeds the limit"):
 caught  match.py:55  'not error.msg.startswith("Exceeds the limit")' -> 'not (not error.msg.startswith("Exceeds the limit"))'  in  read: if not error.msg.startswith("Exceeds the limit"):
 caught  match.py:56  'or' -> 'and'  in  read: raise DoesNotParse(error.lineno or 1) from None
 caught  match.py:56  '1' -> '2'  in  read: raise DoesNotParse(error.lineno or 1) from None
 caught  match.py:63  'or' -> 'and'  in  read: raise DoesNotParse(again.lineno or 1) from None
-MISSED  match.py:63  '1' -> '2'  in  read: raise DoesNotParse(again.lineno or 1) from None
-MISSED  match.py:73  '1' -> '2'  in  _module: raise DoesNotParse(1) from None
+same    match.py:63  '1' -> '2'  in  read: raise DoesNotParse(again.lineno or 1) from None  (only null bytes give a SyntaxError without a line, and the first parse reports them)
+caught  match.py:73  '1' -> '2'  in  _module: raise DoesNotParse(1) from None
 caught  match.py:83  'or' -> 'and'  in  _decode: raise DoesNotParse(error.lineno or 1) from None
 caught  match.py:83  '1' -> '2'  in  _decode: raise DoesNotParse(error.lineno or 1) from None
-MISSED  match.py:85  '0' -> '1'  in  _decode: raise DoesNotParse(data.count(b"\n", 0, error.start) + 1) from None
+caught  match.py:85  '0' -> '1'  in  _decode: raise DoesNotParse(data.count(b"\n", 0, error.start) + 1) from None
 caught  match.py:85  '+' -> '-'  in  _decode: raise DoesNotParse(data.count(b"\n", 0, error.start) + 1) from None
 caught  match.py:85  '1' -> '2'  in  _decode: raise DoesNotParse(data.count(b"\n", 0, error.start) + 1) from None
 caught  match.py:88  '1' -> '2'  in  _decode: raise DoesNotParse(1) from None
@@ -844,12 +844,12 @@ caught  match.py:251  '==' -> '!='  in  _tree: return None if readable == text e
 caught  match.py:260  'tree is None' -> 'not (tree is None)'  in  _parts_form: return None if tree is None else _form(tree)
 caught  match.py:260  'is' -> 'is not'  in  _parts_form: return None if tree is None else _form(tree)
 caught  match.py:267  'isinstance(node, ast.BoolOp)' -> 'not (isinstance(node, ast.BoolOp))'  in  _form: if isinstance(node, ast.BoolOp):
-MISSED  match.py:268  'isinstance(node.op, ast.And)' -> 'not (isinstance(node.op, ast.And))'  in  _form: word = " and " if isinstance(node.op, ast.And) else " or "
+same    match.py:268  'isinstance(node.op, ast.And)' -> 'not (isinstance(node.op, ast.And))'  in  _form: word = " and " if isinstance(node.op, ast.And) else " or "  (and and or swap in every form alike, so equal parts still give equal forms)
 caught  match.py:273  'isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not)' -> 'not (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not))'  in  _form: if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
 caught  match.py:273  'and' -> 'or'  in  _form: if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
 caught  match.py:281  'isinstance(operand, ast.BoolOp) and type(operand.op) is type(node.op)' -> 'not (isinstance(operand, ast.BoolOp) and type(operand.op) is type(node.op))'  in  _flat: if isinstance(operand, ast.BoolOp) and type(operand.op) is type(node.op):
 caught  match.py:281  'and' -> 'or'  in  _flat: if isinstance(operand, ast.BoolOp) and type(operand.op) is type(node.op):
-MISSED  match.py:281  'is' -> 'is not'  in  _flat: if isinstance(operand, ast.BoolOp) and type(operand.op) is type(node.op):
+caught  match.py:281  'is' -> 'is not'  in  _flat: if isinstance(operand, ast.BoolOp) and type(operand.op) is type(node.op):
 caught  match.py:292  'tree is None' -> 'not (tree is None)'  in  _whole_parts: waiting = [] if tree is None else [tree]
 caught  match.py:292  'is' -> 'is not'  in  _whole_parts: waiting = [] if tree is None else [tree]
 caught  match.py:293  'waiting' -> 'not (waiting)'  in  _whole_parts: while waiting:
@@ -857,7 +857,7 @@ caught  match.py:295  'isinstance(node, ast.BoolOp)' -> 'not (isinstance(node, a
 caught  match.py:297  'isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not)' -> 'not (isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not))'  in  _whole_parts: elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
 caught  match.py:297  'and' -> 'or'  in  _whole_parts: elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
 caught  match.py:310  'len(old) * len(new) > MAX_COMPARISONS' -> 'not (len(old) * len(new) > MAX_COMPARISONS)'  in  _similar_pairs: if len(old) * len(new) > MAX_COMPARISONS:
-MISSED  match.py:310  '>' -> '>='  in  _similar_pairs: if len(old) * len(new) > MAX_COMPARISONS:
+caught  match.py:310  '>' -> '>='  in  _similar_pairs: if len(old) * len(new) > MAX_COMPARISONS:
 caught  match.py:327  'j is None' -> 'not (j is None)'  in  _similar_pairs: if j is None:
 caught  match.py:327  'is' -> 'is not'  in  _similar_pairs: if j is None:
 caught  match.py:328  'continue' -> 'break'  in  _similar_pairs: continue
@@ -869,7 +869,7 @@ caught  match.py:339  '+' -> '-'  in  _limit: return 2 * shared / total + _ROUND
 MISSED  match.py:339  'total' -> 'not (total)'  in  _limit: return 2 * shared / total + _ROUNDING if total else 1.0
 caught  match.py:348  '0' -> '1'  in  _clear_best: best, first, second = None, Fraction(0), Fraction(0)
 MISSED  match.py:348  '0' -> '1'  in  _clear_best: best, first, second = None, Fraction(0), Fraction(0)
-MISSED  match.py:353  '-' -> '+'  in  _clear_best: contested = first - second < MARGIN
+same    match.py:353  '-' -> '+'  in  _clear_best: contested = first - second < MARGIN  (contested is true less often; a shortcut that then stops the loop where the real one would not still ends with no clear best)
 caught  match.py:353  '<' -> '<='  in  _clear_best: contested = first - second < MARGIN
 caught  match.py:354  'limit < MIN_RATIO and first < MIN_RATIO' -> 'not (limit < MIN_RATIO and first < MIN_RATIO)'  in  _clear_best: if limit < MIN_RATIO and first < MIN_RATIO:
 MISSED  match.py:354  '<' -> '<='  in  _clear_best: if limit < MIN_RATIO and first < MIN_RATIO:
@@ -877,16 +877,16 @@ caught  match.py:354  'and' -> 'or'  in  _clear_best: if limit < MIN_RATIO and f
 caught  match.py:354  '<' -> '<='  in  _clear_best: if limit < MIN_RATIO and first < MIN_RATIO:
 caught  match.py:356  'contested and limit < first + MARGIN' -> 'not (contested and limit < first + MARGIN)'  in  _clear_best: if contested and limit < first + MARGIN:
 caught  match.py:356  'and' -> 'or'  in  _clear_best: if contested and limit < first + MARGIN:
-MISSED  match.py:356  '<' -> '<='  in  _clear_best: if contested and limit < first + MARGIN:
-MISSED  match.py:356  '+' -> '-'  in  _clear_best: if contested and limit < first + MARGIN:
-MISSED  match.py:358  'not ' -> ''  in  _clear_best: if not contested and limit <= first - MARGIN:
+same    match.py:356  '<' -> '<='  in  _clear_best: if contested and limit < first + MARGIN:  (a limit is 2s/t + 1e-9, which is never exactly a ratio plus 1/10 for a text under 5 MB)
+same    match.py:356  '+' -> '-'  in  _clear_best: if contested and limit < first + MARGIN:  (it gives up less often; the candidates it then looks at can't reach first + 1/10)
+same    match.py:358  'not ' -> ''  in  _clear_best: if not contested and limit <= first - MARGIN:  (a contested best with such a limit has already returned on the line before)
 caught  match.py:358  'not contested and limit <= first - MARGIN' -> 'not (not contested and limit <= first - MARGIN)'  in  _clear_best: if not contested and limit <= first - MARGIN:
 caught  match.py:358  'and' -> 'or'  in  _clear_best: if not contested and limit <= first - MARGIN:
-MISSED  match.py:358  '<=' -> '<'  in  _clear_best: if not contested and limit <= first - MARGIN:
+same    match.py:358  '<=' -> '<'  in  _clear_best: if not contested and limit <= first - MARGIN:  (it stops later; a candidate at first - 1/10 or below leaves the best 1/10 ahead)
 caught  match.py:358  '-' -> '+'  in  _clear_best: if not contested and limit <= first - MARGIN:
-MISSED  match.py:359  'break' -> 'continue'  in  _clear_best: break
+same    match.py:359  'break' -> 'continue'  in  _clear_best: break  (the limits come largest first, so every later candidate is skipped too)
 caught  match.py:361  'value > first' -> 'not (value > first)'  in  _clear_best: if value > first:
-MISSED  match.py:361  '>' -> '>='  in  _clear_best: if value > first:
+same    match.py:361  '>' -> '>='  in  _clear_best: if value > first:  (on a tie the second best equals the best, so nothing is returned either way)
 caught  match.py:365  'first >= MIN_RATIO and first - second >= MARGIN' -> 'not (first >= MIN_RATIO and first - second >= MARGIN)'  in  _clear_best: return best if first >= MIN_RATIO and first - second >= MARGIN else None
 caught  match.py:365  '>=' -> '>'  in  _clear_best: return best if first >= MIN_RATIO and first - second >= MARGIN else None
 caught  match.py:365  'and' -> 'or'  in  _clear_best: return best if first >= MIN_RATIO and first - second >= MARGIN else None
@@ -904,29 +904,29 @@ caught  match.py:394  '==' -> '!='  in  follow: if new == tracked:
 caught  match.py:396  'tracked.text in pairing.duplicated' -> 'not (tracked.text in pairing.duplicated)'  in  follow: if tracked.text in pairing.duplicated:
 caught  match.py:396  'in' -> 'not in'  in  follow: if tracked.text in pairing.duplicated:
 caught  match.py:398  'any(ratio(old.text, tracked.text) >= MIN_RATIO for old in pairing.removed)' -> 'not (any(ratio(old.text, tracked.text) >= MIN_RATIO for old in pairing.removed))'  in  follow: if any(ratio(old.text, tracked.text) >= MIN_RATIO for old in pairing.removed):
-MISSED  match.py:398  '>=' -> '>'  in  follow: if any(ratio(old.text, tracked.text) >= MIN_RATIO for old in pairing.removed):
+caught  match.py:398  '>=' -> '>'  in  follow: if any(ratio(old.text, tracked.text) >= MIN_RATIO for old in pairing.removed):
 caught  match.py:402  'pairing.removed' -> 'not (pairing.removed)'  in  follow: if pairing.removed:
-MISSED  odd.py:22  '4_000' -> '4001'  in  module: TRIES: Final = 4_000
+same    odd.py:22  '4_000' -> '4001'  in  module: TRIES: Final = 4_000  (4001 is prime, so 4001 and 4000 give the same share for 5 stand-ins times any number of names)
 caught  odd.py:37  'True' -> 'False'  in  _EqualToAll.__eq__: return True
-MISSED  odd.py:40  'False' -> 'True'  in  _EqualToAll.__ne__: return False
+caught  odd.py:40  'False' -> 'True'  in  _EqualToAll.__ne__: return False
 caught  odd.py:53  'True' -> 'False'  in  _UnequalAndEqual.__eq__: return True
 caught  odd.py:56  'True' -> 'False'  in  _UnequalAndEqual.__ne__: return True
 caught  odd.py:88  'not ' -> ''  in  odd_objects_differ: if not leaves:
 caught  odd.py:88  'not leaves' -> 'not (not leaves)'  in  odd_objects_differ: if not leaves:
 caught  odd.py:89  'False' -> 'True'  in  odd_objects_differ: return False
-MISSED  odd.py:98  '1' -> '2'  in  odd_objects_differ: 1 for condition in (pair.old, pair.new) for _ in ast.walk(condition.tree)
-MISSED  odd.py:100  '1' -> '2'  in  odd_objects_differ: limit = max(1, min(TRIES, search.NODE_BUDGET // nodes))
+caught  odd.py:98  '1' -> '2'  in  odd_objects_differ: 1 for condition in (pair.old, pair.new) for _ in ast.walk(condition.tree)
+same    odd.py:100  '1' -> '2'  in  odd_objects_differ: limit = max(1, min(TRIES, search.NODE_BUDGET // nodes))  (two inputs of at most 10,000 characters have far fewer than 2,000,000 nodes)
 MISSED  odd.py:103  '1' -> '2'  in  odd_objects_differ: each = max(1, limit // (len(leaves) * len(STAND_INS)))
 caught  odd.py:104  '-' -> '+'  in  odd_objects_differ: others = len(leaves) - 1 + len(calls)
 caught  odd.py:104  '1' -> '2'  in  odd_objects_differ: others = len(leaves) - 1 + len(calls)
 caught  odd.py:104  '+' -> '-'  in  odd_objects_differ: others = len(leaves) - 1 + len(calls)
-MISSED  odd.py:107  'True' -> 'False'  in  odd_objects_differ: for rest in islice(product((True, False), repeat=others), each):
+caught  odd.py:107  'True' -> 'False'  in  odd_objects_differ: for rest in islice(product((True, False), repeat=others), each):
 caught  odd.py:107  'False' -> 'True'  in  odd_objects_differ: for rest in islice(product((True, False), repeat=others), each):
 caught  odd.py:108  '-' -> '+'  in  odd_objects_differ: chosen = [*rest[:place], stand_in(), *rest[place : len(leaves) - 1]]
 caught  odd.py:108  '1' -> '2'  in  odd_objects_differ: chosen = [*rest[:place], stand_in(), *rest[place : len(leaves) - 1]]
 caught  odd.py:109  '-' -> '+'  in  odd_objects_differ: answers = dict(zip(calls, rest[len(leaves) - 1 :], strict=True))
 caught  odd.py:109  '1' -> '2'  in  odd_objects_differ: answers = dict(zip(calls, rest[len(leaves) - 1 :], strict=True))
-MISSED  odd.py:115  'continue' -> 'break'  in  odd_objects_differ: continue
+caught  odd.py:115  'continue' -> 'break'  in  odd_objects_differ: continue
 MISSED  odd.py:117  'False' -> 'True'  in  odd_objects_differ: return False
 caught  odd.py:118  'old != new' -> 'not (old != new)'  in  odd_objects_differ: if old != new:
 caught  odd.py:118  '!=' -> '=='  in  odd_objects_differ: if old != new:
@@ -937,17 +937,17 @@ caught  parse.py:73  '+' -> '-'  in  Reference.__str__: return self.root + "".jo
 caught  parse.py:75  'isinstance(step, Attribute)' -> 'not (isinstance(step, Attribute))'  in  Reference.__str__: if isinstance(step, Attribute)
 caught  parse.py:83  'isinstance(key, int) and key.bit_length() > 10_000' -> 'not (isinstance(key, int) and key.bit_length() > 10_000)'  in  key_text: if isinstance(key, int) and key.bit_length() > 10_000:
 caught  parse.py:83  'and' -> 'or'  in  key_text: if isinstance(key, int) and key.bit_length() > 10_000:
-MISSED  parse.py:83  '>' -> '>='  in  key_text: if isinstance(key, int) and key.bit_length() > 10_000:
-MISSED  parse.py:83  '10_000' -> '10001'  in  key_text: if isinstance(key, int) and key.bit_length() > 10_000:
+same    parse.py:83  '>' -> '>='  in  key_text: if isinstance(key, int) and key.bit_length() > 10_000:  (a key of 10,000 bits has under 4,300 digits, so repr and hex write the same key both ways)
+same    parse.py:83  '10_000' -> '10001'  in  key_text: if isinstance(key, int) and key.bit_length() > 10_000:  (a key of 10,001 bits has under 4,300 digits, so repr and hex write the same key both ways)
 MISSED  parse.py:100  'False' -> 'True'  in  Use: node: ast.expr = field(repr=False, compare=False)
 MISSED  parse.py:100  'False' -> 'True'  in  Use: node: ast.expr = field(repr=False, compare=False)
-MISSED  parse.py:102  'False' -> 'True'  in  Use: with_len: bool = False
-MISSED  parse.py:103  'False' -> 'True'  in  Use: in_set: bool = False
-MISSED  parse.py:104  'False' -> 'True'  in  Use: in_dict: bool = False
-MISSED  parse.py:105  'True' -> 'False'  in  Use: alone: bool = True
+same    parse.py:102  'False' -> 'True'  in  Use: with_len: bool = False  (every Use is made by _use, which gives every field)
+same    parse.py:103  'False' -> 'True'  in  Use: in_set: bool = False  (every Use is made by _use, which gives every field)
+same    parse.py:104  'False' -> 'True'  in  Use: in_dict: bool = False  (every Use is made by _use, which gives every field)
+same    parse.py:105  'True' -> 'False'  in  Use: alone: bool = True  (every Use is made by _use, which gives every field)
 caught  parse.py:148  '==' -> '!='  in  parse_pair: ref.root == "len" for found in conditions for ref in found.references
-MISSED  parse.py:154  'len_name or set_name or float_name or bool_name' -> 'not (len_name or set_name or float_name or bool_name)'  in  parse_pair: if len_name or set_name or float_name or bool_name:
-MISSED  parse.py:154  'or set_name or float_name or' -> 'and set_name and float_name and'  in  parse_pair: if len_name or set_name or float_name or bool_name:
+caught  parse.py:154  'len_name or set_name or float_name or bool_name' -> 'not (len_name or set_name or float_name or bool_name)'  in  parse_pair: if len_name or set_name or float_name or bool_name:
+caught  parse.py:154  'or set_name or float_name or' -> 'and set_name and float_name and'  in  parse_pair: if len_name or set_name or float_name or bool_name:
 caught  parse.py:164  '+' -> '-'  in  parse_pair: references[reference] = references.get(reference, ()) + uses
 caught  parse.py:166  'or' -> 'and'  in  parse_pair: known = unknowns.get(key) or Unknown(unknown.text, ())
 caught  parse.py:167  '+' -> '-'  in  parse_pair: unknowns[key] = Unknown(known.text, known.uses + unknown.uses)
@@ -962,19 +962,19 @@ caught  parse.py:207  'False' -> 'True'  in  module: len_is_a_name: bool = False
 caught  parse.py:208  'False' -> 'True'  in  module: set_is_a_name: bool = False,
 caught  parse.py:209  'False' -> 'True'  in  module: float_is_a_name: bool = False,
 caught  parse.py:210  'False' -> 'True'  in  module: bool_is_a_name: bool = False,
-MISSED  parse.py:219  'or' -> 'and'  in  parse: set_is_a_name = set_is_a_name or uses_as_a_name(tree, "set")
-MISSED  parse.py:220  'or' -> 'and'  in  parse: float_is_a_name = float_is_a_name or uses_as_a_name(tree, "float")
-MISSED  parse.py:221  'or' -> 'and'  in  parse: bool_is_a_name = bool_is_a_name or uses_as_a_name(tree, "bool")
-MISSED  parse.py:223  'not ' -> ''  in  parse: if not bool_is_a_name:
-MISSED  parse.py:223  'not bool_is_a_name' -> 'not (not bool_is_a_name)'  in  parse: if not bool_is_a_name:
+caught  parse.py:219  'or' -> 'and'  in  parse: set_is_a_name = set_is_a_name or uses_as_a_name(tree, "set")
+caught  parse.py:220  'or' -> 'and'  in  parse: float_is_a_name = float_is_a_name or uses_as_a_name(tree, "float")
+caught  parse.py:221  'or' -> 'and'  in  parse: bool_is_a_name = bool_is_a_name or uses_as_a_name(tree, "bool")
+caught  parse.py:223  'not ' -> ''  in  parse: if not bool_is_a_name:
+caught  parse.py:223  'not bool_is_a_name' -> 'not (not bool_is_a_name)'  in  parse: if not bool_is_a_name:
 caught  parse.py:261  'uses is None' -> 'not (uses is None)'  in  _Collector.visit: if uses is None:
 caught  parse.py:261  'is' -> 'is not'  in  _Collector.visit: if uses is None:
 caught  parse.py:267  'not ' -> ''  in  _Collector.visit: if not self.set_is_a_name and is_empty_set_call(operand):
 caught  parse.py:267  'not self.set_is_a_name and is_empty_set_call(operand)' -> 'not (not self.set_is_a_name and is_empty_set_call(operand))'  in  _Collector.visit: if not self.set_is_a_name and is_empty_set_call(operand):
 caught  parse.py:267  'and' -> 'or'  in  _Collector.visit: if not self.set_is_a_name and is_empty_set_call(operand):
 caught  parse.py:273  'is_unknown_call(operand) or (\n                        self.len_is_a_name and isinstance(operand, ast.Call)\n                    )' -> 'not (is_unknown_call(operand) or (\n                        self.len_is_a_name and isinstance(operand, ast.Call)\n                    ))'  in  _Collector.visit: if is_unknown_call(operand) or (
-MISSED  parse.py:273  'or' -> 'and'  in  _Collector.visit: if is_unknown_call(operand) or (
-MISSED  parse.py:274  'and' -> 'or'  in  _Collector.visit: self.len_is_a_name and isinstance(operand, ast.Call)
+caught  parse.py:273  'or' -> 'and'  in  _Collector.visit: if is_unknown_call(operand) or (
+caught  parse.py:274  'and' -> 'or'  in  _Collector.visit: self.len_is_a_name and isinstance(operand, ast.Call)
 caught  parse.py:285  'self.len_is_a_name and use.with_len' -> 'not (self.len_is_a_name and use.with_len)'  in  _Collector.add: if self.len_is_a_name and use.with_len:
 caught  parse.py:285  'and' -> 'or'  in  _Collector.add: if self.len_is_a_name and use.with_len:
 caught  parse.py:286  'False' -> 'True'  in  _Collector.add: use = replace(use, with_len=False)
@@ -983,15 +983,15 @@ caught  parse.py:290  'reference is not None' -> 'not (reference is not None)'  
 caught  parse.py:290  'is not' -> 'is'  in  _Collector.add: if reference is not None:
 caught  parse.py:299  'or' -> 'and'  in  _Collector.add_unknown: known = self.unknowns.get(key) or Unknown(
 caught  parse.py:310  'False' -> 'True'  in  module: in_set: bool = False,
-MISSED  parse.py:311  'False' -> 'True'  in  module: in_dict: bool = False,
+caught  parse.py:311  'False' -> 'True'  in  module: in_dict: bool = False,
 caught  parse.py:312  'True' -> 'False'  in  module: alone: bool = True,
 caught  parse.py:314  'is not' -> 'is'  in  _use: with_len = _len_argument(node) is not None
-MISSED  parse.py:329  'False' -> 'True'  in  module: source: str, node: ast.Compare, set_is_a_name: bool = False
+same    parse.py:329  'False' -> 'True'  in  module: source: str, node: ast.Compare, set_is_a_name: bool = False  (both callers of _comparison_uses give set_is_a_name)
 caught  parse.py:332  'len(node.ops) > 1 and not all(\n        isinstance(op, _ORDER + _EQUALITY) for op in node.ops\n    )' -> 'not (len(node.ops) > 1 and not all(\n        isinstance(op, _ORDER + _EQUALITY) for op in node.ops\n    ))'  in  _comparison_uses: if len(node.ops) > 1 and not all(
 caught  parse.py:332  '>' -> '>='  in  _comparison_uses: if len(node.ops) > 1 and not all(
-MISSED  parse.py:332  '1' -> '2'  in  _comparison_uses: if len(node.ops) > 1 and not all(
+caught  parse.py:332  '1' -> '2'  in  _comparison_uses: if len(node.ops) > 1 and not all(
 caught  parse.py:332  'and' -> 'or'  in  _comparison_uses: if len(node.ops) > 1 and not all(
-MISSED  parse.py:332  'not ' -> ''  in  _comparison_uses: if len(node.ops) > 1 and not all(
+caught  parse.py:332  'not ' -> ''  in  _comparison_uses: if len(node.ops) > 1 and not all(
 caught  parse.py:333  '+' -> '-'  in  _comparison_uses: isinstance(op, _ORDER + _EQUALITY) for op in node.ops
 caught  parse.py:338  '_raises(node.left)' -> 'not (_raises(node.left))'  in  _comparison_uses: if _raises(node.left):
 caught  parse.py:339  '1' -> '2'  in  _comparison_uses: return _unreached(operands[1:])
@@ -1017,7 +1017,7 @@ caught  parse.py:358  'continue' -> 'break'  in  _comparison_uses: continue
 caught  parse.py:360  'use is None' -> 'not (use is None)'  in  _comparison_uses: if use is None:
 caught  parse.py:360  'is' -> 'is not'  in  _comparison_uses: if use is None:
 caught  parse.py:374  '_is_subject(operand)' -> 'not (_is_subject(operand))'  in  _unreached: if _is_subject(operand):
-MISSED  parse.py:375  'False' -> 'True'  in  _unreached: uses.append(_use("truth", operand, alone=False))
+caught  parse.py:375  'False' -> 'True'  in  _unreached: uses.append(_use("truth", operand, alone=False))
 caught  parse.py:376  'not ' -> ''  in  _unreached: elif not _made_of_literals(operand):
 caught  parse.py:376  'not _made_of_literals(operand)' -> 'not (not _made_of_literals(operand))'  in  _unreached: elif not _made_of_literals(operand):
 MISSED  parse.py:386  'False' -> 'True'  in  module: set_is_a_name: bool = False,
@@ -1049,7 +1049,7 @@ caught  parse.py:418  'and' -> 'or'  in  _opaque_key: and not (_literal(left) an
 caught  parse.py:419  '<' -> '<='  in  _opaque_key: and normalised_text(source, right) < normalised_text(source, left)
 caught  parse.py:435  'is not' -> 'is'  in  normalised_text: assert text is not None
 caught  parse.py:441  'and' -> 'or'  in  is_unknown_call: return isinstance(node, ast.Call) and _len_argument(node) is None
-MISSED  parse.py:441  'is' -> 'is not'  in  is_unknown_call: return isinstance(node, ast.Call) and _len_argument(node) is None
+caught  parse.py:441  'is' -> 'is not'  in  is_unknown_call: return isinstance(node, ast.Call) and _len_argument(node) is None
 caught  parse.py:445  'or' -> 'and'  in  _is_subject: return isinstance(node, ast.Call) or _reference(node) is not None
 caught  parse.py:445  'is not' -> 'is'  in  _is_subject: return isinstance(node, ast.Call) or _reference(node) is not None
 caught  parse.py:450  'not ' -> ''  in  _reference: while not isinstance(node, ast.Name):
@@ -1065,11 +1065,11 @@ caught  parse.py:461  '==' -> '!='  in  _reference: if node.id == _FIXED_NAME:
 caught  parse.py:490  'not ' -> ''  in  _literal: ) if not isinstance(number, bool):
 caught  parse.py:502  'True' -> 'False'  in  _is_fixed_literal: return True
 caught  parse.py:511  'is not' -> 'is'  in  _is_fixed_literal: key is not None and _is_fixed_literal(key) for key in keys
-MISSED  parse.py:511  'and' -> 'or'  in  _is_fixed_literal: key is not None and _is_fixed_literal(key) for key in keys
-MISSED  parse.py:512  'and' -> 'or'  in  _is_fixed_literal: ) and all(_is_fixed_literal(value) for value in values)
+caught  parse.py:511  'and' -> 'or'  in  _is_fixed_literal: key is not None and _is_fixed_literal(key) for key in keys
+caught  parse.py:512  'and' -> 'or'  in  _is_fixed_literal: ) and all(_is_fixed_literal(value) for value in values)
 caught  parse.py:515  'False' -> 'True'  in  _is_fixed_literal: return False
-MISSED  parse.py:560  '>' -> '>='  in  _split_chains: len(ops) > 1
-MISSED  parse.py:560  '1' -> '2'  in  _split_chains: len(ops) > 1
+caught  parse.py:560  '>' -> '>='  in  _split_chains: len(ops) > 1
+caught  parse.py:560  '1' -> '2'  in  _split_chains: len(ops) > 1
 caught  parse.py:561  'and not _is_fixed_literal(node)\n            and all(_evaluated_alike(middle, len_is_a_name) for middle in rights[:-1])\n            and' -> 'or not _is_fixed_literal(node)\n            or all(_evaluated_alike(middle, len_is_a_name) for middle in rights[:-1])\n            or'  in  _split_chains: and not _is_fixed_literal(node)
 caught  parse.py:561  'not ' -> ''  in  _split_chains: and not _is_fixed_literal(node)
 caught  parse.py:562  '1' -> '2'  in  _split_chains: and all(_evaluated_alike(middle, len_is_a_name) for middle in rights[:-1])
@@ -1081,9 +1081,9 @@ caught  parse.py:577  'not ' -> ''  in  _evaluated_alike: return not len_is_a_na
 caught  parse.py:578  'is not' -> 'is'  in  _evaluated_alike: return _reference(node) is not None or bool(_literal(node))
 caught  parse.py:578  'or' -> 'and'  in  _evaluated_alike: return _reference(node) is not None or bool(_literal(node))
 caught  parse.py:586  'hasattr(left, "lineno") and hasattr(right, "end_lineno")' -> 'not (hasattr(left, "lineno") and hasattr(right, "end_lineno"))'  in  _step: if hasattr(left, "lineno") and hasattr(right, "end_lineno"):
-MISSED  parse.py:586  'and' -> 'or'  in  _step: if hasattr(left, "lineno") and hasattr(right, "end_lineno"):
+same    parse.py:586  'and' -> 'or'  in  _step: if hasattr(left, "lineno") and hasattr(right, "end_lineno"):  (every node of a parsed tree has a place: fold copies it to what it makes)
 caught  parse.py:599  '_literal(node) or not _made_of_literals(node)' -> 'not (_literal(node) or not _made_of_literals(node))'  in  _raises: if _literal(node) or not _made_of_literals(node):
-MISSED  parse.py:599  'or' -> 'and'  in  _raises: if _literal(node) or not _made_of_literals(node):
+caught  parse.py:599  'or' -> 'and'  in  _raises: if _literal(node) or not _made_of_literals(node):
 caught  parse.py:599  'not ' -> ''  in  _raises: if _literal(node) or not _made_of_literals(node):
 caught  parse.py:600  'False' -> 'True'  in  _raises: return False
 caught  parse.py:604  'error is None' -> 'not (error is None)'  in  _raises: if error is None:  # a value, or one too large to compute (`9 ** 9 ** 9`)
@@ -1093,14 +1093,14 @@ caught  parse.py:607  'True' -> 'False'  in  _raises: return True
 caught  parse.py:613  'True' -> 'False'  in  _made_of_literals: return True
 caught  parse.py:617  'and' -> 'or'  in  _made_of_literals: return _made_of_literals(left) and _made_of_literals(right)
 caught  parse.py:624  'is not' -> 'is'  in  _made_of_literals: key is not None and _made_of_literals(key) for key in keys
-MISSED  parse.py:624  'and' -> 'or'  in  _made_of_literals: key is not None and _made_of_literals(key) for key in keys
-MISSED  parse.py:625  'and' -> 'or'  in  _made_of_literals: ) and all(_made_of_literals(value) for value in values)
-MISSED  parse.py:628  'False' -> 'True'  in  _made_of_literals: return False
+caught  parse.py:624  'and' -> 'or'  in  _made_of_literals: key is not None and _made_of_literals(key) for key in keys
+caught  parse.py:625  'and' -> 'or'  in  _made_of_literals: ) and all(_made_of_literals(value) for value in values)
+caught  parse.py:628  'False' -> 'True'  in  _made_of_literals: return False
 caught  parse.py:634  'and isinstance(literal[0], (int, float))\n        and' -> 'or isinstance(literal[0], (int, float))\n        or'  in  _is_number: and isinstance(literal[0], (int, float))
 caught  parse.py:634  '0' -> '1'  in  _is_number: and isinstance(literal[0], (int, float))
 caught  parse.py:635  'not ' -> ''  in  _is_number: and not isinstance(literal[0], bool)
 caught  parse.py:635  '0' -> '1'  in  _is_number: and not isinstance(literal[0], bool)
-MISSED  parse.py:640  'False' -> 'True'  in  module: node: ast.expr, set_is_a_name: bool = False
+same    parse.py:640  'False' -> 'True'  in  module: node: ast.expr, set_is_a_name: bool = False  (the one caller of _elements gives set_is_a_name)
 caught  parse.py:646  'isinstance(node, ast.Dict) and not node.keys' -> 'not (isinstance(node, ast.Dict) and not node.keys)'  in  _elements: if isinstance(node, ast.Dict) and not node.keys:
 caught  parse.py:646  'and' -> 'or'  in  _elements: if isinstance(node, ast.Dict) and not node.keys:
 caught  parse.py:646  'not ' -> ''  in  _elements: if isinstance(node, ast.Dict) and not node.keys:
@@ -1110,7 +1110,7 @@ caught  parse.py:648  'and' -> 'or'  in  _elements: if not set_is_a_name and is_
 caught  parse.py:650  'not ' -> ''  in  _elements: if not isinstance(node, (ast.List, ast.Tuple, ast.Set)):
 caught  parse.py:650  'not isinstance(node, (ast.List, ast.Tuple, ast.Set))' -> 'not (not isinstance(node, (ast.List, ast.Tuple, ast.Set)))'  in  _elements: if not isinstance(node, (ast.List, ast.Tuple, ast.Set)):
 caught  parse.py:655  'len(literals) > MAX_ELEMENTS or () in literals' -> 'not (len(literals) > MAX_ELEMENTS or () in literals)'  in  _elements: if len(literals) > MAX_ELEMENTS or () in literals:
-MISSED  parse.py:655  '>' -> '>='  in  _elements: if len(literals) > MAX_ELEMENTS or () in literals:
+caught  parse.py:655  '>' -> '>='  in  _elements: if len(literals) > MAX_ELEMENTS or () in literals:
 caught  parse.py:655  'or' -> 'and'  in  _elements: if len(literals) > MAX_ELEMENTS or () in literals:
 caught  parse.py:655  'in' -> 'not in'  in  _elements: if len(literals) > MAX_ELEMENTS or () in literals:
 caught  parse.py:657  '0' -> '1'  in  _elements: return tuple(literal[0] for literal in literals)
@@ -1126,14 +1126,14 @@ caught  report.py:29  'verdict.cases_checked == 1' -> 'not (verdict.cases_checke
 caught  report.py:29  '==' -> '!='  in  verdict_lines: cases = "case" if verdict.cases_checked == 1 else "cases"
 caught  report.py:29  '1' -> '2'  in  verdict_lines: cases = "case" if verdict.cases_checked == 1 else "cases"
 caught  report.py:31  '1' -> '2'  in  verdict_lines: for number, witness in enumerate(verdict.witnesses, start=1):
-MISSED  report.py:32  '-' -> '+'  in  verdict_lines: check = checks[number - 1] if checks else None
-MISSED  report.py:32  '1' -> '2'  in  verdict_lines: check = checks[number - 1] if checks else None
+caught  report.py:32  '-' -> '+'  in  verdict_lines: check = checks[number - 1] if checks else None
+caught  report.py:32  '1' -> '2'  in  verdict_lines: check = checks[number - 1] if checks else None
 caught  report.py:32  'checks' -> 'not (checks)'  in  verdict_lines: check = checks[number - 1] if checks else None
 caught  report.py:34  'not ' -> ''  in  verdict_lines: lines += [f"  note: {n}" for n in verdict.notes if not n.startswith("only ")]
 caught  report.py:36  'checks is not None and not checks' -> 'not (checks is not None and not checks)'  in  verdict_lines: if checks is not None and not checks:
 caught  report.py:36  'is not' -> 'is'  in  verdict_lines: if checks is not None and not checks:
 caught  report.py:36  'and' -> 'or'  in  verdict_lines: if checks is not None and not checks:
-MISSED  report.py:36  'not ' -> ''  in  verdict_lines: if checks is not None and not checks:
+caught  report.py:36  'not ' -> ''  in  verdict_lines: if checks is not None and not checks:
 caught  report.py:43  'verdict.witness is not None' -> 'not (verdict.witness is not None)'  in  _head: if verdict.witness is not None:
 caught  report.py:43  'is not' -> 'is'  in  _head: if verdict.witness is not None:
 caught  report.py:59  'number == 1' -> 'not (number == 1)'  in  _witness_lines: lines = [] if number == 1 else [f"  witness {number} ({witness.label})"]
@@ -1157,37 +1157,37 @@ caught  report.py:114  'check is None' -> 'not (check is None)'  in  verified_js
 caught  report.py:114  'is' -> 'is not'  in  verified_json: if check is None:
 caught  report.py:123  'verdict.kind == "DIFFERENT"' -> 'not (verdict.kind == "DIFFERENT")'  in  _witness_json: if verdict.kind == "DIFFERENT":
 caught  report.py:123  '==' -> '!='  in  _witness_json: if verdict.kind == "DIFFERENT":
-MISSED  search.py:26  '4_000' -> '4001'  in  module: TRIES: Final = 4_000
-MISSED  search.py:28  '2_000_000' -> '2000001'  in  module: NODE_BUDGET: Final = 2_000_000
+caught  search.py:26  '4_000' -> '4001'  in  module: TRIES: Final = 4_000
+same    search.py:28  '2_000_000' -> '2000001'  in  module: NODE_BUDGET: Final = 2_000_000  (2,000,001 is 3 x 666,667, so only a pair of 666,667 nodes would get another limit, far over the 10,000-character cap)
 caught  search.py:31  '0' -> '1'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
 caught  search.py:31  '1' -> '2'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
 caught  search.py:31  '1' -> '2'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
 caught  search.py:31  '2' -> '3'  in  module: _FIRST: Final[tuple[object, ...]] = (0, 1, -1, 2)
-MISSED  search.py:33  'False' -> 'True'  in  module: *("", "a", None, False, True, 1.5, math.nan, "b", "ab"),
-MISSED  search.py:33  'True' -> 'False'  in  module: *("", "a", None, False, True, 1.5, math.nan, "b", "ab"),
-MISSED  search.py:34  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
-MISSED  search.py:34  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
-MISSED  search.py:34  '1' -> '2'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
-MISSED  search.py:34  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
-MISSED  search.py:34  '1' -> '2'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
-MISSED  search.py:37  'True' -> 'False'  in  module: _SINGLETONS: Final = (None, True, False)
-MISSED  search.py:37  'False' -> 'True'  in  module: _SINGLETONS: Final = (None, True, False)
-MISSED  search.py:53  'kind == "attribute"' -> 'not (kind == "attribute")'  in  Leaf.text: parts.append(f".{step}" if kind == "attribute" else f"[{key_text(step)}]")
-MISSED  search.py:53  '==' -> '!='  in  Leaf.text: parts.append(f".{step}" if kind == "attribute" else f"[{key_text(step)}]")
+caught  search.py:33  'False' -> 'True'  in  module: *("", "a", None, False, True, 1.5, math.nan, "b", "ab"),
+caught  search.py:33  'True' -> 'False'  in  module: *("", "a", None, False, True, 1.5, math.nan, "b", "ab"),
+caught  search.py:34  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
+caught  search.py:34  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
+caught  search.py:34  '1' -> '2'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
+caught  search.py:34  '0' -> '1'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
+caught  search.py:34  '1' -> '2'  in  module: *((), (0,), ("a",), [], [0], ["a"], {}, {"a": 1}, {0: 1}),
+caught  search.py:37  'True' -> 'False'  in  module: _SINGLETONS: Final = (None, True, False)
+caught  search.py:37  'False' -> 'True'  in  module: _SINGLETONS: Final = (None, True, False)
+caught  search.py:53  'kind == "attribute"' -> 'not (kind == "attribute")'  in  Leaf.text: parts.append(f".{step}" if kind == "attribute" else f"[{key_text(step)}]")
+caught  search.py:53  '==' -> '!='  in  Leaf.text: parts.append(f".{step}" if kind == "attribute" else f"[{key_text(step)}]")
 caught  search.py:63  'leaves is None' -> 'not (leaves is None)'  in  differences: if leaves is None:
 caught  search.py:63  'is' -> 'is not'  in  differences: if leaves is None:
-MISSED  search.py:67  '1' -> '2'  in  differences: 1 for condition in (pair.old, pair.new) for _ in ast.walk(condition.tree)
-MISSED  search.py:69  '1' -> '2'  in  differences: limit = max(1, min(TRIES, budget, NODE_BUDGET // nodes))
+caught  search.py:67  '1' -> '2'  in  differences: 1 for condition in (pair.old, pair.new) for _ in ast.walk(condition.tree)
+same    search.py:69  '1' -> '2'  in  differences: limit = max(1, min(TRIES, budget, NODE_BUDGET // nodes))  (the search follows a MAYBE, which needs a budget of 2 (an unknown has two answers), and no pair under 10,000 characters has a million nodes)
 caught  search.py:70  'True' -> 'False'  in  differences: findings = Findings(pair, wanted, concrete=True)
-MISSED  search.py:71  '0' -> '1'  in  differences: tried = 0
-MISSED  search.py:73  '1' -> '2'  in  differences: tried += 1
+caught  search.py:71  '0' -> '1'  in  differences: tried = 0
+caught  search.py:73  '1' -> '2'  in  differences: tried += 1
 caught  search.py:79  'continue' -> 'break'  in  differences: continue  # a result too large to compute is no answer
 caught  search.py:82  'isinstance(old, Ok) and isinstance(new, Ok) and old != new' -> 'not (isinstance(old, Ok) and isinstance(new, Ok) and old != new)'  in  differences: if isinstance(old, Ok) and isinstance(new, Ok) and old != new:
 caught  search.py:82  'and isinstance(new, Ok) and' -> 'or isinstance(new, Ok) or'  in  differences: if isinstance(old, Ok) and isinstance(new, Ok) and old != new:
 caught  search.py:82  '!=' -> '=='  in  differences: if isinstance(old, Ok) and isinstance(new, Ok) and old != new:
 caught  search.py:84  'len(findings.by_label) >= wanted' -> 'not (len(findings.by_label) >= wanted)'  in  differences: if len(findings.by_label) >= wanted:
-MISSED  search.py:84  '>=' -> '>'  in  differences: if len(findings.by_label) >= wanted:
-MISSED  search.py:85  'break' -> 'continue'  in  differences: break  # later inputs are less simple and add no new label
+caught  search.py:84  '>=' -> '>'  in  differences: if len(findings.by_label) >= wanted:
+caught  search.py:85  'break' -> 'continue'  in  differences: break  # later inputs are less simple and add no new label
 caught  search.py:86  'not ' -> ''  in  differences: if not findings.count:
 caught  search.py:86  'not findings.count' -> 'not (not findings.count)'  in  differences: if not findings.count:
 caught  search.py:95  'next(unknown_calls(tree), None) is not None or not _plain_identity(tree)' -> 'not (next(unknown_calls(tree), None) is not None or not _plain_identity(tree))'  in  _searchable: if next(unknown_calls(tree), None) is not None or not _plain_identity(tree):
@@ -1202,16 +1202,16 @@ caught  search.py:123  'kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) !
 caught  search.py:123  '!=' -> '=='  in  leaves_of: if kinds.setdefault((leaf.root, *leaf.steps[:end]), kind) != kind:
 caught  search.py:132  'not ' -> ''  in  _plain_identity: if not isinstance(node, ast.Compare):
 caught  search.py:132  'not isinstance(node, ast.Compare)' -> 'not (not isinstance(node, ast.Compare))'  in  _plain_identity: if not isinstance(node, ast.Compare):
-MISSED  search.py:133  'continue' -> 'break'  in  _plain_identity: continue
+caught  search.py:133  'continue' -> 'break'  in  _plain_identity: continue
 caught  search.py:136  'isinstance(op, (ast.Is, ast.IsNot)) and not any(\n                _is_singleton(operand) for operand in operands[place : place + 2]\n            )' -> 'not (isinstance(op, (ast.Is, ast.IsNot)) and not any(\n                _is_singleton(operand) for operand in operands[place : place + 2]\n            ))'  in  _plain_identity: if isinstance(op, (ast.Is, ast.IsNot)) and not any(
 caught  search.py:136  'and' -> 'or'  in  _plain_identity: if isinstance(op, (ast.Is, ast.IsNot)) and not any(
 caught  search.py:136  'not ' -> ''  in  _plain_identity: if isinstance(op, (ast.Is, ast.IsNot)) and not any(
-MISSED  search.py:137  '+' -> '-'  in  _plain_identity: _is_singleton(operand) for operand in operands[place : place + 2]
-MISSED  search.py:137  '2' -> '3'  in  _plain_identity: _is_singleton(operand) for operand in operands[place : place + 2]
+caught  search.py:137  '+' -> '-'  in  _plain_identity: _is_singleton(operand) for operand in operands[place : place + 2]
+caught  search.py:137  '2' -> '3'  in  _plain_identity: _is_singleton(operand) for operand in operands[place : place + 2]
 caught  search.py:139  'False' -> 'True'  in  _plain_identity: return False
 caught  search.py:140  'True' -> 'False'  in  _plain_identity: return True
 caught  search.py:144  'and' -> 'or'  in  _is_singleton: return isinstance(node, ast.Constant) and any(
-MISSED  search.py:145  'is' -> 'is not'  in  _is_singleton: node.value is singleton for singleton in _SINGLETONS
+caught  search.py:145  'is' -> 'is not'  in  _is_singleton: node.value is singleton for singleton in _SINGLETONS
 caught  search.py:152  'chain is not None' -> 'not (chain is not None)'  in  _leaves: if chain is not None:
 caught  search.py:152  'is not' -> 'is'  in  _leaves: if chain is not None:
 caught  search.py:154  'root in _FIXED or any(step in _FIXED for _, step in steps)' -> 'not (root in _FIXED or any(step in _FIXED for _, step in steps))'  in  _leaves: if root in _FIXED or any(step in _FIXED for _, step in steps):
@@ -1260,23 +1260,23 @@ caught  search.py:228  '+' -> '-'  in  _from_literal: found += [type(literal)([*
 caught  search.py:228  '1' -> '2'  in  _from_literal: found += [type(literal)([*literal[:-1], last + step]) for step in (-1, 1)]
 caught  search.py:228  '1' -> '2'  in  _from_literal: found += [type(literal)([*literal[:-1], last + step]) for step in (-1, 1)]
 caught  search.py:234  'isinstance(value, (tuple, list))' -> 'not (isinstance(value, (tuple, list)))'  in  _small: if isinstance(value, (tuple, list)):
-MISSED  search.py:235  '<=' -> '<'  in  _small: return len(value) <= 20 and all(_small(item) for item in value)
+caught  search.py:235  '<=' -> '<'  in  _small: return len(value) <= 20 and all(_small(item) for item in value)
 MISSED  search.py:235  '20' -> '21'  in  _small: return len(value) <= 20 and all(_small(item) for item in value)
 MISSED  search.py:235  'and' -> 'or'  in  _small: return len(value) <= 20 and all(_small(item) for item in value)
 caught  search.py:236  'isinstance(value, str)' -> 'not (isinstance(value, str))'  in  _small: if isinstance(value, str):
-MISSED  search.py:237  '<=' -> '<'  in  _small: return len(value) <= 100
+caught  search.py:237  '<=' -> '<'  in  _small: return len(value) <= 100
 MISSED  search.py:237  '100' -> '101'  in  _small: return len(value) <= 100
 caught  search.py:238  'isinstance(value, int)' -> 'not (isinstance(value, int))'  in  _small: if isinstance(value, int):
-MISSED  search.py:239  '<=' -> '<'  in  _small: return value.bit_length() <= 64
+caught  search.py:239  '<=' -> '<'  in  _small: return value.bit_length() <= 64
 MISSED  search.py:239  '64' -> '65'  in  _small: return value.bit_length() <= 64
-MISSED  search.py:240  'is' -> 'is not'  in  _small: return value is None or isinstance(value, (bool, float))
-MISSED  search.py:240  'or' -> 'and'  in  _small: return value is None or isinstance(value, (bool, float))
+caught  search.py:240  'is' -> 'is not'  in  _small: return value is None or isinstance(value, (bool, float))
+caught  search.py:240  'or' -> 'and'  in  _small: return value is None or isinstance(value, (bool, float))
 caught  search.py:247  'not ' -> ''  in  build: if not leaf.steps:
 caught  search.py:247  'not leaf.steps' -> 'not (not leaf.steps)'  in  build: if not leaf.steps:
 caught  search.py:249  'continue' -> 'break'  in  build: continue
 caught  search.py:250  '0' -> '1'  in  build: parent = roots.setdefault(leaf.root, _container(leaf.steps[0][0]))
 caught  search.py:250  '0' -> '1'  in  build: parent = roots.setdefault(leaf.root, _container(leaf.steps[0][0]))
-MISSED  search.py:251  '1' -> '2'  in  build: for (_, step), (next_kind, _) in zip(leaf.steps, leaf.steps[1:]):
+caught  search.py:251  '1' -> '2'  in  build: for (_, step), (next_kind, _) in zip(leaf.steps, leaf.steps[1:]):
 caught  search.py:253  '1' -> '2'  in  build: _set(parent, leaf.steps[-1][1], _fresh(value))
 caught  search.py:253  '1' -> '2'  in  build: _set(parent, leaf.steps[-1][1], _fresh(value))
 caught  search.py:258  'kind == "attribute"' -> 'not (kind == "attribute")'  in  _container: return SimpleNamespace() if kind == "attribute" else {}
@@ -1290,7 +1290,7 @@ caught  search.py:281  'and' -> 'or'  in  _fresh: if isinstance(value, float) an
 caught  search.py:283  'isinstance(value, list)' -> 'not (isinstance(value, list))'  in  _fresh: if isinstance(value, list):
 caught  search.py:285  'isinstance(value, tuple)' -> 'not (isinstance(value, tuple))'  in  _fresh: if isinstance(value, tuple):
 caught  search.py:287  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _fresh: if isinstance(value, dict):
-MISSED  search.py:293  '0' -> '1'  in  _witness_values: return {name: Value(value, _replay(value), 0) for name, value in values.items()}
+same    search.py:293  '0' -> '1'  in  _witness_values: return {name: Value(value, _replay(value), 0) for name, value in values.items()}  (nothing reads the rank of a value found by trying)
 caught  search.py:298  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  _replay: if isinstance(value, SimpleNamespace):
 caught  search.py:303  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _replay: if isinstance(value, dict):
 caught  search.py:308  'isinstance(value, list)' -> 'not (isinstance(value, list))'  in  _replay: if isinstance(value, list):
@@ -1311,38 +1311,38 @@ caught  values/numbers.py:47  '==' -> '!='  in  _int_inside: if low == -math.inf
 MISSED  values/numbers.py:48  '0' -> '1'  in  _int_inside: found = 0 if high == math.inf else math.ceil(high) - 1
 caught  values/numbers.py:48  'high == math.inf' -> 'not (high == math.inf)'  in  _int_inside: found = 0 if high == math.inf else math.ceil(high) - 1
 caught  values/numbers.py:48  '==' -> '!='  in  _int_inside: found = 0 if high == math.inf else math.ceil(high) - 1
-MISSED  values/numbers.py:48  '-' -> '+'  in  _int_inside: found = 0 if high == math.inf else math.ceil(high) - 1
+caught  values/numbers.py:48  '-' -> '+'  in  _int_inside: found = 0 if high == math.inf else math.ceil(high) - 1
 MISSED  values/numbers.py:48  '1' -> '2'  in  _int_inside: found = 0 if high == math.inf else math.ceil(high) - 1
 caught  values/numbers.py:50  '+' -> '-'  in  _int_inside: found = math.floor(low) + 1
-MISSED  values/numbers.py:50  '1' -> '2'  in  _int_inside: found = math.floor(low) + 1
+caught  values/numbers.py:50  '1' -> '2'  in  _int_inside: found = math.floor(low) + 1
 caught  values/numbers.py:51  'low < found < high' -> 'not (low < found < high)'  in  _int_inside: return [found] if low < found < high else []
 MISSED  values/numbers.py:51  '<' -> '<='  in  _int_inside: return [found] if low < found < high else []
-MISSED  values/numbers.py:51  '<' -> '<='  in  _int_inside: return [found] if low < found < high else []
+caught  values/numbers.py:51  '<' -> '<='  in  _int_inside: return [found] if low < found < high else []
 caught  values/numbers.py:55  '+' -> '-'  in  _float_inside: tries = [_float(low) + 0.5, _float(high) - 0.5]
 MISSED  values/numbers.py:55  '-' -> '+'  in  _float_inside: tries = [_float(low) + 0.5, _float(high) - 0.5]
 MISSED  values/numbers.py:56  '2' -> '3'  in  _float_inside: tries.append(_float(low) / 2 + _float(high) / 2)
 MISSED  values/numbers.py:56  '+' -> '-'  in  _float_inside: tries.append(_float(low) / 2 + _float(high) / 2)
 MISSED  values/numbers.py:56  '2' -> '3'  in  _float_inside: tries.append(_float(low) / 2 + _float(high) / 2)
-MISSED  values/numbers.py:60  '<' -> '<='  in  _float_inside: inside = [value for value in tries if low < value < high and value != 0]
-MISSED  values/numbers.py:60  '<' -> '<='  in  _float_inside: inside = [value for value in tries if low < value < high and value != 0]
-MISSED  values/numbers.py:60  'and' -> 'or'  in  _float_inside: inside = [value for value in tries if low < value < high and value != 0]
+caught  values/numbers.py:60  '<' -> '<='  in  _float_inside: inside = [value for value in tries if low < value < high and value != 0]
+caught  values/numbers.py:60  '<' -> '<='  in  _float_inside: inside = [value for value in tries if low < value < high and value != 0]
+caught  values/numbers.py:60  'and' -> 'or'  in  _float_inside: inside = [value for value in tries if low < value < high and value != 0]
 caught  values/numbers.py:60  '!=' -> '=='  in  _float_inside: inside = [value for value in tries if low < value < high and value != 0]
-MISSED  values/numbers.py:60  '0' -> '1'  in  _float_inside: inside = [value for value in tries if low < value < high and value != 0]
+caught  values/numbers.py:60  '0' -> '1'  in  _float_inside: inside = [value for value in tries if low < value < high and value != 0]
 caught  values/numbers.py:61  'not ' -> ''  in  _float_inside: fractions = [value for value in inside if not value.is_integer()]
-MISSED  values/numbers.py:62  'or' -> 'and'  in  _float_inside: return (fractions or inside)[:1]
-MISSED  values/numbers.py:62  '1' -> '2'  in  _float_inside: return (fractions or inside)[:1]
+caught  values/numbers.py:62  'or' -> 'and'  in  _float_inside: return (fractions or inside)[:1]
+caught  values/numbers.py:62  '1' -> '2'  in  _float_inside: return (fractions or inside)[:1]
 MISSED  values/numbers.py:67  'near > number' -> 'not (near > number)'  in  _float_above: return near if near > number else math.nextafter(near, math.inf)
 MISSED  values/numbers.py:67  '>' -> '>='  in  _float_above: return near if near > number else math.nextafter(near, math.inf)
-MISSED  values/numbers.py:74  'number > 0' -> 'not (number > 0)'  in  _float: return math.inf if number > 0 else -math.inf
-MISSED  values/numbers.py:74  '>' -> '>='  in  _float: return math.inf if number > 0 else -math.inf
-MISSED  values/numbers.py:74  '0' -> '1'  in  _float: return math.inf if number > 0 else -math.inf
+caught  values/numbers.py:74  'number > 0' -> 'not (number > 0)'  in  _float: return math.inf if number > 0 else -math.inf
+same    values/numbers.py:74  '>' -> '>='  in  _float: return math.inf if number > 0 else -math.inf  (only an int too large for a float gets here, and it is never 0)
+same    values/numbers.py:74  '0' -> '1'  in  _float: return math.inf if number > 0 else -math.inf  (only an int too large for a float gets here, and it is never 1)
 caught  values/objects.py:25  '4' -> '5'  in  module: MAX_FULL_CHILDREN: Final = 4
 caught  values/objects.py:41  '(other.root, other.steps[:depth]) != (reference.root, reference.steps)' -> 'not ((other.root, other.steps[:depth]) != (reference.root, reference.steps))'  in  tree: if (other.root, other.steps[:depth]) != (reference.root, reference.steps):
 caught  values/objects.py:41  '!=' -> '=='  in  tree: if (other.root, other.steps[:depth]) != (reference.root, reference.steps):
-MISSED  values/objects.py:42  'continue' -> 'break'  in  tree: continue
-MISSED  values/objects.py:59  'waiting' -> 'not (waiting)'  in  wide_paths: while waiting:
+caught  values/objects.py:42  'continue' -> 'break'  in  tree: continue
+caught  values/objects.py:59  'waiting' -> 'not (waiting)'  in  wide_paths: while waiting:
 caught  values/objects.py:61  'len(node.children) > MAX_FULL_CHILDREN' -> 'not (len(node.children) > MAX_FULL_CHILDREN)'  in  wide_paths: if len(node.children) > MAX_FULL_CHILDREN:
-MISSED  values/objects.py:61  '>' -> '>='  in  wide_paths: if len(node.children) > MAX_FULL_CHILDREN:
+caught  values/objects.py:61  '>' -> '>='  in  wide_paths: if len(node.children) > MAX_FULL_CHILDREN:
 MISSED  values/objects.py:65  '0' -> '1'  in  wide_paths: return sorted(found, key=lambda item: str(item[0]))
 caught  values/objects.py:70  'not ' -> ''  in  node_values: if not node.children:
 caught  values/objects.py:70  'not node.children' -> 'not (not node.children)'  in  node_values: if not node.children:
@@ -1366,7 +1366,7 @@ caught  values/objects.py:99  'not ' -> ''  in  _needs_false_twins: use.kind == 
 caught  values/objects.py:110  'len(steps) <= MAX_FULL_CHILDREN' -> 'not (len(steps) <= MAX_FULL_CHILDREN)'  in  _patterns: if len(steps) <= MAX_FULL_CHILDREN:
 caught  values/objects.py:110  '<=' -> '<'  in  _patterns: if len(steps) <= MAX_FULL_CHILDREN:
 caught  values/objects.py:111  '+' -> '-'  in  _patterns: for size in range(len(steps) + 1):
-MISSED  values/objects.py:111  '1' -> '2'  in  _patterns: for size in range(len(steps) + 1):
+same    values/objects.py:111  '1' -> '2'  in  _patterns: for size in range(len(steps) + 1):  (there are no combinations of more steps than there are)
 caught  values/objects.py:116  '!=' -> '=='  in  _patterns: yield tuple(step for step in steps if step != left_out)
 caught  values/objects.py:117  '_has_keys(node)' -> 'not (_has_keys(node))'  in  _patterns: if _has_keys(node):
 caught  values/objects.py:123  'True' -> 'False'  in  _plain_values: own = values_for_uses(node.uses, has_steps=True) if node.uses else []
@@ -1377,7 +1377,7 @@ caught  values/objects.py:129  'and' -> 'or'  in  _filled_without_children: if n
 caught  values/objects.py:129  '==' -> '!='  in  _filled_without_children: if not (_has_keys(node) and any(use.kind == "truth" for use in node.uses)):
 caught  values/objects.py:131  '+' -> '-'  in  _filled_without_children: names = ("other" + "_" * size for size in range(len(node.children) + 1))
 caught  values/objects.py:131  '+' -> '-'  in  _filled_without_children: names = ("other" + "_" * size for size in range(len(node.children) + 1))
-MISSED  values/objects.py:131  '1' -> '2'  in  _filled_without_children: names = ("other" + "_" * size for size in range(len(node.children) + 1))
+same    values/objects.py:131  '1' -> '2'  in  _filled_without_children: names = ("other" + "_" * size for size in range(len(node.children) + 1))  (one of the first len + 1 names is always free, and the names are made one at a time)
 caught  values/objects.py:132  'not in' -> 'in'  in  _filled_without_children: name = next(name for name in names if Key(name) not in node.children)
 caught  values/objects.py:133  '0' -> '1'  in  _filled_without_children: (zero,) = ranked([0])
 caught  values/objects.py:134  'True' -> 'False'  in  _filled_without_children: return [_built({Key(name): zero}, len(node.children), has_keys=True)]
@@ -1393,7 +1393,7 @@ caught  values/probes.py:15  'any(use.kind == "equality" for use in uses)' -> 'n
 caught  values/probes.py:15  '==' -> '!='  in  plain_values: if any(use.kind == "equality" for use in uses):
 caught  values/probes.py:17  'any(use.kind != "identity" and _has_true(use) for use in uses)' -> 'not (any(use.kind != "identity" and _has_true(use) for use in uses))'  in  plain_values: if any(use.kind != "identity" and _has_true(use) for use in uses):
 caught  values/probes.py:17  '!=' -> '=='  in  plain_values: if any(use.kind != "identity" and _has_true(use) for use in uses):
-MISSED  values/probes.py:17  'and' -> 'or'  in  plain_values: if any(use.kind != "identity" and _has_true(use) for use in uses):
+caught  values/probes.py:17  'and' -> 'or'  in  plain_values: if any(use.kind != "identity" and _has_true(use) for use in uses):
 caught  values/probes.py:20  '2' -> '3'  in  plain_values: values.append(2)
 caught  values/probes.py:25  'is' -> 'is not'  in  _has_true: return any(literal is True for literal in use.literals)
 caught  values/probes.py:25  'True' -> 'False'  in  _has_true: return any(literal is True for literal in use.literals)
@@ -1413,59 +1413,59 @@ caught  values/probes.py:46  '0' -> '1'  in  wrong_type_values: use.kind == "ide
 caught  values/probes.py:48  '1' -> '2'  in  wrong_type_values: values.append(1)
 caught  values/probes.py:49  'lengths and any(use.kind == "order" for use in uses)' -> 'not (lengths and any(use.kind == "order" for use in uses))'  in  wrong_type_values: if lengths and any(use.kind == "order" for use in uses):
 caught  values/probes.py:49  'and' -> 'or'  in  wrong_type_values: if lengths and any(use.kind == "order" for use in uses):
-MISSED  values/probes.py:49  '==' -> '!='  in  wrong_type_values: if lengths and any(use.kind == "order" for use in uses):
+caught  values/probes.py:49  '==' -> '!='  in  wrong_type_values: if lengths and any(use.kind == "order" for use in uses):
 caught  values/probes.py:51  'any(use.in_set for use in uses)' -> 'not (any(use.in_set for use in uses))'  in  wrong_type_values: if any(use.in_set for use in uses):
 caught  values/probes.py:59  '0' -> '1'  in  _unhashable_values: values: list[object] = [[0] * length for length in {0, *lengths}]
 caught  values/probes.py:59  '0' -> '1'  in  _unhashable_values: values: list[object] = [[0] * length for length in {0, *lengths}]
 caught  values/probes.py:60  'lengths' -> 'not (lengths)'  in  _unhashable_values: if lengths:
 caught  values/probes.py:62  'any(use.kind == "truth" for use in uses)' -> 'not (any(use.kind == "truth" for use in uses))'  in  _unhashable_values: if any(use.kind == "truth" for use in uses):
-MISSED  values/probes.py:62  '==' -> '!='  in  _unhashable_values: if any(use.kind == "truth" for use in uses):
+caught  values/probes.py:62  '==' -> '!='  in  _unhashable_values: if any(use.kind == "truth" for use in uses):
 caught  values/probes.py:63  '0' -> '1'  in  _unhashable_values: values.append([0])
 caught  values/probes.py:64  'any(use.in_dict for use in uses) and not all(\n        use.in_dict for use in uses if use.in_set\n    )' -> 'not (any(use.in_dict for use in uses) and not all(\n        use.in_dict for use in uses if use.in_set\n    ))'  in  _unhashable_values: if any(use.in_dict for use in uses) and not all(
 caught  values/probes.py:64  'and' -> 'or'  in  _unhashable_values: if any(use.in_dict for use in uses) and not all(
 caught  values/probes.py:64  'not ' -> ''  in  _unhashable_values: if any(use.in_dict for use in uses) and not all(
 caught  values/probes.py:69  '0' -> '1'  in  _unhashable_values: values += [set(range(length)) for length in {0, *lengths}]
 caught  values/probes.py:70  'any(use.kind == "truth" for use in uses)' -> 'not (any(use.kind == "truth" for use in uses))'  in  _unhashable_values: if any(use.kind == "truth" for use in uses):
-MISSED  values/probes.py:70  '==' -> '!='  in  _unhashable_values: if any(use.kind == "truth" for use in uses):
+caught  values/probes.py:70  '==' -> '!='  in  _unhashable_values: if any(use.kind == "truth" for use in uses):
 caught  values/probes.py:71  '0' -> '1'  in  _unhashable_values: values.append({0})
 MISSED  values/ranking.py:11  '8' -> '9'  in  module: BOOL, INT, TEXT, NONE, OBJECT, FRACTION, INFINITE, NAN = range(8)
-MISSED  values/ranking.py:14  '10' -> '11'  in  module: KIND_STEP: Final = 10**12
-MISSED  values/ranking.py:14  '12' -> '13'  in  module: KIND_STEP: Final = 10**12
+same    values/ranking.py:14  '10' -> '11'  in  module: KIND_STEP: Final = 10**12  (a larger step still exceeds every sum of places, so the order is the same)
+same    values/ranking.py:14  '12' -> '13'  in  module: KIND_STEP: Final = 10**12  (a larger step still exceeds every sum of places, so the order is the same)
 caught  values/ranking.py:16  '20' -> '21'  in  module: _SHOWN_LENGTH: Final = 20
 caught  values/ranking.py:28  '+' -> '-'  in  ranked: Value(value, text, _kind(value) * KIND_STEP + places[_order(value)])
 caught  values/ranking.py:38  'False' -> 'True'  in  FalseObject.__bool__: return False
-MISSED  values/ranking.py:45  '0' -> '1'  in  Built: missing: int = 0  # how many children it lacks, at any depth
-MISSED  values/ranking.py:46  'False' -> 'True'  in  Built: has_false: bool = False  # whether it is or holds a FalseObject, at any depth
+same    values/ranking.py:45  '0' -> '1'  in  Built: missing: int = 0  # how many children it lacks, at any depth  (both places that make a Built give every field)
+same    values/ranking.py:46  'False' -> 'True'  in  Built: has_false: bool = False  # whether it is or holds a FalseObject, at any depth  (both places that make a Built give every field)
 caught  values/ranking.py:51  'isinstance(value, Built)' -> 'not (isinstance(value, Built))'  in  holds_false: if isinstance(value, Built):
-MISSED  values/ranking.py:70  'first <= value.rank < first + KIND_STEP' -> 'not (first <= value.rank < first + KIND_STEP)'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:
-MISSED  values/ranking.py:70  '<=' -> '<'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:
-MISSED  values/ranking.py:70  '<' -> '<='  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:
-MISSED  values/ranking.py:70  '+' -> '-'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:
-MISSED  values/ranking.py:71  '0' -> '1'  in  ranked_with_built: keys.append((value, (holds_false(value), 0, value.rank - first)))
-MISSED  values/ranking.py:71  '-' -> '+'  in  ranked_with_built: keys.append((value, (holds_false(value), 0, value.rank - first)))
+caught  values/ranking.py:70  'first <= value.rank < first + KIND_STEP' -> 'not (first <= value.rank < first + KIND_STEP)'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:
+same    values/ranking.py:70  '<=' -> '<'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:  (no plain candidate of a node with steps is an object: the uses that add one conflict with steps (3.2))
+same    values/ranking.py:70  '<' -> '<='  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:  (no plain candidate of a node with steps is a fraction: numbers conflict with steps (3.2))
+same    values/ranking.py:70  '+' -> '-'  in  ranked_with_built: if first <= value.rank < first + KIND_STEP:  (no plain candidate of a node with steps is an object: the uses that add one conflict with steps (3.2))
+same    values/ranking.py:71  '0' -> '1'  in  ranked_with_built: keys.append((value, (holds_false(value), 0, value.rank - first)))  (never runs: no plain candidate of a node with steps is an object (3.2))
+same    values/ranking.py:71  '-' -> '+'  in  ranked_with_built: keys.append((value, (holds_false(value), 0, value.rank - first)))  (never runs: no plain candidate of a node with steps is an object (3.2))
 caught  values/ranking.py:76  '+' -> '-'  in  ranked_with_built: [*others, *(replace(value, rank=first + places[key]) for value, key in keys)]
 caught  values/ranking.py:82  'and' -> 'or'  in  has_missing: return isinstance(value, Built) and value.missing > 0
-MISSED  values/ranking.py:82  '>' -> '>='  in  has_missing: return isinstance(value, Built) and value.missing > 0
-MISSED  values/ranking.py:82  '0' -> '1'  in  has_missing: return isinstance(value, Built) and value.missing > 0
-MISSED  values/ranking.py:92  'isinstance(value, str)' -> 'not (isinstance(value, str))'  in  replay: if isinstance(value, str):
-MISSED  values/ranking.py:93  'len(value) > _SHOWN_LENGTH and len(set(value)) == 1' -> 'not (len(value) > _SHOWN_LENGTH and len(set(value)) == 1)'  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
-MISSED  values/ranking.py:93  '>' -> '>='  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
+caught  values/ranking.py:82  '>' -> '>='  in  has_missing: return isinstance(value, Built) and value.missing > 0
+caught  values/ranking.py:82  '0' -> '1'  in  has_missing: return isinstance(value, Built) and value.missing > 0
+caught  values/ranking.py:92  'isinstance(value, str)' -> 'not (isinstance(value, str))'  in  replay: if isinstance(value, str):
+caught  values/ranking.py:93  'len(value) > _SHOWN_LENGTH and len(set(value)) == 1' -> 'not (len(value) > _SHOWN_LENGTH and len(set(value)) == 1)'  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
+same    values/ranking.py:93  '>' -> '>='  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:  (a text of 20 equal letters is then written as "a" * 20: the same value)
 caught  values/ranking.py:93  'and' -> 'or'  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
 caught  values/ranking.py:93  '==' -> '!='  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
 caught  values/ranking.py:93  '1' -> '2'  in  replay: if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:
-MISSED  values/ranking.py:96  'isinstance(value, list) and len(value) > _SHOWN_LENGTH' -> 'not (isinstance(value, list) and len(value) > _SHOWN_LENGTH)'  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:
-MISSED  values/ranking.py:96  'and' -> 'or'  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:
-MISSED  values/ranking.py:96  '>' -> '>='  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:
-MISSED  values/ranking.py:98  'isinstance(value, set) and len(value) > _SHOWN_LENGTH' -> 'not (isinstance(value, set) and len(value) > _SHOWN_LENGTH)'  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:
-MISSED  values/ranking.py:98  'and' -> 'or'  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:
-MISSED  values/ranking.py:98  '>' -> '>='  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:
+caught  values/ranking.py:96  'isinstance(value, list) and len(value) > _SHOWN_LENGTH' -> 'not (isinstance(value, list) and len(value) > _SHOWN_LENGTH)'  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:
+caught  values/ranking.py:96  'and' -> 'or'  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:
+same    values/ranking.py:96  '>' -> '>='  in  replay: if isinstance(value, list) and len(value) > _SHOWN_LENGTH:  (the only lists are [0] * n, so [0] * 20 is the same value)
+caught  values/ranking.py:98  'isinstance(value, set) and len(value) > _SHOWN_LENGTH' -> 'not (isinstance(value, set) and len(value) > _SHOWN_LENGTH)'  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:
+caught  values/ranking.py:98  'and' -> 'or'  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:
+same    values/ranking.py:98  '>' -> '>='  in  replay: if isinstance(value, set) and len(value) > _SHOWN_LENGTH:  (the only sets are set(range(n)), so set(range(20)) is the same value)
 caught  values/ranking.py:100  'isinstance(value, float) and not math.isfinite(value)' -> 'not (isinstance(value, float) and not math.isfinite(value))'  in  replay: if isinstance(value, float) and not math.isfinite(value):
-MISSED  values/ranking.py:100  'and' -> 'or'  in  replay: if isinstance(value, float) and not math.isfinite(value):
+caught  values/ranking.py:100  'and' -> 'or'  in  replay: if isinstance(value, float) and not math.isfinite(value):
 caught  values/ranking.py:100  'not ' -> ''  in  replay: if isinstance(value, float) and not math.isfinite(value):
-MISSED  values/ranking.py:102  'isinstance(value, int) and value.bit_length() > 10_000' -> 'not (isinstance(value, int) and value.bit_length() > 10_000)'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:
-MISSED  values/ranking.py:102  'and' -> 'or'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:
-MISSED  values/ranking.py:102  '>' -> '>='  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:
-MISSED  values/ranking.py:102  '10_000' -> '10001'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:
+caught  values/ranking.py:102  'isinstance(value, int) and value.bit_length() > 10_000' -> 'not (isinstance(value, int) and value.bit_length() > 10_000)'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:
+caught  values/ranking.py:102  'and' -> 'or'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:
+same    values/ranking.py:102  '>' -> '>='  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:  (an int of 10,000 bits has under 4,300 digits: repr and hex write the same value)
+same    values/ranking.py:102  '10_000' -> '10001'  in  replay: if isinstance(value, int) and value.bit_length() > 10_000:  (an int of 10,001 bits has under 4,300 digits: repr and hex write the same value)
 caught  values/ranking.py:104  'isinstance(value, FalseObject)' -> 'not (isinstance(value, FalseObject))'  in  replay: if isinstance(value, FalseObject):
 caught  values/ranking.py:106  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  replay: if isinstance(value, SimpleNamespace):
 caught  values/ranking.py:108  'type(value) is object' -> 'not (type(value) is object)'  in  replay: if type(value) is object:
@@ -1477,11 +1477,11 @@ caught  values/ranking.py:115  '1' -> '2'  in  quoted: inner = "".join('\\"' if 
 caught  values/ranking.py:126  'math.isnan(value)' -> 'not (math.isnan(value))'  in  _kind: if math.isnan(value):
 caught  values/ranking.py:128  'math.isinf(value)' -> 'not (math.isinf(value))'  in  _kind: if math.isinf(value):
 caught  values/ranking.py:130  'value.is_integer()' -> 'not (value.is_integer())'  in  _kind: return INT if value.is_integer() else FRACTION
-MISSED  values/ranking.py:145  'isinstance(value, float) and math.isnan(value)' -> 'not (isinstance(value, float) and math.isnan(value))'  in  _size: if isinstance(value, float) and math.isnan(value):
-MISSED  values/ranking.py:145  'and' -> 'or'  in  _size: if isinstance(value, float) and math.isnan(value):
-MISSED  values/ranking.py:146  '0' -> '1'  in  _size: return 0
-MISSED  values/ranking.py:147  'isinstance(value, (int, float))' -> 'not (isinstance(value, (int, float)))'  in  _size: if isinstance(value, (int, float)):
-MISSED  values/ranking.py:149  'isinstance(value, (str, list, set))' -> 'not (isinstance(value, (str, list, set)))'  in  _size: return len(value) if isinstance(value, (str, list, set)) else 0
+caught  values/ranking.py:145  'isinstance(value, float) and math.isnan(value)' -> 'not (isinstance(value, float) and math.isnan(value))'  in  _size: if isinstance(value, float) and math.isnan(value):
+caught  values/ranking.py:145  'and' -> 'or'  in  _size: if isinstance(value, float) and math.isnan(value):
+same    values/ranking.py:146  '0' -> '1'  in  _size: return 0  (NaN is alone in the last kind, so its size orders nothing)
+caught  values/ranking.py:147  'isinstance(value, (int, float))' -> 'not (isinstance(value, (int, float)))'  in  _size: if isinstance(value, (int, float)):
+caught  values/ranking.py:149  'isinstance(value, (str, list, set))' -> 'not (isinstance(value, (str, list, set)))'  in  _size: return len(value) if isinstance(value, (str, list, set)) else 0
 caught  values/ranking.py:149  '0' -> '1'  in  _size: return len(value) if isinstance(value, (str, list, set)) else 0
 caught  values/text.py:10  '10_000' -> '10001'  in  module: MAX_TEXT_LENGTH: Final = 10_000
 caught  values/text.py:17  '1' -> '2'  in  text_values: return [*literals, "", text_of_length(1, literals)]
@@ -1492,8 +1492,8 @@ caught  values/text.py:25  'continue' -> 'break'  in  needed_lengths: continue
 caught  values/text.py:26  'literal > MAX_TEXT_LENGTH' -> 'not (literal > MAX_TEXT_LENGTH)'  in  needed_lengths: if literal > MAX_TEXT_LENGTH:
 caught  values/text.py:26  '>' -> '>='  in  needed_lengths: if literal > MAX_TEXT_LENGTH:
 caught  values/text.py:28  'literal >= 0' -> 'not (literal >= 0)'  in  needed_lengths: if literal >= 0:
-MISSED  values/text.py:28  '>=' -> '>'  in  needed_lengths: if literal >= 0:
-MISSED  values/text.py:28  '0' -> '1'  in  needed_lengths: if literal >= 0:
+caught  values/text.py:28  '>=' -> '>'  in  needed_lengths: if literal >= 0:
+caught  values/text.py:28  '0' -> '1'  in  needed_lengths: if literal >= 0:
 caught  values/text.py:31  '-' -> '+'  in  needed_lengths: lengths |= {whole - 1, whole, whole + 1} - {-1}
 caught  values/text.py:31  '1' -> '2'  in  needed_lengths: lengths |= {whole - 1, whole, whole + 1} - {-1}
 caught  values/text.py:31  '+' -> '-'  in  needed_lengths: lengths |= {whole - 1, whole, whole + 1} - {-1}
@@ -1526,8 +1526,8 @@ caught  values/uses.py:35  'texts' -> 'not (texts)'  in  values_for_uses: if tex
 caught  values/uses.py:37  '"" in texts and (lengths or any(use.kind == "truth" for use in direct))' -> 'not ("" in texts and (lengths or any(use.kind == "truth" for use in direct)))'  in  values_for_uses: if "" in texts and (lengths or any(use.kind == "truth" for use in direct)):
 caught  values/uses.py:37  'in' -> 'not in'  in  values_for_uses: if "" in texts and (lengths or any(use.kind == "truth" for use in direct)):
 caught  values/uses.py:37  'and' -> 'or'  in  values_for_uses: if "" in texts and (lengths or any(use.kind == "truth" for use in direct)):
-MISSED  values/uses.py:37  'or' -> 'and'  in  values_for_uses: if "" in texts and (lengths or any(use.kind == "truth" for use in direct)):
-MISSED  values/uses.py:37  '==' -> '!='  in  values_for_uses: if "" in texts and (lengths or any(use.kind == "truth" for use in direct)):
+caught  values/uses.py:37  'or' -> 'and'  in  values_for_uses: if "" in texts and (lengths or any(use.kind == "truth" for use in direct)):
+caught  values/uses.py:37  '==' -> '!='  in  values_for_uses: if "" in texts and (lengths or any(use.kind == "truth" for use in direct)):
 caught  values/uses.py:39  'lengths' -> 'not (lengths)'  in  values_for_uses: if lengths:
 caught  values/uses.py:41  '1' -> '2'  in  values_for_uses: values += [None, 1]  # len() fails on both, but only one of them is true
 caught  values/uses.py:42  'any(use.kind == "truth" for use in direct)' -> 'not (any(use.kind == "truth" for use in direct))'  in  values_for_uses: if any(use.kind == "truth" for use in direct):
@@ -1539,7 +1539,7 @@ caught  verify.py:26  '!=' -> '=='  in  verify: if verdict.kind != "DIFFERENT":
 caught  verify.py:43  'True' -> 'False'  in  verify_witness: capture_output=True,
 caught  verify.py:45  'False' -> 'True'  in  verify_witness: check=False,
 caught  verify.py:48  'False' -> 'True'  in  verify_witness: return Verification(False, f"no answer after {timeout:g} s", None)
-MISSED  verify.py:50  'False' -> 'True'  in  verify_witness: return Verification(False, f"cannot start Python: {error.strerror}", None)
+caught  verify.py:50  'False' -> 'True'  in  verify_witness: return Verification(False, f"cannot start Python: {error.strerror}", None)
 caught  verify.py:51  'done.returncode != 0' -> 'not (done.returncode != 0)'  in  verify_witness: if done.returncode != 0:
 caught  verify.py:51  '!=' -> '=='  in  verify_witness: if done.returncode != 0:
 caught  verify.py:51  '0' -> '1'  in  verify_witness: if done.returncode != 0:
@@ -1555,7 +1555,7 @@ caught  verify.py:61  '1' -> '2'  in  verify_witness: if printed[0] == printed[1
 caught  verify.py:62  'False' -> 'True'  in  verify_witness: return Verification(False, f"both give {printed[0]}", done.returncode)
 caught  verify.py:63  'True' -> 'False'  in  verify_witness: return Verification(True, f"Python gives {found}", done.returncode)
 caught  witness.py:29  '12' -> '13'  in  module: SHOWN_NAMES: Final = 12
-MISSED  witness.py:55  'False' -> 'True'  in  module: concrete: bool = False,
+same    witness.py:55  'False' -> 'True'  in  module: concrete: bool = False,  (the only caller passes concrete)
 caught  witness.py:61  'isinstance(old, Err) != isinstance(new, Err)' -> 'not (isinstance(old, Err) != isinstance(new, Err))'  in  label: if isinstance(old, Err) != isinstance(new, Err):
 caught  witness.py:61  '!=' -> '=='  in  label: if isinstance(old, Err) != isinstance(new, Err):
 caught  witness.py:63  'any(has_missing(value) for value in values.values())' -> 'not (any(has_missing(value) for value in values.values()))'  in  label: if any(has_missing(value) for value in values.values()):
@@ -1587,13 +1587,13 @@ caught  witness.py:160  'outcome.value' -> 'not (outcome.value)'  in  _reached: 
 caught  witness.py:170  'concrete' -> 'not (concrete)'  in  _outcome: if concrete:
 caught  witness.py:178  'not ' -> ''  in  _subject: if not isinstance(node, ast.Compare):
 caught  witness.py:178  'not isinstance(node, ast.Compare)' -> 'not (not isinstance(node, ast.Compare))'  in  _subject: if not isinstance(node, ast.Compare):
-MISSED  witness.py:179  'or' -> 'and'  in  _subject: return key or normalised_text(condition.source, node), False
+caught  witness.py:179  'or' -> 'and'  in  _subject: return key or normalised_text(condition.source, node), False
 caught  witness.py:179  'False' -> 'True'  in  _subject: return key or normalised_text(condition.source, node), False
 caught  witness.py:181  'key is not None' -> 'not (key is not None)'  in  _subject: if key is not None:
 caught  witness.py:181  'is not' -> 'is'  in  _subject: if key is not None:
-MISSED  witness.py:184  'not ' -> ''  in  _subject: subject = next((o for o in operands if not _is_literal(o)), node.left)
-MISSED  witness.py:191  'True' -> 'False'  in  _is_literal: return True
-MISSED  witness.py:192  'False' -> 'True'  in  _is_literal: return False
+caught  witness.py:184  'not ' -> ''  in  _subject: subject = next((o for o in operands if not _is_literal(o)), node.left)
+caught  witness.py:191  'True' -> 'False'  in  _is_literal: return True
+caught  witness.py:192  'False' -> 'True'  in  _is_literal: return False
 caught  witness.py:196  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  _contains: if isinstance(value, SimpleNamespace):
 caught  witness.py:198  'isinstance(value, dict)' -> 'not (isinstance(value, dict))'  in  _contains: if isinstance(value, dict):
 caught  witness.py:200  'isinstance(value, (list, tuple))' -> 'not (isinstance(value, (list, tuple)))'  in  _contains: if isinstance(value, (list, tuple)):
@@ -1608,8 +1608,8 @@ caught  witness.py:232  '0' -> '1'  in  Findings: count: int = 0
 caught  witness.py:237  'True' -> 'False'  in  Findings: nan_everywhere: bool = True
 caught  witness.py:238  'True' -> 'False'  in  Findings: fraction_everywhere: bool = True
 caught  witness.py:244  'len(self.first) < self.wanted' -> 'not (len(self.first) < self.wanted)'  in  Findings.add: if len(self.first) < self.wanted:
-MISSED  witness.py:244  '<' -> '<='  in  Findings.add: if len(self.first) < self.wanted:
-MISSED  witness.py:247  '1' -> '2'  in  Findings.add: self.count += 1
+same    witness.py:244  '<' -> '<='  in  Findings.add: if len(self.first) < self.wanted:  (shown() never reaches a witness past the first wanted ones)
+same    witness.py:247  '1' -> '2'  in  Findings.add: self.count += 1  (count is only tested for zero and used to order witnesses)
 caught  witness.py:249  'self.nan_in_all is None' -> 'not (self.nan_in_all is None)'  in  Findings.add: self.nan_in_all = nan if self.nan_in_all is None else self.nan_in_all & nan
 caught  witness.py:249  'is' -> 'is not'  in  Findings.add: self.nan_in_all = nan if self.nan_in_all is None else self.nan_in_all & nan
 caught  witness.py:252  'not ' -> ''  in  Findings.add: if not any(_contains(v.py, _is_fraction) for v in values.values()):
@@ -1622,7 +1622,7 @@ caught  witness.py:263  '>=' -> '>'  in  Findings.complete: return len(self.by_l
 caught  witness.py:263  'and' -> 'or'  in  Findings.complete: return len(self.by_label) >= self.wanted and notes_decided
 caught  witness.py:270  'len(shown) == self.wanted' -> 'not (len(shown) == self.wanted)'  in  Findings.shown: if len(shown) == self.wanted:
 caught  witness.py:270  '==' -> '!='  in  Findings.shown: if len(shown) == self.wanted:
-MISSED  witness.py:271  'break' -> 'continue'  in  Findings.shown: break
+same    witness.py:271  'break' -> 'continue'  in  Findings.shown: break  (with as many shown as wanted, every later turn of the loop adds nothing)
 caught  witness.py:272  'all(witness is not other for other in shown)' -> 'not (all(witness is not other for other in shown))'  in  Findings.shown: if all(witness is not other for other in shown):
 caught  witness.py:272  'is not' -> 'is'  in  Findings.shown: if all(witness is not other for other in shown):
 caught  witness.py:279  'self.count and self.nan_everywhere' -> 'not (self.count and self.nan_everywhere)'  in  Findings.notes: if self.count and self.nan_everywhere:
@@ -1638,19 +1638,19 @@ caught  witness.py:292  '0' -> '1'  in  _index: return item[0]
 caught  witness.py:297  'isinstance(outcome, Ok)' -> 'not (isinstance(outcome, Ok))'  in  outcome_text: if isinstance(outcome, Ok):
 caught  witness.py:313  'len(values) <= SHOWN_NAMES' -> 'not (len(values) <= SHOWN_NAMES)'  in  shown_assignments: if len(values) <= SHOWN_NAMES:
 caught  witness.py:313  '<=' -> '<'  in  shown_assignments: if len(values) <= SHOWN_NAMES:
-MISSED  witness.py:315  '1' -> '2'  in  shown_assignments: common, count = Counter(value.replay for value in values.values()).most_common(1)[0]
+same    witness.py:315  '1' -> '2'  in  shown_assignments: common, count = Counter(value.replay for value in values.values()).most_common(1)[0]  (the first of the two most common is the most common)
 caught  witness.py:315  '0' -> '1'  in  shown_assignments: common, count = Counter(value.replay for value in values.values()).most_common(1)[0]
 caught  witness.py:316  '!=' -> '=='  in  shown_assignments: others = {name: value for name, value in values.items() if value.replay != common}
 caught  witness.py:317  'len(others) > SHOWN_NAMES' -> 'not (len(others) > SHOWN_NAMES)'  in  shown_assignments: if len(others) > SHOWN_NAMES:
-MISSED  witness.py:317  '>' -> '>='  in  shown_assignments: if len(others) > SHOWN_NAMES:
+caught  witness.py:317  '>' -> '>='  in  shown_assignments: if len(others) > SHOWN_NAMES:
 caught  witness.py:322  'count == 1' -> 'not (count == 1)'  in  shown_assignments: if count == 1
 caught  witness.py:322  '==' -> '!='  in  shown_assignments: if count == 1
-MISSED  witness.py:322  '1' -> '2'  in  shown_assignments: if count == 1
+caught  witness.py:322  '1' -> '2'  in  shown_assignments: if count == 1
 caught  witness.py:325  'not ' -> ''  in  shown_assignments: if not others:
 caught  witness.py:325  'not others' -> 'not (not others)'  in  shown_assignments: if not others:
 caught  witness.py:332  '+' -> '-'  in  replay_command: return "python3 -c " + shlex.quote(replay_program(old, new, values))
 caught  witness.py:337  'holds_false_object(values)' -> 'not (holds_false_object(values))'  in  replay_program: defined = [FALSE_CLASS] if holds_false_object(values) else []
-MISSED  witness.py:338  'defined' -> 'not (defined)'  in  replay_program: taken = REPLAY_NAMES | {"F"} if defined else REPLAY_NAMES
+caught  witness.py:338  'defined' -> 'not (defined)'  in  replay_program: taken = REPLAY_NAMES | {"F"} if defined else REPLAY_NAMES
 caught  witness.py:351  'isinstance(value, FalseObject)' -> 'not (isinstance(value, FalseObject))'  in  _holds_false: if isinstance(value, FalseObject):
 caught  witness.py:352  'True' -> 'False'  in  _holds_false: return True
 caught  witness.py:353  'isinstance(value, SimpleNamespace)' -> 'not (isinstance(value, SimpleNamespace))'  in  _holds_false: if isinstance(value, SimpleNamespace):
