@@ -152,10 +152,9 @@ def test_a_flipline_from_elsewhere_is_installed_over(
     assert not script.installed(python)
 
 
-def node_ids(arguments: list[str]) -> list[str]:
+def node_ids(command: list[str]) -> list[str]:
     listed = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
-        + ["--collect-only", *arguments],
+        command,
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -168,8 +167,11 @@ def test_every_test_runs_exactly_once(script: ModuleType) -> None:
     # The files come from the folder, so a new one can't be forgotten; the runs
     # side by side and the run alone together hold what one pytest collects.
     jobs, alone = script.plan(script.test_files())
+    python = Path(sys.executable)
+    runs = [script.Job("all", []), script.Job("alone", alone), *jobs]
+    commands = [script.pytest_command(python, job, ["--collect-only"]) for job in runs]
     with ThreadPoolExecutor(8) as pool:
-        lists = list(pool.map(node_ids, [[], alone, *(job.arguments for job in jobs)]))
+        lists = list(pool.map(node_ids, commands))
     everything, *parts = lists
     planned = [node for part in parts for node in part]
     assert len(everything) > 2_000
@@ -187,13 +189,46 @@ def test_tests_that_check_time_run_alone(script: ModuleType) -> None:
     # It only prints how long it took.
     assert not [test for test in alone if "test_judge_fuzz" in test]
     labels = [job.label for job in jobs]
-    assert labels[:3] == [
+    assert labels[:5] == [
         "tests/test_fuzz.py (part)",
-        "tests/test_fuzz.py",
-        "tests/test_cli.py",
+        "tests/test_fuzz.py (1/2)",
+        "tests/test_fuzz.py (2/2)",
+        "tests/test_judge_fuzz.py",
+        "tests/test_cli.py (1/6)",
     ]
-    assert "tests/unit" in labels
+    assert "tests/unit (1/4)" in labels
     assert not [label for label in labels if label.startswith("tests/unit/")]
+
+
+def test_a_file_in_parts_runs_every_nth_test(script: ModuleType) -> None:
+    jobs = script.in_parts("tests/test_cli.py", ["tests/test_cli.py"])
+    assert [job.part for job in jobs] == [(index, 6) for index in range(6)]
+    python = Path(sys.executable)
+    parts = [
+        node_ids(script.pytest_command(python, job, ["--collect-only"])) for job in jobs
+    ]
+    everything = node_ids(
+        script.pytest_command(
+            python, script.Job("all", ["tests/test_cli.py"]), ["--collect-only"]
+        )
+    )
+    assert [part for index in range(6) for part in everything[index::6]] == [
+        node for part in parts for node in part
+    ]
+    assert script.in_parts("tests/test_cli_x.py", ["x"])[0].part is None
+
+
+def test_quick_runs_nothing_alone(script: ModuleType) -> None:
+    jobs, alone = script.plan(script.QUICK, quick=True)
+    assert alone == []
+    timed = [job for job in jobs if job.label.startswith("checks of time")]
+    assert jobs[: len(timed)] == timed
+    assert [job.label for job in timed] == [
+        f"checks of time ({n}/5)" for n in range(1, 6)
+    ]
+    assert (
+        timed[0].arguments == script.plan(script.QUICK)[1] == ["tests/test_hostile.py"]
+    )
 
 
 def test_a_longer_name_goes_with_the_shorter(script: ModuleType) -> None:
