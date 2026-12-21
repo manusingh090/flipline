@@ -8,6 +8,8 @@
 
 **Try it in your browser, nothing to install:** <https://manusingh090.github.io/flipline/>, with a second tab that walks the real Celery and Django versions back to the commit that changed the answer.
 
+**Demo video, 2 minutes:** [flipline-demo.mp4](https://github.com/manusingh090/flipline/releases/download/demo-video/flipline-demo.mp4) ([release page](https://github.com/manusingh090/flipline/releases/tag/demo-video)). Every terminal output in it is real Flipline output. It was made with Claude Code, and the voice is text-to-speech (Piper), not a person.
+
 The `if` that a Celery commit rewrote in 2016 ([the story](#the-celery-story)):
 
 ```
