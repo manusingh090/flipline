@@ -91,9 +91,16 @@ def differences(
     findings = Findings(pair, wanted, concrete=True)
     tried = 0
     pools = [_pool_of(leaf, pool) for leaf in leaves]
+    seen: set[tuple[str, ...]] = set()
     for combination in islice(cases(pools), limit):
         tried += 1
         values = build(leaves, [value.py for value in combination])
+        shown = _witness_values(values)
+        # Leaves below a plain value are left out, so two tries can be one input.
+        built = tuple(f"{name}={value.replay}" for name, value in shown.items())
+        if built in seen:
+            continue
+        seen.add(built)
         try:
             old = evaluate_trial(pair.old, values)
             new = evaluate_trial(pair.new, values)
@@ -102,7 +109,7 @@ def differences(
         except MissingValue:
             return None
         if isinstance(old, Ok) and isinstance(new, Ok) and old != new:
-            findings.add(_witness_values(values), old, new)
+            findings.add(shown, old, new)
             if len(findings.by_label) >= wanted:
                 break  # later inputs are less simple and add no new label
     if not findings.count:

@@ -310,3 +310,15 @@ def test_a_stand_in_returns_a_fresh_value_each_call() -> None:
 def test_the_replay_of_a_stand_in_and_a_false_holder() -> None:
     assert search._replay(search.StandIn(True)) == "(lambda *a, **k: True)"
     assert search._replay(search.FalseObject(a=1)) == "F(a=1)"
+
+
+def test_an_input_is_shown_once_when_steps_are_left_out() -> None:
+    # `x=[0]` leaves `x[0]` out, so tries that differ only in `x[0]` are one input.
+    old = "(len(x) < obj.count() < 0) and (x[0] < obj.count() > x[0])"
+    new = "len(x) < obj.count() < 0 or x[0] < obj.count() > x[0]"
+    verdict = found(old, new, witnesses=20)
+    shown_inputs = [
+        tuple(sorted((name, v.replay) for name, v in witness.values.items()))
+        for witness in verdict.witnesses
+    ]
+    assert len(shown_inputs) == len(set(shown_inputs))
