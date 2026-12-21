@@ -69,7 +69,8 @@ Realistic conditions with several variables, such as an access guard that loses 
 | 35 independent variables (34 billion cases) | `UNKNOWN: over budget`, in under a second | `test_too_many_cases_is_unknown_at_once` |
 | `v0 or v1 or ... or v19` against `v0` (a million cases) | `DIFFERENT`, found among the 20,000 simplest cases | `test_case_120_short_search_over_budget`, `test_over_budget_the_simplest_cases_are_still_tried` |
 | `len(x) > 10000000000` | `UNKNOWN`, such a value can't be built | `test_a_length_no_computer_can_build` |
-| `f(x)` against `g(x)`, or `eval(x)` against `x` | `MAYBE`, the call is never run | `test_an_unknown_part_gives_maybe` |
+| `f(x)` against `g(x)`, or `eval(x)` against `x` | `MAYBE`, the call is never run: a call on one side only, or a built-in, gets no stand-in | `test_an_unknown_part_gives_maybe`, `test_case_125_no_stand_in` |
+| `x.pop()` against `not x.pop()` | `DIFFERENT` for `x=N(pop=(lambda *a, **k: 0))`: a stand-in of Flipline's own, never the real `pop` | `test_a_method_gets_a_stand_in_and_never_runs`, `test_case_124_stand_in_method` |
 | `is_valid(x) and y` against `y and is_valid(x)` | `SAME`, and prints that it assumes a fixed answer of `is_valid(x)` | `test_same_with_a_call_always_prints_its_assumption` |
 | Two old conditions that could both be the changed one | `UNKNOWN: ambiguous condition match` | `test_diff_unmatched_conditions_exit_code` |
 | 10,000 conditions `x > <i>` in one function, all changed to `>=` | the same `UNKNOWN`, in about 3 s: above 250,000 comparisons the similarity rule is skipped | `test_thousands_of_edited_conditions_on_one_name_are_listed_at_once`, `test_similarity_pairs_up_to_250000_comparisons` |
@@ -159,12 +160,13 @@ SAME
 
 | Command | What it does | Time |
 |---|---|---|
-| `python3 scripts/test.py` | makes `.venv` if it is missing and installs `.[test]` into it; then runs each test file in a pytest of its own, eight at a time (`tests/unit` as one, and the one long test of `test_fuzz.py` apart from the rest of the file), and the 17 tests that check how long something takes, and `test_hostile.py`, whose fixture does, alone at the end. One line per file, the full output of a file that fails, and a total that must equal what `pytest --collect-only` finds, or the run fails. `--quick` runs seven files (599 tests); `--all` adds the 26 slow parts, each in a pytest of its own; other arguments go to one pytest. CI's fresh-clone job runs it | 175 s on the laptop from a fresh clone on 20 December, about 33 s of it making `.venv` and installing; the tests alone took 2 min 22 s. `--quick`: 17 s. Before the files ran side by side: 528 s |
-| `python3 -m pytest` | the same 2,492 tests in one process, all but the slow fuzz run | 2 to 3 minutes in CI, on Python 3.11, 3.12, 3.13 and 3.14; 5 to 9 minutes on a Windows laptop: 503 s for 2,322 tests from a fresh clone on the afternoon of 20 December, 320 s for 2,127 tests that morning, 533 s for about as many the night before, when the laptop was short of memory (626 s for 1,919 tests before most of them ran the command in the test process) |
-| `python3 -m pytest tests/test_hostile.py -v` | 63 tests with hostile input and broken repositories | 4.4 s in CI, together with the 43 `--verify` and realistic tests |
+| `python3 scripts/test.py` | makes `.venv` if it is missing and installs `.[test]` into it; then runs each test file in a pytest of its own, as many at a time as the computer has processors, at most 16 (`tests/unit` as one, and the one long test of `test_fuzz.py` apart from the rest of the file). The slowest files are each spread over 2 to 6 pytests, each running every Nth test, and the files with a test of about a minute start first. Then the 17 tests that check how long something takes, and `test_hostile.py`, whose fixture does, run alone at the end. One line per file, the full output of a file that fails, and a total that must equal what `pytest --collect-only` finds, or the run fails. `--quick` runs seven files (600 tests); `--all` adds the 26 slow parts, each in a pytest of its own; other arguments go to one pytest. CI's fresh-clone job runs it | On the laptop from a fresh clone on 21 December: 170 s, against 192 s for eight files at a time just before; about 25 s of each is making `.venv` and installing. Later that day the same run took 236 s, 83 s of it for the tests that check time, against 41 s in the first run: the laptop's speed varies by that much. `--quick`: 22 to 34 s over three runs (25 s earlier that day; 17 s on 20 December). Before the files ran side by side: 528 s |
+| `python3 -m pytest` | the same 2,689 tests in one process, all but the slow fuzz run | 2 to 3 minutes in CI, on Python 3.11, 3.12, 3.13 and 3.14; 5 to 9 minutes on a Windows laptop: 503 s for 2,322 tests from a fresh clone on the afternoon of 20 December, 320 s for 2,127 tests that morning, 533 s for about as many the night before, when the laptop was short of memory (626 s for 1,919 tests before most of them ran the command in the test process) |
+| `python3 -m pytest tests/test_hostile.py -v` | 64 tests with hostile input and broken repositories | 4.4 s in CI, together with the 43 `--verify` and realistic tests |
 | `coverage run -m pytest && coverage report` | after `pip install -e ".[dev]"`: the same tests, counting the lines and branches of `src/` they reach; 98% on 19 December | 158 s in CI, where it fails under 95% and leaves out the tests with a time limit: a second for `test_too_many_cases_is_unknown_at_once`, 5 s for `test_huge_condition_in_a_file`, which tracing once pushed to 5.05 s in CI; 12 minutes on a Windows laptop |
 | `python3 -m pytest -m slow` | compares 120,000 random condition pairs with Python's `eval`, including the label, order and notes of the inputs shown | 21 minutes on the laptop with its 20 parts split over 3 processes, on 20 December. One pair part (7,500 pairs), `python3 -m pytest -m slow "tests/test_fuzz.py::test_verdicts_hold_in_real_python_at_length[0]"`, takes 164 s on the laptop alone and 198 s beside two others. In CI, that part and one soundness part run on every push to `main`, in about 2 minutes, and all 20 parts can be started by hand |
 | `python3 scripts/planted_bugs.py` | plants 19 bugs in a copy of the source, one at a time, and checks that the tests notice | 57 s in CI, in a job of its own; 70 s on the laptop |
+| `python3 scripts/mutants.py` | changes `src/` in every place where a small change fits, 1,656 changes, one at a time, and runs the tests that run the changed line; writes each result with `--out`. Needs `pip install -e ".[dev]"` for coverage | over an hour on the laptop with 16 workers, over several sittings: results are kept in `.mutants/` and a run that is stopped goes on where it was |
 | `python3 scripts/check_all.py` | ruff, `ruff format --check`, `mypy --strict src`, the README examples and the playground bundle check at the same time, then the tests, then the planted bugs; one line for each with `OK` or `FAILED` and the seconds, the full output of a failed one, and exit code 1 if any failed. Without `pip install -e ".[dev]"` it says `skipped` for the tools it lacks. | 6 and a half minutes on the laptop on 20 December: 9 s for the quick checks, 321 s for the tests, 54 s for the planted bugs; 10 minutes on 19 December |
 | `python3 scripts/check_readme.py` | runs every `$ flipline` example in the README and in this file, and compares the output with the one shown | 13 s on the laptop |
 | `python3 -m pytest tests/unit/test_action.py` | runs the step of `action.yml` with bash, as GitHub does, on a small repository: the exit codes, each `fail-on`, refused inputs, and a `flipline` package planted in the checked repository, which must not be imported. CI's `action` job also runs it with `uses: ./` on a commit of this repository | 20 s on the laptop |
@@ -179,7 +181,7 @@ Measured on 19 December 2026 with Python 3.11 on one Windows laptop.
 - **Performance:** a file of 20,000 lines with 10,000 `if`s takes 3 s for `diff` of a commit that changes one of them, and 4 s for `blame` on that line (`test_ten_thousand_conditions_in_one_file`).
 - **Coverage:** 98% of the lines and branches in `src/`, measured in CI, which fails under 95%.
 - **Planted bugs:** 19 of 19 caught. They include `>=` evaluated as `>`, `NaN` never tried, every object counted as true, a literal treated as unknown, and a missing assumption.
-- **Real commits:** `python3 scripts/real_world.py --commits 500 --jobs 5 --verify django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. With `--verify`, plain Python confirmed all 351 `DIFFERENT` answers, 139 of them found by trying values (SPEC.md 5.4). It took 13 minutes on the laptop on 20 December; the slowest commit took 14.2 s. It needs a clone of each project in the current folder, made with `git clone --no-checkout`. A smaller sample runs with the normal tests and needs no network: `test_diff_of_every_real_commit` runs `diff` on every bundled version of the Celery and Django files, and `test_every_real_condition_agrees_with_itself` checks each of their conditions against itself.
+- **Real commits:** `python3 scripts/real_world.py --commits 500 --jobs 5 --verify django celery pytest flask black httpx requests scrapy` ran `flipline diff` on the last 500 commits touching `.py` files of each project, 4,000 in all, without a failure. With `--verify`, plain Python confirmed all 415 `DIFFERENT` answers, 203 of them found by trying values with stand-in functions (SPEC.md 5.4), measured on 21 December with `--jobs 6`; the slowest commit took 21.4 s. Before the stand-in functions, the same commits gave 351 `DIFFERENT` answers, 139 found by trying values, and 494 `MAYBE`; that run took 13 minutes on the laptop on 20 December. It needs a clone of each project in the current folder, made with `git clone --no-checkout`. A smaller sample runs with the normal tests and needs no network: `test_diff_of_every_real_commit` runs `diff` on every bundled version of the Celery and Django files, and `test_every_real_condition_agrees_with_itself` checks each of their conditions against itself.
 
 Three real changes, as Flipline reports them:
 
@@ -193,17 +195,17 @@ A difference is not always a bug: these three were intended. Flipline shows what
 
 | Changed conditions | `SAME` | `DIFFERENT` | `MAYBE` | `UNKNOWN` | `UNSUPPORTED` |
 |---|---|---|---|---|---|
-| Django | 0 | 45 | 52 | 0 | 12 |
-| Celery | 0 | 17 | 19 | 0 | 1 |
-| pytest | 3 | 47 | 49 | 0 | 10 |
-| Flask | 0 | 40 | 37 | 0 | 3 |
-| Black | 5 | 56 | 168 | 0 | 19 |
-| httpx | 0 | 42 | 49 | 0 | 0 |
-| Requests | 0 | 57 | 47 | 0 | 1 |
-| Scrapy | 1 | 47 | 73 | 0 | 8 |
-| **Total** | 9 | 351 | 494 | 0 | 54 |
+| Django | 0 | 51 | 46 | 0 | 12 |
+| Celery | 0 | 23 | 13 | 0 | 1 |
+| pytest | 3 | 51 | 45 | 0 | 10 |
+| Flask | 0 | 41 | 36 | 0 | 3 |
+| Black | 5 | 89 | 135 | 0 | 19 |
+| httpx | 0 | 44 | 47 | 0 | 0 |
+| Requests | 0 | 63 | 41 | 0 | 1 |
+| Scrapy | 1 | 53 | 67 | 0 | 8 |
+| **Total** | 9 | 415 | 430 | 0 | 54 |
 
-54% of these answers are `MAYBE`, because real conditions are full of calls that Flipline does not run. 139 of the 351 `DIFFERENT` answers contain parts such as `a < b` and were found by trying real values. By what they contain, the 908 changed conditions split like this:
+47% of these answers are `MAYBE` (54% before the stand-in functions), because real conditions are full of calls that Flipline does not run, many of them made on one side only or to built-ins such as `isinstance`. 203 of the 415 `DIFFERENT` answers contain calls or parts such as `a < b` and were found by trying real values, with a stand-in for each function that both versions call. By what they contain, the 908 changed conditions split like this:
 
 | Part | Count | Share |
 |---|---|---|

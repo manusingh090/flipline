@@ -8,6 +8,8 @@
 
 **Try it in your browser, nothing to install:** <https://manusingh090.github.io/flipline/>, with a second tab that walks the real Celery and Django versions back to the commit that changed the answer.
 
+**Demo video, 2 minutes:** [on YouTube](https://youtu.be/iLcYwGFEafA), or download [flipline-demo.mp4](https://github.com/manusingh090/flipline/releases/download/demo-video/flipline-demo.mp4) ([release page](https://github.com/manusingh090/flipline/releases/tag/demo-video)). Every terminal output in it is real Flipline output. It was made with Claude Code, and the voice is text-to-speech (Piper), not a person.
+
 The `if` that a Celery commit rewrote in 2016 ([the story](#the-celery-story)):
 
 ```
@@ -20,13 +22,13 @@ DIFFERENT (boundary)
   verified: OK, Python gives True and False
 ```
 
-**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs all 2,492 tests, several files at a time: 3 minutes on a Windows laptop from a fresh clone, installing included. `python3 scripts/test.py --quick` runs the 599 tests that catch the most in 17 s ([more](#five-minute-tour)).
+**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs all 2,689 tests, several files at a time: 3 to 4 minutes on a Windows laptop from a fresh clone, installing included. `python3 scripts/test.py --quick` runs the 600 tests that catch the most in 25 to 35 s ([more](#five-minute-tour)).
 
 Why the answers can be trusted:
 
 - **Planted bugs:** the tests catch all 19 bugs planted in the source one at a time, such as `>=` evaluated as `>` or `NaN` never tried ([how](#numbers)).
 - **Random pairs:** 120,000 random condition pairs compared with Python's own `eval`, with no wrong answer after the one fixed as row 121 ([how](#numbers)).
-- **Real commits:** on 4,000 commits of eight projects, plain Python confirmed all 351 `DIFFERENT` answers ([the results](#on-4000-real-commits)).
+- **Real commits:** on 4,000 commits of eight projects, plain Python confirmed all 415 `DIFFERENT` answers ([the results](#on-4000-real-commits)).
 - **Coverage:** the tests reach 98% of the lines and branches in `src/`, measured on 20 December ([how it is measured](#numbers)).
 
 ![The playground in a browser: the Celery condition gives DIFFERENT for exchange=False, routing_key=False, exchange_type=False with the replay checked; the NaN example gives DIFFERENT for age=float("nan"); the timeline tab shows the Celery condition in four commits, flipping in September 2016 and back in July 2017](docs/images/demo.gif)
@@ -92,11 +94,11 @@ To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both
 
 ## Five-minute tour
 
-1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, nothing else, so `cd src && python3 -m flipline check "x > 1" "x >= 1"` works without installing anything. `python3 scripts/test.py` makes `.venv`, installs `pytest` and `hypothesis` into it and runs every test; `--quick` runs 599 tests in 17 s, and `--all` adds the 26 slow random parts. `python3 -m pytest` runs the same tests in one process, as CI does, and `python3 scripts/check_all.py` adds the linters, the README examples, the playground bundle and the planted bugs. [Installing by hand, and Windows](docs/COMMANDS.md#installing-by-hand).
+1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, nothing else, so `cd src && python3 -m flipline check "x > 1" "x >= 1"` works without installing anything. `python3 scripts/test.py` makes `.venv`, installs `pytest` and `hypothesis` into it and runs every test; `--quick` runs 600 tests in 25 to 35 s, and `--all` adds the 26 slow random parts. `python3 -m pytest` runs the same tests in one process, as CI does, and `python3 scripts/check_all.py` adds the linters, the README examples, the playground bundle and the planted bugs. [Installing by hand, and Windows](docs/COMMANDS.md#installing-by-hand).
 2. Check one pair, and let plain Python confirm the answer: `flipline check "x is not None and x.flag" "x.flag and x is not None" --verify`. The output is in [docs/COMMANDS.md](docs/COMMANDS.md#check-do-two-conditions-always-agree).
 3. Run `diff` on the small Celery repository from the story: `flipline diff HEAD --repo ../celery-demo --verify`. The output is under [`diff`](#diff-what-did-a-commit-change).
 4. `blame` is the command in the story above.
-5. Throw bad input at it: [Try to break it](#try-to-break-it) lists what to try, and `python3 -m pytest tests/test_hostile.py -v` runs its 63 tests.
+5. Throw bad input at it: [Try to break it](#try-to-break-it) lists what to try, and `python3 -m pytest tests/test_hostile.py -v` runs its 64 tests.
 
 ## Guarantees
 
@@ -108,8 +110,9 @@ The tests take their expected answers from real Python, not from what Flipline p
 | `SAME` holds in plain Python for every combination of tricky values: `NaN`, `-0.0`, infinities, `None`, `True`, `""`, `[]`, `{}`, `()`, objects that count as false | `test_same_holds_on_every_tricky_value`, which does not import Flipline's value model, and `test_judge_fuzz` on 14,000 random pairs | `python3 -m pytest tests/test_same_brute_force.py tests/test_judge_fuzz.py` |
 | `--verify` accepts a correct input and refuses a wrong one, and never runs your code | `test_verify_confirms_every_kind_of_witness`, `test_verify_refuses_a_wrong_witness`, `test_verify_never_runs_a_call_of_the_condition` | `python3 -m pytest tests/test_verify.py` |
 | The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_a_git_program_in_the_analysed_folder_never_runs` | `python3 -m pytest tests/git -k never_run` |
-| Hostile input gives a clear answer, never a crash | the 63 tests in `tests/test_hostile.py` | `python3 -m pytest tests/test_hostile.py` |
+| Hostile input gives a clear answer, never a crash | the 64 tests in `tests/test_hostile.py` | `python3 -m pytest tests/test_hostile.py` |
 | The tests notice when the code is wrong | 19 of 19 planted bugs caught, each a change that gives wrong answers, such as `--verify` accepting whatever Python prints or `blame` following merged branches | `python3 scripts/planted_bugs.py` |
+| The tests notice small changes that nobody picked | 1,550 of 1,656 automatic mutants caught (94%), and 69 more that can't change an answer: each `<`, `==`, `and`, `+`, `not`, condition, whole number, `True` and `break` in `src/` changed one at a time. The 37 missed are listed with their lines in [docs/mutants.txt](docs/mutants.txt) | `python3 scripts/mutants.py` (over an hour; `--sample 100` checks a few) |
 | The examples in this README are real output | `scripts/check_readme.py` runs them and compares | `python3 scripts/check_readme.py` |
 
 **Tested, not proven:** that the model misses no behaviour is checked with random conditions and random values (`test_candidates_cover_every_behaviour`, `test_no_value_is_missed_by_the_candidates`). The known exceptions are under "Not handled".
@@ -118,7 +121,7 @@ Every other guarantee with its tests, and the assumptions Flipline prints, are i
 
 ## Try to break it
 
-Each of the 63 tests in [`tests/test_hostile.py`](tests/test_hostile.py) goes through the command line and checks the exit code, the message, that no traceback appears, and that the answer comes within 5 seconds.
+Each of the 64 tests in [`tests/test_hostile.py`](tests/test_hostile.py) goes through the command line and checks the exit code, the message, that no traceback appears, and that the answer comes within 5 seconds.
 
 | Input | Examples | Answer | Test |
 |---|---|---|---|
@@ -128,18 +131,18 @@ Each of the 63 tests in [`tests/test_hostile.py`](tests/test_hostile.py) goes th
 | Deep | 2,000 `not`s, 2,000 `.a` steps | `UNSUPPORTED: too deeply nested`, exit 4 | `test_too_big_is_refused` |
 | Too many cases | 35 names joined by `and`, against the reverse order | `UNKNOWN: over budget (34359738368 cases)` within a second, never `SAME` | `test_too_many_cases_is_unknown_at_once` |
 | Look-alike names | `admin` against `аdmin` with a Cyrillic `а` | `DIFFERENT`: Python reads two names | `test_names_that_look_alike_are_different_names` |
-| Calls that could do anything | `eval(x)`, `x.pop()` | `MAYBE`; the call is never run | `test_an_unknown_part_gives_maybe`, `test_verify_never_runs_a_call_of_the_condition` |
+| Calls that could do anything | `eval(x)`, `x.pop()` | `MAYBE` for a built-in such as `eval`; `x.pop()` against `not x.pop()` is `DIFFERENT` with a stand-in `pop` of Flipline's own. The real call is never run | `test_an_unknown_part_gives_maybe`, `test_a_method_gets_a_stand_in_and_never_runs`, `test_verify_never_runs_a_call_of_the_condition` |
 | Broken repositories | a missing folder, no commits, `HEAD~999`, `a.py:0`, a binary file | `error:`, exit 66 for Git and 64 for a bad place; `diff` skips the binary file and still compares the others | `test_places_that_are_no_repository`, `test_bad_revisions_and_places`, `test_files_that_are_not_python_text` |
 
 ## On 4,000 real commits
 
 Flipline ran `diff` on the last 500 commits of eight projects (Django, Celery, pytest, Flask, Black, httpx, Requests and Scrapy) and compared the 908 conditions that changed. What that shows:
 
-![Answers for 908 changed conditions: MAYBE 494, DIFFERENT 351, UNSUPPORTED 54, SAME 9, UNKNOWN 0](docs/images/real-commits.svg)
+![Answers for 908 changed conditions: MAYBE 430, DIFFERENT 415, UNSUPPORTED 54, SAME 9, UNKNOWN 0](docs/images/real-commits.svg)
 
 - **A quarter can be decided completely.** 23.7% have no unknown part, so the answer is a definite `SAME` or `DIFFERENT`. None of them went over the budget.
-- **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`. Without a call, Flipline first tries real values, which found 139 differences. Otherwise it answers `MAYBE` and prints what it assumed: 54% of all the answers.
-- **Every difference is real.** 351 answers were `DIFFERENT`, and plain Python confirmed all 351 with `--verify`.
+- **Most others need a guess, and Flipline won't make it.** They contain calls such as `is_valid(x)` or comparisons such as `a < b`. Flipline first tries real values, with a stand-in of its own for each function that both versions call, which found 203 differences. Otherwise it answers `MAYBE` and prints what it assumed: 47% of all the answers, down from 54% before the stand-ins.
+- **Every difference is real.** 415 answers were `DIFFERENT`, and plain Python confirmed all 415 with `--verify`.
 - **Little is refused.** Only 5.9% were `UNSUPPORTED`, mostly generator expressions and `:=`.
 
 So `check` and `blame` are the precise tools, and `diff` is a list of what to look at. The tables and the command are under [Numbers](#numbers).
@@ -222,7 +225,7 @@ What is new here: one value per piece of the number line, answers that say what 
 
 **One value per piece is enough.** In `age > 18`, every number above 18 gives the same answer. The literals in both conditions cut the number line into a few such pieces, so one value from each piece stands for all of them. Flipline does the same for text, lengths, `None`, missing attributes and keys, and values of the wrong type. It then evaluates both conditions on every combination of these values. If the number of combinations goes over a budget, Flipline still tries the 20,000 simplest ones, unless one name alone has more than 50,000 values, such as an object with 15 attributes: a difference found there is shown as usual, and otherwise the answer is `UNKNOWN`, never `SAME`.
 
-**Real values before `MAYBE`.** If the only parts Flipline can't model are ones like `a < b`, `x + y > 10` or `s < "b"`, with no call, it first runs both conditions for real on a fixed list of values, simplest first: small numbers, the literals and their neighbours, text, `None`, `NaN`, tuples, lists and dicts, at most 4,000 tries. If both answer and disagree, the answer is `DIFFERENT` with the note `found by trying values`; otherwise it stays `MAYBE`. The list is fixed, so every computer gives the same answer.
+**Real values before `MAYBE`.** If a pair has parts Flipline can't model, such as `a < b`, `x + y > 10`, `s < "b"` or `is_valid(x)`, it first runs both conditions for real on a fixed list of values, simplest first: small numbers, the literals and their neighbours, text, `None`, `NaN`, tuples, lists and dicts, at most 4,000 tries. A function that both conditions call gets a stand-in of Flipline's own that returns one of those values, written `(lambda *a, **k: 0)` in the replay; a built-in such as `isinstance` never does, and a call on one side only, as when a function is renamed, keeps the answer `MAYBE`. A name used alone and with an attribute, as in `x and x.a < y`, is tried as the object holding `x.a` too. If both answer and disagree, the answer is `DIFFERENT` with the note `found by trying values`; otherwise it stays `MAYBE`. The list is fixed, so every computer gives the same answer.
 
 **First-parent history.** `blame` follows the main line, so it shows when an answer changed for the people using that branch, even if the commit was written earlier on another one.
 
@@ -270,6 +273,7 @@ All of them, with every test, are in the [table of edge cases](docs/TESTS.md#edg
 - Custom objects with their own `==` or truth value, and values outside the value model: `x != None` against `x is not None` is `SAME`, but a NumPy array with several elements raises `ValueError` for the first. When one of five stand-in objects of Flipline's own shows such a difference, the `SAME` carries the note `holds for built-in values, not for objects with their own == or truth value, such as NumPy arrays`; the verdict and exit code stay the same. Tests: `test_not_handled_custom_equality_can_make_same_wrong`, and the pairs in `tests/test_hostile_objects.py`.
 - A value compared with a number or text that also has attributes or keys in the same pair (`x > 0 and x.real == 5`) is `UNSUPPORTED`, because no value in the model is both. Test: `test_case_115_number_or_text_with_steps`.
 - Unknown calls that raise, have side effects, or return different answers on repeated calls. Test: `test_not_handled_unknown_calls_that_raise_or_change_their_answer`.
+- A `DIFFERENT` found with a stand-in function assumes the real function can return the value shown, whatever the other names hold: `not is_uri and not self.is_in_memory_db()` differs from `not self.is_in_memory_db()` only if `is_in_memory_db()` can return a false value while `is_uri` is true. The note names each stand-in. Tests: `test_case_124_stand_in_method`, `test_a_called_function_gets_a_stand_in`.
 - Conditions moved between functions, or between files beyond what `git log --follow` tracks. Tests: `test_case_49_moved_condition`, `test_not_handled_condition_moved_to_another_file`.
 - List and tuple indexing (`IndexError`). Integer subscripts are modelled as dict keys. Test: `test_not_handled_list_indexing_is_a_dict_key`.
 - Unknown calls in `blame` need their answer in `--case`. Without it the walk stops with `UNKNOWN`. Test: `test_case_89_call_answer`.
@@ -289,10 +293,11 @@ What Flipline prints for each of the last ones is in [docs/TESTS.md](docs/TESTS.
 Measured on 19 and 20 December 2026; each number's command, and the tables, are in [docs/TESTS.md](docs/TESTS.md#numbers).
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 scripts/test.py --all`, in 20 parts): no wrong answer after the one fixed as row 121. CI runs one part, 7,500 pairs, on every push to `main`.
-- **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 351 `DIFFERENT` answers, 139 of them found by trying values (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,492 tests take 2 to 3 minutes in CI, and 3 minutes with `python3 scripts/test.py` on a Windows laptop from a fresh clone.
+- **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 415 `DIFFERENT` answers, 203 of them found by trying values (`python3 scripts/real_world.py --verify`).
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,689 tests take 2 to 3 minutes in CI, and 3 to 4 minutes with `python3 scripts/test.py` on a Windows laptop from a fresh clone.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the three tests with a time limit, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
+- **Mutants:** 1,550 of 1,656 caught, 69 that can't change an answer, each with its reason, 37 missed (`python3 scripts/mutants.py --out docs/mutants.txt`, then `--retry --recheck`). Each mutant ran up to 40 of the tests that run its line, those that caught other mutants of its file first, without the random fuzz runs; one outside any function ran every test of its module, and one that the first 40 missed ran every test of its line. Of the 37 missed, 20 wait for a decision the SPEC does not make, 7 can't change an answer but share their line and change with another mutant, 3 can't run on Windows, and 7 are caught only by tests that run Flipline in a process of its own, which the line map does not follow. [docs/mutants.txt](docs/mutants.txt) has every mutant and what became of it.
 
 ## Using it in CI
 
