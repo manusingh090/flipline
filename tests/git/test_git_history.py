@@ -1,11 +1,13 @@
 import os
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
 import pytest
 from repos import GitRepo
 
+from flipline import history
 from flipline.errors import GitError, InputError
 from flipline.history import Change, Repository
 
@@ -227,3 +229,31 @@ def test_file_history_marks_a_deleted_file(repo: GitRepo) -> None:
     assert [v.commit.full for v in history][:2] == [back, deleted]
     assert history[0].blob is not None
     assert history[1].blob is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows needs a job object")
+def test_stopping_git_ends_what_it_started_and_nothing_else() -> None:
+    # `taskkill /T` did this before, but it also ended processes whose long-gone
+    # parent had Git's process id; the job holds exactly what Git started. Here cmd
+    # stands in for Git and ping for the ssh it starts, which holds the output.
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    other = subprocess.Popen([str(system / "ping.exe"), "-n", "30", "127.0.0.1"])
+    git = subprocess.Popen(
+        [str(system / "cmd.exe"), "/c", "ping -n 30 127.0.0.1"],
+        stdout=subprocess.PIPE,
+        creationflags=history._START_FLAGS,
+    )
+    job = history._hold(git.pid)
+    try:
+        assert job is not None
+        time.sleep(1)
+        history._stop(git, job)
+        started = time.monotonic()
+        assert git.stdout is not None
+        git.stdout.read()
+        assert time.monotonic() - started < 5
+        assert other.poll() is None
+    finally:
+        history._close_job(job)
+        other.kill()
+        other.wait()
