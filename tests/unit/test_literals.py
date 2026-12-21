@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from flipline.compare import check
+from flipline.verdicts import Err
 
 # docs/NOTES.md: a result of at most 1,000,000 characters or items is built.
 
@@ -23,3 +24,11 @@ def test_a_repetition_over_the_limit_is_not_worked_out(count: int) -> None:
     assert verdict.assumptions == (
         f"assumes x == 'a' * {count} gives a fixed yes/no without error",
     )
+
+
+def test_the_error_of_a_part_at_the_limit_is_found() -> None:
+    # 1,000,000 characters are built in all, so the TypeError of + 1 is found.
+    verdict = check('x == "a" * 1000000 + 1', "x == 1")
+    assert verdict.kind == "DIFFERENT"
+    assert verdict.witness is not None
+    assert verdict.witness.old == Err("TypeError")

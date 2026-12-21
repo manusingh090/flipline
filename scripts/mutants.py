@@ -478,6 +478,12 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "'1' -> '2'",
     ): "one of the first len + 1 names is always free, and the names are made one at a time",
     (
+        "evaluate.py",
+        "_Values.comparison",
+        "result: object = True",
+        "'True' -> 'False'",
+    ): "a comparison has at least one step, which sets result",
+    (
         "compare.py",
         "_whole_number_notes",
         "_, findings = _search(pair, {**lists, key: whole}, 1)",
