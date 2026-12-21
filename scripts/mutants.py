@@ -180,6 +180,63 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         'if hasattr(left, "lineno") and hasattr(right, "end_lineno"):',
         "'and' -> 'or'",
     ): "every node of a parsed tree has a place: fold copies it to what it makes",
+    (
+        "match.py",
+        "read",
+        "raise DoesNotParse(again.lineno or 1) from None",
+        "'1' -> '2'",
+    ): "only null bytes give a SyntaxError without a line, and the first parse reports them",
+    (
+        "match.py",
+        "_form",
+        'word = " and " if isinstance(node.op, ast.And) else " or "',
+        "'isinstance(node.op, ast.And)' -> 'not (isinstance(node.op, ast.And))'",
+    ): "and and or swap in every form alike, so equal parts still give equal forms",
+    (
+        "match.py",
+        "_clear_best",
+        "contested = first - second < MARGIN",
+        "'-' -> '+'",
+    ): (
+        "contested is true less often; a shortcut that then stops the loop where the "
+        "real one would not still ends with no clear best"
+    ),
+    (
+        "match.py",
+        "_clear_best",
+        "if contested and limit < first + MARGIN:",
+        "'<' -> '<='",
+    ): "a limit is 2s/t + 1e-9, which is never exactly a ratio plus 1/10 for a text under 5 MB",
+    (
+        "match.py",
+        "_clear_best",
+        "if contested and limit < first + MARGIN:",
+        "'+' -> '-'",
+    ): "it gives up less often; the candidates it then looks at can't reach first + 1/10",
+    (
+        "match.py",
+        "_clear_best",
+        "if not contested and limit <= first - MARGIN:",
+        "'not ' -> ''",
+    ): "a contested best with such a limit has already returned on the line before",
+    (
+        "match.py",
+        "_clear_best",
+        "if not contested and limit <= first - MARGIN:",
+        "'<=' -> '<'",
+    ): "it stops later; a candidate at first - 1/10 or below leaves the best 1/10 ahead",
+    (
+        "match.py",
+        "_clear_best",
+        "break",
+        "'break' -> 'continue'",
+    ): "the limits come largest first, so every later candidate is skipped too",
+    (
+        "match.py",
+        "_clear_best",
+        "if value > first:",
+        "'>' -> '>='",
+    ): "on a tie the second best equals the best, so nothing is returned either way",
 }
 
 
