@@ -417,6 +417,12 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "for line, column, text in long_numbers(source)[:1]:",
         "'1' -> '2'",
     ): "the loop raises on its first pass",
+    (
+        "literals.py",
+        "_Folder.visit_UnaryOp",
+        "if sign is None or operand is None or _number(node) is not None:",
+        "'or operand is None or' -> 'and operand is None and'",
+    ): "a missing sign or operand raises TypeError, which is caught, and -5 folded is read as the same number as -5",
 }
 
 
