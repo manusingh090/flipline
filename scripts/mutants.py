@@ -132,6 +132,54 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "return {name: Value(value, _replay(value), 0) for name, value in values.items()}",
         "'0' -> '1'",
     ): "nothing reads the rank of a value found by trying",
+    (
+        "parse.py",
+        "key_text",
+        "if isinstance(key, int) and key.bit_length() > 10_000:",
+        "'>' -> '>='",
+    ): (
+        "a key of 10,000 bits has under 4,300 digits, so repr and hex write the "
+        "same key both ways"
+    ),
+    (
+        "parse.py",
+        "key_text",
+        "if isinstance(key, int) and key.bit_length() > 10_000:",
+        "'10_000' -> '10001'",
+    ): (
+        "a key of 10,001 bits has under 4,300 digits, so repr and hex write the "
+        "same key both ways"
+    ),
+    ("parse.py", "Use", "with_len: bool = False", "'False' -> 'True'"): (
+        "every Use is made by _use, which gives every field"
+    ),
+    ("parse.py", "Use", "in_set: bool = False", "'False' -> 'True'"): (
+        "every Use is made by _use, which gives every field"
+    ),
+    ("parse.py", "Use", "in_dict: bool = False", "'False' -> 'True'"): (
+        "every Use is made by _use, which gives every field"
+    ),
+    ("parse.py", "Use", "alone: bool = True", "'True' -> 'False'"): (
+        "every Use is made by _use, which gives every field"
+    ),
+    (
+        "parse.py",
+        "",
+        "source: str, node: ast.Compare, set_is_a_name: bool = False",
+        "'False' -> 'True'",
+    ): "both callers of _comparison_uses give set_is_a_name",
+    (
+        "parse.py",
+        "",
+        "node: ast.expr, set_is_a_name: bool = False",
+        "'False' -> 'True'",
+    ): "the one caller of _elements gives set_is_a_name",
+    (
+        "parse.py",
+        "_step",
+        'if hasattr(left, "lineno") and hasattr(right, "end_lineno"):',
+        "'and' -> 'or'",
+    ): "every node of a parsed tree has a place: fold copies it to what it makes",
 }
 
 
