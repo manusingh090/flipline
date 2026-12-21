@@ -302,3 +302,31 @@ def test_long_literals_are_tried_too(literal: str) -> None:
 def test_a_key_with_a_dot_is_not_a_path() -> None:
     verdict = found('d["x.y"] < d["x"]["y"]', 'd["x.y"] <= d["x"]["y"]')
     assert shown(verdict) == {"d": '{"x.y": 0, "x": {"y": 0}}'}
+
+
+# Literals beyond these sizes are left out of the search (SPEC.md 5.4).
+@pytest.mark.parametrize(
+    ("value", "small"),
+    [
+        (list(range(20)), True),
+        (list(range(21)), False),
+        ((0,) * 21, False),
+        ("a" * 100, True),
+        ("a" * 101, False),
+        (2**64 - 1, True),
+        (2**64, False),
+        (-(2**64 - 1), True),
+    ],
+)
+def test_only_small_literals_are_searched(value: object, small: bool) -> None:
+    assert search._small(value) is small
+
+
+@pytest.mark.parametrize(("text", "key"), [("1", 1), ("-1", -1), ("'a'", "a")])
+def test_whole_numbers_and_texts_are_constant_keys(text: str, key: object) -> None:
+    assert search._constant_key(ast.parse(text, mode="eval").body) == key
+
+
+@pytest.mark.parametrize("text", ["1.5", "-'a'", "None", "True"])
+def test_other_constants_are_not_keys(text: str) -> None:
+    assert search._constant_key(ast.parse(text, mode="eval").body) is None

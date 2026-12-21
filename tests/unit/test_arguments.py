@@ -224,3 +224,10 @@ def test_json_before_the_command_gives_a_json_error(
     monkeypatch.setattr("sys.argv", ["flipline", "--json", "nonsense"])
     assert cli.main() == 64
     assert '"verdict": "ERROR"' in capsys.readouterr().out
+
+
+def test_json_is_indented_by_two_spaces(capsys: pytest.CaptureFixture[str]) -> None:
+    from flipline.cli import print_json
+
+    print_json({"verdict": "SAME", "notes": []})
+    assert capsys.readouterr().out == '{\n  "verdict": "SAME",\n  "notes": []\n}\n'

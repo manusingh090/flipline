@@ -74,3 +74,10 @@ def test_unsupported_text_of_exactly_60_characters_is_shown_whole() -> None:
     assert str(whole) == f"lambda: {'x' * 60} at line 1, column 1"
     cut = Unsupported("lambda", "x" * 61, line=1, column=1)
     assert str(cut) == f"lambda: {'x' * 60}... at line 1, column 1"
+
+
+def test_unsupported_text_is_cut_after_collapsing_the_first_61_characters() -> None:
+    # The first 61 characters, white space collapsed, then 60 of them and "...".
+    text = "  " + "b" * 59 + "c" + "d" * 10
+    shown = str(Unsupported("kind", text, 1, 1))
+    assert shown == "kind: " + "b" * 59 + "... at line 1, column 1"

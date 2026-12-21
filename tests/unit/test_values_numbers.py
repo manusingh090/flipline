@@ -181,3 +181,49 @@ def test_one_float_strictly_inside_each_gap_if_one_exists(
     assert all(
         type(f) is float and f != 0 and strictly_inside(low, f, high) for f in found
     )
+
+
+# Which value stands for a gap between two literals (SPEC.md 4.1): the whole number
+# just above the lower end, or just below the upper end when there is no lower end,
+# and 0 when there is neither.
+@pytest.mark.parametrize(
+    ("low", "high", "found"),
+    [
+        (-math.inf, math.inf, [0]),
+        (-math.inf, 5, [4]),
+        (-math.inf, 5.5, [5]),
+        (2, math.inf, [3]),
+        (2.5, 7, [3]),
+        (2.5, 3, []),
+    ],
+)
+def test_the_whole_number_of_a_gap(low: float, high: float, found: list[int]) -> None:
+    assert numbers._int_inside(low, high) == found
+
+
+# Then the first of: half above the lower end, half below the upper end, the middle,
+# the first float above the lower end, the one after it; one that is not a whole
+# number first.
+@pytest.mark.parametrize(
+    ("low", "high", "found"),
+    [
+        (1, 3, 1.5),
+        (0.5, 10, 9.5),
+        (0.1, 0.5, 0.3),
+        (1, 1.25, 1.125),
+    ],
+)
+def test_the_float_of_a_gap(low: float, high: float, found: float) -> None:
+    assert numbers._float_inside(low, high) == [pytest.approx(found)]
+
+
+@pytest.mark.parametrize(
+    ("number", "above"),
+    [
+        (1, math.nextafter(1.0, math.inf)),
+        (2**53 + 1, math.nextafter(2.0**53, math.inf)),
+        (2**53 + 3, 2.0**53 + 4),  # the nearest float is already above it
+    ],
+)
+def test_the_first_float_above_a_number(number: int, above: float) -> None:
+    assert numbers._float_above(number) == above

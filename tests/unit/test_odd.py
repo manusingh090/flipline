@@ -118,3 +118,19 @@ def test_a_long_pair_counts_its_nodes_once() -> None:
     verdict = check(old, new)
     assert verdict.kind == "SAME"
     assert odd.ODD_NOTE in verdict.notes
+
+
+def test_too_few_tries_still_give_each_name_and_stand_in_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flipline.parse import parse_pair
+
+    made: list[int] = []
+
+    def counted(make):  # type: ignore[no-untyped-def]
+        return lambda: made.append(1) or make()
+
+    monkeypatch.setattr(odd, "TRIES", 1)
+    monkeypatch.setattr(odd, "STAND_INS", tuple(map(counted, odd.STAND_INS)))
+    assert not odd.odd_objects_differ(parse_pair("x and y", "x and y"))
+    assert len(made) == 2 * 5  # 2 names, 5 stand-ins, 1 try each

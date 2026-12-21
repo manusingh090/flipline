@@ -212,3 +212,13 @@ def test_a_plain_false_child_ranks_its_object_after_the_others() -> None:
     found = texts("user", "len(user.name) > 0 or user.name", "user.name > 1")
     assert found[-1] == "N(name=F())"
     assert found.index('N(name=float("nan"))') < found.index("N()")
+
+
+def test_wide_objects_are_listed_in_order_of_their_paths() -> None:
+    from flipline.values.objects import wide_paths
+
+    a = " and ".join(f"x.a.{name}" for name in "pqrstu")  # 6 attributes
+    b = " and ".join(f"x.b.{name}" for name in "pqrst")  # 5 attributes
+    pair = parse_pair(f"{a} and {b}", f"{b} and {a}")
+    found = wide_paths(Reference("x", ()), pair.references)
+    assert [(str(path), count) for path, count, _ in found] == [("x.a", 6), ("x.b", 5)]

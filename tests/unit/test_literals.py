@@ -32,3 +32,14 @@ def test_the_error_of_a_part_at_the_limit_is_found() -> None:
     assert verdict.kind == "DIFFERENT"
     assert verdict.witness is not None
     assert verdict.witness.old == Err("TypeError")
+
+
+def test_a_shift_of_1000000_is_built_and_one_more_is_not() -> None:
+    # NOTES.md: at most 1,000,000 characters or items are built; for `<<` the
+    # shift itself is what is measured.
+    import ast
+
+    from flipline.literals import is_huge
+
+    assert not is_huge(ast.LShift(), 1, 1_000_000)
+    assert is_huge(ast.LShift(), 1, 1_000_001)
