@@ -1,6 +1,6 @@
 # Flipline
 
-**Discipline: Precision** (Code Olympics Winter Championship 2026)
+**Discipline: Precision** (Code Olympics Winter Championship 2026) · version 1.0.0 ([release](https://github.com/manusingh090/flipline/releases/tag/v1.0.0))
 
 [![CI](https://github.com/manusingh090/flipline/actions/workflows/ci.yml/badge.svg)](https://github.com/manusingh090/flipline/actions/workflows/ci.yml)
 
@@ -30,19 +30,21 @@ Why the answers can be trusted:
 - **Random pairs:** 120,000 random condition pairs compared with Python's own `eval`, with no wrong answer after the one fixed as row 121 ([how](#numbers)).
 - **Real commits:** on 4,000 commits of eight projects, plain Python confirmed all 415 `DIFFERENT` answers ([the results](#on-4000-real-commits)).
 - **Coverage:** the tests reach 98% of the lines and branches in `src/`, measured on 20 December ([how it is measured](#numbers)).
+- **Mutants:** 1,550 of 1,656 small automatic changes to `src/` are caught, and 69 more can't change an answer; the 37 missed are in [docs/mutants.txt](docs/mutants.txt), sorted by why under [Numbers](#numbers).
+- **CI on every push to `main`:** the tests on Python 3.11 to 3.14, on Windows, and with Ubuntu 24.04's older Git, plus coverage, the planted bugs and the test command above from a fresh clone ([the workflow](.github/workflows/ci.yml)).
+
+| To judge | Look at |
+|---|---|
+| Functionality | [Five-minute tour](#five-minute-tour), [the three commands](#the-three-commands), [On 4,000 real commits](#on-4000-real-commits), [Using it in CI](#using-it-in-ci) |
+| Discipline mastery: Precision | [Guarantees](#guarantees), each with the test that backs it, [Try to break it](#try-to-break-it), [Edge cases](#edge-cases), [Not handled](#not-handled), [every test](docs/TESTS.md) |
+| Code quality | [How it is built](docs/HOW_IT_IS_BUILT.md): one module for each step, the standard library only (`dependencies = []` in `pyproject.toml`); CI runs `ruff` and `mypy --strict src` |
+| Innovation | [How it works](#how-it-works), [Compared with other tools](#compared-with-other-tools) |
+
+Also: [Numbers](#numbers) · [AI use](#how-ai-tools-were-used) · [Licence](#licence)
 
 ![The playground in a browser: the Celery condition gives DIFFERENT for exchange=False, routing_key=False, exchange_type=False with the replay checked; the NaN example gives DIFFERENT for age=float("nan"); the timeline tab shows the Celery condition in four commits, flipping in September 2016 and back in July 2017](docs/images/demo.gif)
 
 *The [playground](https://manusingh090.github.io/flipline/), recorded in headless Chrome: two `check` examples, then the commits where the Celery answer flipped.*
-
-| To judge | Look at |
-|---|---|
-| Functionality | [Five-minute tour](#five-minute-tour), [the three commands](#the-three-commands), [On 4,000 real commits](#on-4000-real-commits) |
-| Precision: hostile input and edge cases | [Try to break it](#try-to-break-it), [Guarantees](#guarantees), [Edge cases](#edge-cases), [Not handled](#not-handled), [every test](docs/TESTS.md) |
-| Code quality | [How it is built](docs/HOW_IT_IS_BUILT.md): one module for each step; CI runs `ruff` and `mypy --strict src` |
-| Innovation | [How it works](#how-it-works), [Compared with other tools](#compared-with-other-tools) |
-
-Also: [Numbers](#numbers) · [AI use](#how-ai-tools-were-used) · [Licence](#licence)
 
 ## The Celery story
 
@@ -94,7 +96,15 @@ To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both
 
 ## Five-minute tour
 
-1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, nothing else, so `cd src && python3 -m flipline check "x > 1" "x >= 1"` works without installing anything. `python3 scripts/test.py` makes `.venv`, installs `pytest` and `hypothesis` into it and runs every test; `--quick` runs 600 tests in 25 to 35 s, and `--all` adds the 26 slow random parts. `python3 -m pytest` runs the same tests in one process, as CI does, and `python3 scripts/check_all.py` adds the linters, the README examples, the playground bundle and the planted bugs. [Installing by hand, and Windows](docs/COMMANDS.md#installing-by-hand).
+1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, nothing else (`python` instead of `python3` on Windows):
+
+   ```sh
+   python3 scripts/test.py           # makes .venv, installs pytest and hypothesis, runs every test
+   python3 scripts/test.py --quick   # the 600 tests that catch the most, in 25 to 35 s
+   python3 scripts/check_all.py      # adds the linters, the README examples, the playground bundle and the planted bugs
+   ```
+
+   Without installing anything, `cd src && python3 -m flipline check "x > 1" "x >= 1"` runs Flipline. `--all` adds the 26 slow random parts, and `python3 -m pytest` runs the tests in one process, as CI does. [Installing by hand, and Windows](docs/COMMANDS.md#installing-by-hand).
 2. Check one pair, and let plain Python confirm the answer: `flipline check "x is not None and x.flag" "x.flag and x is not None" --verify`. The output is in [docs/COMMANDS.md](docs/COMMANDS.md#check-do-two-conditions-always-agree).
 3. Run `diff` on the small Celery repository from the story: `flipline diff HEAD --repo ../celery-demo --verify`. The output is under [`diff`](#diff-what-did-a-commit-change).
 4. `blame` is the command in the story above.
