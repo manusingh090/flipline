@@ -110,6 +110,7 @@ The tests take their expected answers from real Python, not from what Flipline p
 | The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_a_git_program_in_the_analysed_folder_never_runs` | `python3 -m pytest tests/git -k never_run` |
 | Hostile input gives a clear answer, never a crash | the 63 tests in `tests/test_hostile.py` | `python3 -m pytest tests/test_hostile.py` |
 | The tests notice when the code is wrong | 19 of 19 planted bugs caught, each a change that gives wrong answers, such as `--verify` accepting whatever Python prints or `blame` following merged branches | `python3 scripts/planted_bugs.py` |
+| The tests notice small changes that nobody picked | 1,389 of 1,639 automatic mutants caught (85%): each `<`, `==`, `and`, `+`, `not`, condition, whole number, `True` and `break` in `src/` changed one at a time. The 248 missed are listed with their lines in [docs/mutants.txt](docs/mutants.txt) | `python3 scripts/mutants.py` (over an hour; `--sample 100` checks a few) |
 | The examples in this README are real output | `scripts/check_readme.py` runs them and compares | `python3 scripts/check_readme.py` |
 
 **Tested, not proven:** that the model misses no behaviour is checked with random conditions and random values (`test_candidates_cover_every_behaviour`, `test_no_value_is_missed_by_the_candidates`). The known exceptions are under "Not handled".
@@ -287,6 +288,7 @@ Measured on 19 and 20 December 2026; each number's command, and the tables, are 
 - **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,487 tests take 2 to 3 minutes in CI, and 3 minutes with `python3 scripts/test.py` on a Windows laptop from a fresh clone.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the three tests with a time limit, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
+- **Mutants:** 1,389 of 1,639 caught, 2 that can't change an answer, 248 missed (`python3 scripts/mutants.py --out docs/mutants.txt`). Each mutant ran up to 40 of the tests that run its line, those that caught other mutants of its file first, without the random fuzz runs; one outside any function ran every test of its module. [docs/mutants.txt](docs/mutants.txt) has every mutant and what became of it.
 
 ## Using it in CI
 
