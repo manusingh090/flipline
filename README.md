@@ -22,7 +22,7 @@ DIFFERENT (boundary)
   verified: OK, Python gives True and False
 ```
 
-**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs all 2,656 tests, several files at a time: 3 to 4 minutes on a Windows laptop from a fresh clone, installing included. `python3 scripts/test.py --quick` runs the 599 tests that catch the most in 25 to 35 s ([more](#five-minute-tour)).
+**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs all 2,691 tests, several files at a time: 3 to 4 minutes on a Windows laptop from a fresh clone, installing included. `python3 scripts/test.py --quick` runs the 599 tests that catch the most in 25 to 35 s ([more](#five-minute-tour)).
 
 Why the answers can be trusted:
 
@@ -112,7 +112,7 @@ The tests take their expected answers from real Python, not from what Flipline p
 | The analysed project is never imported or run | `test_the_analysed_project_is_never_run`, `test_a_git_program_in_the_analysed_folder_never_runs` | `python3 -m pytest tests/git -k never_run` |
 | Hostile input gives a clear answer, never a crash | the 63 tests in `tests/test_hostile.py` | `python3 -m pytest tests/test_hostile.py` |
 | The tests notice when the code is wrong | 19 of 19 planted bugs caught, each a change that gives wrong answers, such as `--verify` accepting whatever Python prints or `blame` following merged branches | `python3 scripts/planted_bugs.py` |
-| The tests notice small changes that nobody picked | 1,550 of 1,656 automatic mutants caught (94%), and 69 more that can't change an answer: each `<`, `==`, `and`, `+`, `not`, condition, whole number, `True` and `break` in `src/` changed one at a time. The 37 missed are listed with their lines in [docs/mutants.txt](docs/mutants.txt) | `python3 scripts/mutants.py` (over an hour; `--sample 100` checks a few) |
+| The tests notice small changes that nobody picked | 1,573 of 1,653 automatic mutants caught (95%), and 73 more that can't change an answer: each `<`, `==`, `and`, `+`, `not`, condition, whole number, `True` and `break` in `src/` changed one at a time. The 7 missed are listed with their lines in [docs/mutants.txt](docs/mutants.txt) | `python3 scripts/mutants.py` (over an hour; `--sample 100` checks a few) |
 | The examples in this README are real output | `scripts/check_readme.py` runs them and compares | `python3 scripts/check_readme.py` |
 
 **Tested, not proven:** that the model misses no behaviour is checked with random conditions and random values (`test_candidates_cover_every_behaviour`, `test_no_value_is_missed_by_the_candidates`). The known exceptions are under "Not handled".
@@ -293,10 +293,10 @@ Measured on 19 and 20 December 2026; each number's command, and the tables, are 
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 scripts/test.py --all`, in 20 parts): no wrong answer after the one fixed as row 121. CI runs one part, 7,500 pairs, on every push to `main`.
 - **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 351 `DIFFERENT` answers, 139 of them found by trying values (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,656 tests take 2 to 3 minutes in CI, and 3 to 4 minutes with `python3 scripts/test.py` on a Windows laptop from a fresh clone.
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,691 tests take 2 to 3 minutes in CI, and 3 to 4 minutes with `python3 scripts/test.py` on a Windows laptop from a fresh clone.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the three tests with a time limit, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
-- **Mutants:** 1,550 of 1,656 caught, 69 that can't change an answer, each with its reason, 37 missed (`python3 scripts/mutants.py --out docs/mutants.txt`, then `--retry --recheck`). Each mutant ran up to 40 of the tests that run its line, those that caught other mutants of its file first, without the random fuzz runs; one outside any function ran every test of its module, and one that the first 40 missed ran every test of its line. Of the 37 missed, 20 wait for a decision the SPEC does not make, 7 can't change an answer but share their line and change with another mutant, 3 can't run on Windows, and 7 are caught only by tests that run Flipline in a process of its own, which the line map does not follow. [docs/mutants.txt](docs/mutants.txt) has every mutant and what became of it.
+- **Mutants:** 1,573 of 1,653 caught, 73 that can't change an answer, each with its reason, 7 missed (`python3 scripts/mutants.py --out docs/mutants.txt`, then `--retry --recheck`). Each mutant ran up to 40 of the tests that run its line, those that caught other mutants of its file first, without the random fuzz runs; one outside any function ran every test of its module, and one that the first 40 missed ran every test of its line. A Python that a test starts, such as `python -m flipline`, is mapped too, and a mutant that stops the tests from loading counts as caught. Of the 7 missed, 3 are in code that runs only off Windows, 2 are caught only by a test of how long matching takes, which counts only when it fails twice, 1 is the exit code 130 after Ctrl-C, and 1 is on a line no input reaches on Python 3.11. [docs/mutants.txt](docs/mutants.txt) has every mutant and what became of it.
 
 ## Using it in CI
 
