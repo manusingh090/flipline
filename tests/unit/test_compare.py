@@ -2,6 +2,8 @@ import pytest
 
 from flipline.compare import NUMBER_NOTE, SHORT_SEARCH, check
 from flipline.errors import InputError
+from flipline.parse import Reference, parse_pair
+from flipline.values import count_values
 from flipline.verdicts import Err, Ok
 from flipline.witness import assignments
 
@@ -306,3 +308,43 @@ def test_the_note_holds_over_budget_for_the_same_condition() -> None:
         None,
         (NUMBER_NOTE,),
     )
+
+
+def test_a_list_as_long_as_a_smaller_budget_is_still_tried() -> None:
+    # 4 cases over a budget of 2: the first 2 are tried, since no reference has more
+    # candidates than the budget; the second already disagrees (SPEC.md 5.3).
+    verdict = check("a and b", "a or b", budget=2)
+    assert verdict.kind == "DIFFERENT"
+
+
+def test_each_call_compared_only_with_ints_gets_its_note() -> None:
+    # g() comes first and is not compared with ints; f() still gets its note (4.8).
+    verdict = check("g() and f() > 3", "g() and f() >= 3")
+    assert verdict.kind == "MAYBE"
+    assert [note.split(":")[0] for note in verdict.notes] == [
+        "DIFFERENT if f() returns whole numbers"
+    ]
+
+
+def test_over_budget_nothing_is_tried_for_50001_candidates() -> None:
+    # v has four children with 4, 9, 19 and 49 forms: 1 + 5 * 10 * 20 * 50 = 50,001
+    # candidates (SPEC.md 4.6), one more than 50,000, so nothing is tried (5.3).
+    v = (
+        'v.a.p or v.b == "a" or v.b == "b" or v.c.p or v.c.q is None'
+        " or v.d.p is None or v.d.q > 1"
+    )
+    old, new = f"(w > 1 and w < 5) or {v}", f"(w >= 1 and w < 5) or {v}"
+    pair = parse_pair(old, new)
+    assert count_values(Reference("v"), pair.references) == 50_001
+    verdict = check(old, new)
+    assert (verdict.kind, verdict.cases_checked) == ("UNKNOWN", None)
+
+
+def test_200001_cases_are_over_the_default_budget() -> None:
+    # 3 * 163 * 409 = 200,001 cases (SPEC.md 4.6), one more than the default budget.
+    old = (
+        'x in ("a",) and y.a is None and y.b and y.c == "a"'
+        " and z.a > 1 and z.b and z.c.p and z.c.q.r"
+    )
+    verdict = check(old, f"({old}) and True")
+    assert (verdict.kind, verdict.reason) == ("UNKNOWN", "over budget (200001 cases)")

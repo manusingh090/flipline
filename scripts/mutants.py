@@ -477,6 +477,12 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         'names = ("other" + "_" * size for size in range(len(node.children) + 1))',
         "'1' -> '2'",
     ): "one of the first len + 1 names is always free, and the names are made one at a time",
+    (
+        "compare.py",
+        "_whole_number_notes",
+        "_, findings = _search(pair, {**lists, key: whole}, 1)",
+        "'1' -> '2'",
+    ): "the note shows only the first witness, the simplest either way",
 }
 
 
