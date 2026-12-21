@@ -1,6 +1,6 @@
 # Flipline
 
-**Discipline: Precision** (Code Olympics Winter Championship 2026) · version 1.0.0 ([release](https://github.com/manusingh090/flipline/releases/tag/v1.0.0))
+**Discipline: Precision** (Code Olympics Winter Championship 2026) · version 1.0.1 ([release](https://github.com/manusingh090/flipline/releases/tag/v1.0.1))
 
 [![CI](https://github.com/manusingh090/flipline/actions/workflows/ci.yml/badge.svg)](https://github.com/manusingh090/flipline/actions/workflows/ci.yml)
 
