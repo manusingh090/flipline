@@ -108,6 +108,30 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "versions = repository.file_history(commit.full, path, MAX_COMMITS + 1)",
         "'1' -> '2'",
     ): "one commit past the limit is all the walk looks at",
+    (
+        "search.py",
+        "",
+        "NODE_BUDGET: Final = 2_000_000",
+        "'2_000_000' -> '2000001'",
+    ): (
+        "2,000,001 is 3 x 666,667, so only a pair of 666,667 nodes would get "
+        "another limit, far over the 10,000-character cap"
+    ),
+    (
+        "search.py",
+        "differences",
+        "limit = max(1, min(TRIES, budget, NODE_BUDGET // nodes))",
+        "'1' -> '2'",
+    ): (
+        "the search follows a MAYBE, which needs a budget of 2 (an unknown has two "
+        "answers), and no pair under 10,000 characters has a million nodes"
+    ),
+    (
+        "search.py",
+        "_witness_values",
+        "return {name: Value(value, _replay(value), 0) for name, value in values.items()}",
+        "'0' -> '1'",
+    ): "nothing reads the rank of a value found by trying",
 }
 
 
