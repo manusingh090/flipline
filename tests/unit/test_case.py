@@ -147,3 +147,9 @@ def test_quotes_inside_strings_do_not_end_them() -> None:
     assert parse_case("s='\\'', t=1").values == {"s": "'", "t": 1}
     assert parse_case("s='''a', b''', t=1").values == {"s": "a', b", "t": 1}
     assert parse_case('s="""a" = "b""", t=1').values == {"s": 'a" = "b', "t": 1}
+
+
+def test_names_beside_an_unknown_call_are_still_needed() -> None:
+    # The call's answer stands for its arguments, not for the rest of the condition.
+    with pytest.raises(InputError, match=r"needs a value for y, z$"):
+        check_needed(parse_case("is_valid(x)=True"), "y and is_valid(x) and z")

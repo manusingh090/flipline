@@ -1,5 +1,6 @@
 from flipline.compare import check
 from flipline.report import verdict_json, verdict_lines
+from flipline.verify import Verification
 
 KEYS = [
     "verdict",
@@ -82,3 +83,15 @@ def test_one_case_is_singular() -> None:
 def test_the_same_condition_over_budget_has_no_case_count() -> None:
     wide = " or ".join(f"v{i}" for i in range(20))
     assert lines(wide, wide) == ["SAME", "  same condition on both sides"]
+
+
+def test_each_witness_shows_its_own_verify_result() -> None:
+    verdict = check("0 < x < 1", "False", max_witnesses=2)
+    assert len(verdict.witnesses) == 2
+    checks = (Verification(True, "first", 0), Verification(True, "second", 0))
+    verified = [
+        line
+        for line in verdict_lines(verdict, "0 < x < 1", "False", checks)
+        if "verified" in line
+    ]
+    assert verified == ["  verified: OK, first", "  verified: OK, second"]
