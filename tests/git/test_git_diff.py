@@ -492,3 +492,30 @@ def test_verify_with_added_and_removed_conditions(
         assert [item["verify_detail"] for item in items[1:]] == [None, None]
     else:
         assert all("verified" not in item for item in items)
+
+
+def test_format_github_gives_no_line_where_the_item_has_none(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ifs = "def f(x):\n" + "    if {}:\n        x += 1\n" * 3
+    repo.commit({"a.py": ifs.format("x > 18", "x > 18", "x < 5")})
+    repo.commit({"a.py": ifs.format("x > 18", "x >= 18", "x < 5")})
+    code, out = run(capsys, repo, "HEAD", "--format", "github")
+    assert code == 3
+    duplicate = next(line for line in out.splitlines() if "duplicate" in line)
+    # Duplicate conditions have no one line (the text form prints `a.py  f`).
+    assert duplicate.startswith("::notice file=a.py,title=")
+
+
+def test_a_file_of_exactly_5_mib_is_read(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # docs/NOTES.md: a file over 5 MiB is skipped.
+    repo.commit({"a.py": module(f="x > 18")})
+    body = module(f="x >= 18")
+    size = 5 * 1024 * 1024
+    repo.commit({"a.py": "#" + "x" * (size - len(body) - 2) + "\n" + body})
+    assert len((repo.path / "a.py").read_bytes()) == size
+    code, out = run(capsys, repo, "HEAD")
+    assert code == 1
+    assert out.startswith("a.py:3  f\n  old: x > 18\n  new: x >= 18\n")

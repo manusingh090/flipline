@@ -478,6 +478,18 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "'1' -> '2'",
     ): "one of the first len + 1 names is always free, and the names are made one at a time",
     (
+        "diff.py",
+        "diff_lines",
+        'if item.kind == "pair" and item.verdict is not None:',
+        "'and' -> 'or'",
+    ): "every pair has a verdict, and no other item has one",
+    (
+        "diff.py",
+        "diff_lines",
+        "assert item.old is not None and item.new is not None",
+        "'and' -> 'or'",
+    ): "every pair has both texts, so the assert never fails either way",
+    (
         "enumerate.py",
         "cases",
         "waiting: list[tuple[int, int, tuple[int, ...], int]] = [(rank, tie, start, -1)]",
