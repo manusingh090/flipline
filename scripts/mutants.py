@@ -327,6 +327,18 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "return 0",
         "'0' -> '1'",
     ): "NaN is alone in the last kind, so its size orders nothing",
+    (
+        "values/numbers.py",
+        "_float",
+        "return math.inf if number > 0 else -math.inf",
+        "'>' -> '>='",
+    ): "only an int too large for a float gets here, and it is never 0",
+    (
+        "values/numbers.py",
+        "_float",
+        "return math.inf if number > 0 else -math.inf",
+        "'0' -> '1'",
+    ): "only an int too large for a float gets here, and it is never 1",
 }
 
 
