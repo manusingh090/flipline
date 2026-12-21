@@ -192,13 +192,17 @@ A `SAME` verdict for a pair that orders a name against a number carries the note
 
 A `SAME` verdict carries the note `holds for built-in values, not for objects with their own == or truth value, such as NumPy arrays` if replacing one reference by one of five stand-in objects gives different answers in concrete mode. The stand-ins are Flipline's own. The note changes neither the verdict nor the exit code.
 
-`MAYBE` rule: if no combination disagrees, the verdict is `SAME` (listing the unknown-call assumptions if any calls appear). If a combination disagrees and either condition contains an unknown call, the verdict is `MAYBE`, because no runnable replay exists without the real function. Otherwise `DIFFERENT`.
+`MAYBE` rule: if no combination disagrees, the verdict is `SAME` (listing the unknown-call assumptions if any calls appear). If a combination disagrees and either condition contains an unknown call or opaque part, the verdict is `MAYBE`, unless the values tried below show a difference, because no runnable replay exists without the real function. Otherwise `DIFFERENT`.
 
-Before `MAYBE` is given for conditions without an unknown call, `check` tries a fixed list of real values for their names, attributes and constant keys, evaluating both conditions in concrete mode. If both give `True` or `False` and the answers differ, the verdict is `DIFFERENT` with that input. The list and its order are fixed, so the answer doesn't depend on the computer. If nothing is found, the verdict stays `MAYBE`.
+Before `MAYBE` is given, `check` tries a fixed list of real values for the names, attributes and constant keys of the pair, evaluating both conditions for real, opaque parts included. If both give `True` or `False` and the answers differ, the verdict is `DIFFERENT` with that input. The list and its order are fixed, so the answer doesn't depend on the computer. If nothing is found, the verdict stays `MAYBE`.
 
-No values are tried, and the verdict stays `MAYBE`, when either condition uses `is` or `is not` without `None`, `True` or `False` on one side (as in row 82), or uses a name both on its own and with an attribute or key, or with both attributes and keys.
+**Stand-in functions.** When both conditions make the same calls (other than `len()` of a reference), compared by their normalised text, the function of each call gets a value of its own, if it is a name or a path of attribute and constant-key steps whose first name is not a Python built-in (`is_valid`, `self.is_in_memory_db`, `os.path.exists`): a stand-in function that takes any arguments and returns one value of the list, replayed as `(lambda *a, **k: <value>)`. The function and its arguments are evaluated before the call, as in Python, and only the stand-in ever runs. One function called with different arguments returns the same value. So `is_valid(x)` against `is_valid(y)` stays `MAYBE`, and so does `is_valid(x)` against `is_ok(x)`, where each call is on one side only: a renamed function would often answer alike. A DIFFERENT found with stand-ins also has the note `stand-in functions for <names>, each returning the value shown`, naming each function, sorted. No values are tried for a pair with any other call: a built-in (`isinstance(x, A)`, `hasattr(x, "a")`), a function that is not a name or path (`" ".join(a)`, `f(x)(y)`), a call with `**` arguments, or a function that is also used as a value or has steps of its own (`f and f()`).
 
-The values, in this order: 0, 1, -1 and 2; each literal of the two conditions that is small (a text of at most 100 characters, a whole number of at most 64 bits, a tuple or list of at most 20 items that are each small), followed for a number by the numbers one lower and one higher, for a tuple or list by the same with its last number one lower and one higher, and then by a list holding the literal; then `""`, `"a"`, `None`, `False`, `True`, `1.5`, NaN, `"b"`, `"ab"`, `()`, `(0,)`, `("a",)`, `[]`, `[0]`, `["a"]`, `{}`, `{"a": 1}` and `{0: 1}`, each once. Combinations go by the sum of their places, at most 4,000, fewer for a long pair or a smaller `--budget`; a DIFFERENT found this way has the note `found by trying values` and no assumptions.
+**Holders.** A name or path used both on its own and with attribute or key steps (`x and x.a < y`, `d and d["k"]`) is tried first as the object or dict holding its steps, then, for an object, as the same object counting as false (`F(...)`, 4.9), then as each value of the list. When it is a plain value, the steps below it are left out of the input, as Python can't reach them.
+
+No values are tried, and the verdict stays `MAYBE`, when either condition uses `is` or `is not` without `None`, `True` or `False` on one side (as in row 82), or uses a name or path with both attributes and keys.
+
+The values, in this order: 0, 1, -1 and 2; each literal of the two conditions that is small (a text of at most 100 characters, a whole number of at most 64 bits, a tuple or list of at most 20 items that are each small), followed for a number by the numbers one lower and one higher, for a tuple or list by the same with its last number one lower and one higher, and then by a list holding the literal; then `""`, `"a"`, `None`, `False`, `True`, `1.5`, NaN, `"b"`, `"ab"`, `()`, `(0,)`, `("a",)`, `[]`, `[0]`, `["a"]`, `{}`, `{"a": 1}` and `{0: 1}`, each once. Each name, path and function has its own list: the values above, the stand-ins returning them, or the holders followed by them. Combinations go by the sum of their places, at most 4,000, fewer for a long pair or a smaller `--budget`; a DIFFERENT found this way has the note `found by trying values` and no assumptions.
 
 ### 5.5 Labels
 
@@ -230,7 +234,7 @@ When every disagreeing combination contains `NaN`, the verdict line adds `only i
 - JSON: two further keys, last in each witness and last of the keys of 6.4: `verified` (`true`, `false`, or `null` when there is no replay) and `verify_detail` (text or `null`). Without `--verify` neither key is present.
 - A failed check means a bug in Flipline: exit 70, and `--emit-test` writes no file. Otherwise the exit code is the one without `--verify`.
 
-A `DIFFERENT` pair contains no calls (5.4), so this runs comparisons, attribute and key access and `len()` on Flipline's own stand-in values, never code of the analysed project.
+A `DIFFERENT` pair contains no calls other than to Flipline's own stand-in functions (5.4), so this runs comparisons, attribute and key access, `len()` and those stand-ins on Flipline's own stand-in values, never code of the analysed project or a built-in function it calls.
 
 ## 6. Output
 
@@ -549,6 +553,9 @@ Each row is one named test (`test_case_<n>_<short_name>`). Tests assert the verd
 | 121 | `s not in (0, None) and not s and len(s) == 0` | `s not in (0, None) and not s` | DIFFERENT crash, witness s=F() |
 | 122 | diff: a commit changes `x is not None and x.flag` to `x.flag and x is not None` | — | paired by the same parts: DIFFERENT crash, witness x=None, exit 1 |
 | 123 | blame across that commit with `--case 'x=None'` | — | `answer flipped` at that commit, exit 1 |
+| 124 | `not self.is_in_memory_db()` | `not is_uri and not self.is_in_memory_db()` | DIFFERENT, witness `self=N(is_in_memory_db=(lambda *a, **k: 0)), is_uri=1`, note names the stand-in |
+| 125 | `isinstance(x, A)`; `callback and callback()`; `width(x) > n` | `isinstance(x, B)`; `callback()`; `str_width(x) > n` | MAYBE: a built-in is never replaced, a function used as a value gets no stand-in, and no function does when a call is on one side only |
+| 126 | `x and x.a < y`; `x is not None and not x and x.a < y` | `x and x.a <= y`; `x is not None and not x and x.a <= y` | DIFFERENT, witness `x=N(a=0), y=0`; DIFFERENT, witness `x=F(a=0), y=0` |
 
 Any bug found later (by fuzzing or review) becomes a new numbered row and test.
 
@@ -575,6 +582,7 @@ Built inside tests with `git init` in a temporary folder (set `user.name`/`user.
 - Comparing two variables, arithmetic, text ordering, substring `in` and other opaque parts in `check`/`diff`: a difference is reported if a tried input shows it; otherwise they are treated as fixed yes/no answers, so the result is `SAME` with that assumption printed, or `MAYBE` (section 3.1). `blame` evaluates them for real
 - Custom objects with their own `==`, and values outside the value model
 - Unknown calls that raise, have side effects, or return different answers on repeated calls
+- A `DIFFERENT` found with stand-in functions (5.4) assumes the real function can return the value shown, whatever the other names hold
 - Conditions moved between functions or files beyond what `git log --follow` tracks
 - List and tuple indexing (`IndexError`); integer subscripts are modelled as dict keys
 - Unknown calls in `blame` need their answer given in `--case`; without it the walk stops with `UNKNOWN` (section 8)

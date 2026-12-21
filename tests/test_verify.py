@@ -87,7 +87,7 @@ def test_verify_prints_one_result_per_witness(
     ("old", "new", "verdict", "code"),
     [
         ("a and b", "b and a", "SAME", 0),
-        ("f(a)", "not f(a)", "MAYBE", 2),
+        ("callable(a)", "not callable(a)", "MAYBE", 2),
         (
             " and ".join(f"v{i}" for i in range(40)),
             " and ".join(f"v{i}" for i in reversed(range(40))),
@@ -190,8 +190,8 @@ def test_verify_never_runs_a_call_of_the_condition(
 def test_diff_verifies_each_change(
     repo: Repo, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repo.commit({"a.py": "if age > 18:\n    pass\nif f(b):\n    pass\n"})
-    repo.commit({"a.py": "if age >= 18:\n    pass\nif not f(b):\n    pass\n"})
+    repo.commit({"a.py": "if age > 18:\n    pass\nif callable(b):\n    pass\n"})
+    repo.commit({"a.py": "if age >= 18:\n    pass\nif not callable(b):\n    pass\n"})
     command = ["diff", "HEAD", "--repo", str(repo.path), "--verify"]
     assert main(command) == 1
     out = capsys.readouterr().out

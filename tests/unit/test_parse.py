@@ -975,9 +975,10 @@ def test_a_chain_around_one_call_is_modelled_whole() -> None:
 
 
 def test_a_chain_with_in_around_a_call_is_one_opaque_part() -> None:
-    verdict = check("0 < f() in (1, 2)", "f() == 1")
+    # A built-in, so no stand-in shows the difference (5.4).
+    verdict = check("0 < abs(n) in (1, 2)", "abs(n) == 1")
     assert verdict.kind == "MAYBE"
-    assert "assumes 0 < f() in (1, 2) gives a fixed yes/no without error" in (
+    assert "assumes 0 < abs(n) in (1, 2) gives a fixed yes/no without error" in (
         verdict.assumptions
     )
 

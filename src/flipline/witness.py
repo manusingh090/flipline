@@ -9,9 +9,9 @@ from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Final, Literal
 
-from flipline.evaluate import evaluate_concrete, evaluate_model
+from flipline.evaluate import evaluate_model, evaluate_trial
 from flipline.parse import Condition, Pair, Reference, key_text, normalised_text
-from flipline.values.ranking import FalseObject, has_missing
+from flipline.values.ranking import FalseObject, StandIn, has_missing
 from flipline.verdicts import Err, Ok, Outcome, Value, Witness
 
 Label = Literal[
@@ -168,7 +168,7 @@ def _outcome(
 ) -> Outcome:
     part = replace(condition, tree=node)
     if concrete:
-        return evaluate_concrete(part, values, {})
+        return evaluate_trial(part, values)
     return evaluate_model(part, values, values)
 
 
@@ -193,6 +193,8 @@ def _is_literal(node: ast.expr) -> bool:
 
 
 def _contains(value: object, wanted: Callable[[object], bool]) -> bool:
+    if isinstance(value, StandIn):
+        return _contains(value.answer, wanted)
     if isinstance(value, SimpleNamespace):
         return any(_contains(child, wanted) for child in vars(value).values())
     if isinstance(value, dict):

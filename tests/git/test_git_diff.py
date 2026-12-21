@@ -405,11 +405,16 @@ def test_format_github_writes_a_command_for_each_condition_to_look_at(
     repo: GitRepo, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # g is SAME, so it gets no line.
-    repo.commit({"a.py": module(f="x > 5", g="x > 1", h="ok(x) and y", k="x < 0")})
+    repo.commit(
+        {"a.py": module(f="x > 5", g="x > 1", h="callable(x) and y", k="x < 0")}
+    )
     repo.commit(
         {
             "a.py": module(
-                f="x >= 5", g="x > 1 or x > 2", h="ok(x) or y", k="x < 0 and (y := 1)"
+                f="x >= 5",
+                g="x > 1 or x > 2",
+                h="callable(x) or y",
+                k="x < 0 and (y := 1)",
             )
         }
     )
@@ -419,7 +424,7 @@ def test_format_github_writes_a_command_for_each_condition_to_look_at(
         "::warning file=a.py,line=2,title=Flipline%3A DIFFERENT::"
         + "x > 5 -> x >= 5 differs for x=5 (False -> True)",
         "::notice file=a.py,line=12,title=Flipline%3A MAYBE::"
-        + "ok(x) and y -> ok(x) or y may differ for y=True, ok(x)=False"
+        + "callable(x) and y -> callable(x) or y may differ for y=True, callable(x)=False"
         + " (False -> True)",
         "::notice file=a.py,line=17,title=Flipline%3A UNSUPPORTED::"
         + "x < 0 -> x < 0 and (y := 1): :=: y := 1 at line 1, column 12",

@@ -1133,6 +1133,70 @@ def mixed_names(old: str, new: str) -> set[str]:
     return {name for name, kinds in uses.items() if len(kinds) > 1}
 
 
+def stand_in_functions(old: str, new: str) -> tuple[set[str], set[str]]:
+    """The functions SPEC.md 5.4 gives a stand-in, and the unknown calls it can't.
+
+    A stand-in goes to a function that is a name or a path of attribute and
+    constant-key steps, whose first name is no built-in, called without `**`, and
+    neither used as a value nor given steps of its own anywhere in the pair, and
+    only if each condition makes the same calls as the other, by their text.
+    """
+    import builtins
+
+    unknown = unknown_calls(old, new)
+    trees = [ast.parse(text.strip(), mode="eval").body for text in (old, new)]
+    functions: set[str] = set()
+    refused: set[str] = set()
+    values: set[str] = set()
+    for tree in trees:
+        called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+        for node in ast.walk(tree):
+            reference = path(node) if isinstance(node, ast.expr) else None
+            if reference and id(node) not in called:
+                values.add(ast.unparse(node))
+            if not isinstance(node, ast.Call) or ast.unparse(node) not in unknown:
+                continue
+            reference = path(node.func)
+            plain = reference is not None and reference[0] not in dir(builtins)
+            if plain and all(keyword.arg is not None for keyword in node.keywords):
+                functions.add(ast.unparse(node.func))
+            else:
+                refused.add(ast.unparse(node))
+    texts = [
+        {ast.unparse(n) for n in ast.walk(tree) if ast.unparse(n) in unknown}
+        for tree in trees
+    ]
+    if texts[0] != texts[1]:
+        return set(), refused | texts[0] | texts[1]
+    for function in sorted(functions):
+        longer = (f"{function}.", f"{function}[")
+        if function in values or any(
+            text.startswith(longer) for text in values | functions
+        ):
+            functions.discard(function)
+            refused.add(function)
+    return functions, refused
+
+
+def names_with_both_steps(old: str, new: str) -> set[str]:
+    """Names reached both by attribute and by key: SPEC.md 5.4 tries no values."""
+    return {
+        name
+        for name in mixed_names(old, new)
+        if _steps_of(old, new, name) == {"attr", "key"}
+    }
+
+
+def _steps_of(old: str, new: str, name: str) -> set[str]:
+    kinds = set()
+    for text in (old, new):
+        for node in ast.walk(ast.parse(text.strip(), mode="eval")):
+            stepped = isinstance(node, ast.Attribute | ast.Subscript)
+            if stepped and isinstance(node.value, ast.Name) and node.value.id == name:
+                kinds.add("attr" if isinstance(node, ast.Attribute) else "key")
+    return kinds
+
+
 # Tried after the pair's own literals, each once (SPEC.md 5.4).
 FIXED_TRIES = (
     *("", "a", None, False, True, 1.5, math.nan, "b", "ab"),

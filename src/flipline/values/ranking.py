@@ -38,6 +38,35 @@ class FalseObject(SimpleNamespace):
         return False
 
 
+class StandIn:
+    """A function that returns one answer for any arguments (SPEC.md 5.4).
+
+    Replayed as `(lambda *a, **k: <answer>)`, which builds its answer again on
+    each call, so this returns a fresh copy each time too.
+    """
+
+    def __init__(self, answer: object) -> None:
+        self.answer = answer
+
+    def __call__(self, *args: object, **kwargs: object) -> object:
+        return fresh(self.answer)
+
+
+def fresh(value: object) -> object:
+    """Return a copy of the value that shares no list, dict or NaN with it."""
+    # Two names never share one object: `[nan] == [nan]` is true for one list and
+    # false for two, and a replay always builds two.
+    if isinstance(value, float) and math.isnan(value):
+        return float("nan")
+    if isinstance(value, list):
+        return [fresh(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(fresh(item) for item in value)
+    if isinstance(value, dict):
+        return {key: fresh(item) for key, item in value.items()}
+    return value
+
+
 @dataclass(frozen=True)
 class Built(Value):
     """An object or dict made of candidates for its children."""

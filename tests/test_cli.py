@@ -179,7 +179,7 @@ def test_check_json_keys(tmp_path: Path, verdict: str) -> None:
         ("x == 1", "x in (1,)", "SAME", False),
         ("len(x) > 1", "len(x) >= 2", "SAME", False),
         ("x > 18", "x >= 18", "DIFFERENT", False),
-        ("is_valid(x) and x > 1", "x > 1", "MAYBE", False),
+        ("callable(x) and x > 1", "x > 1", "MAYBE", False),
     ],
     ids=[
         "ordered",

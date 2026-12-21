@@ -72,7 +72,8 @@ def test_json_replay_only_for_different() -> None:
     different = verdict_json(check("x > 18", "x >= 18"), "x > 18", "x >= 18")
     assert str(different["replay"]).startswith("python3 -c ")
     assert (different["old"], different["new"]) == ("False", "True")
-    maybe = verdict_json(check("f(x)", "g(x)"), "f(x)", "g(x)")
+    old, new = "callable(x)", "isinstance(x, A)"
+    maybe = verdict_json(check(old, new), old, new)
     assert maybe["replay"] is None
 
 

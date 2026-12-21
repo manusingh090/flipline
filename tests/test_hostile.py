@@ -204,9 +204,9 @@ class TestHonestAnswers:
     @pytest.mark.parametrize(
         ("old", "new"),
         [
-            ("f(x)", "g(x)"),
-            ("x.pop()", "not x.pop()"),
-            ("is_valid(x) and y", "is_valid(x) or y"),
+            ("isinstance(x, A)", "isinstance(x, B)"),
+            ("eval(x)", "not eval(x)"),
+            ("callable(x) and y", "callable(x) or y"),
             ("eval(x)", "x"),
             ("getattr(x, 'a')", "x.a"),
             # A call in the middle keeps the chain one opaque part (SPEC.md 3), and
@@ -219,6 +219,13 @@ class TestHonestAnswers:
         answer = run("check", old, new)
         assert answer.code == MAYBE
         assert "replay" not in answer.out
+
+    def test_a_method_gets_a_stand_in_and_never_runs(self, run: Run) -> None:
+        # SPEC.md 5.4: the replay calls Flipline's own stand-in, never a real `pop`.
+        answer = run("check", "x.pop()", "not x.pop()", "--verify")
+        assert answer.code == 1
+        assert "  x=N(pop=(lambda *a, **k: 0))" in answer.out.splitlines()
+        assert "verified: OK, Python gives False and True" in answer.out
 
     def test_same_with_a_call_always_prints_its_assumption(self, run: Run) -> None:
         answer = run("check", "is_valid(x) and y", "y and is_valid(x)")
