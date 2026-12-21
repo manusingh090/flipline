@@ -6,8 +6,10 @@ Makes `.venv` in the checkout if it is missing and installs Flipline with its te
 dependencies (`.[test]`) into it. It installs again only when `pyproject.toml` has
 changed since, or when `.venv` lacks this checkout's Flipline.
 
-Without pytest arguments it runs every test file in a pytest of its own, up to
-eight at a time, and `tests/unit` as one. The tests that check how long something
+Without pytest arguments it runs every test file in a pytest of its own, as many
+at a time as the computer has processors (at most 16), and `tests/unit` as one. The
+slowest files are each spread over a few pytests, and the files with the longest
+single tests start first. The tests that check how long something
 takes run last, alone, so that a busy computer can't fail them. It prints a line
 for each file as it finishes, the full output of a file that fails, and a total,
 which must match what one `pytest --collect-only` finds. `--all` also runs the
@@ -36,17 +38,53 @@ ROOT = Path(__file__).resolve().parent.parent
 VENV = ROOT / ".venv"
 NEEDED = (3, 11)
 ALL = ["-m", "slow or not slow"]
-WORKERS = min(8, os.cpu_count() or 1)
-# Started first, since the longest of them sets the total time.
+# Most of the time goes to starting Python and Git, which waits more than it
+# computes, so every processor gets a pytest.
+WORKERS = min(16, os.cpu_count() or 1)
+# Started first, since the longest of them sets the total time: each of these
+# holds a test of about a minute.
 LONGEST_FIRST = [
     "tests/test_fuzz.py",
+    "tests/test_judge_fuzz.py",
     "tests/test_cli.py",
     "tests/test_matrix.py",
-    "tests/unit",
+    "tests/git/test_git_blame.py",
     "tests/git/test_git_diff.py",
+    "tests/unit",
 ]
 # One test runs on its own, as it takes half of the file's time.
 SPLIT = {"tests/test_fuzz.py": ["test_reported_outcomes_are_pythons_own"]}
+# Files spread over this many pytests: the Nth of them runs every Nth test.
+PARTS = {
+    "tests/test_cli.py": 6,
+    "tests/test_matrix.py": 6,
+    "tests/git/test_git_blame.py": 4,
+    "tests/git/test_git_diff.py": 4,
+    "tests/unit": 4,
+    "tests/test_if_expressions_and_chains.py": 3,
+    "tests/test_fuzz.py": 2,
+    "tests/test_verify.py": 2,
+    "tests/test_not_handled.py": 2,
+    "tests/test_metamorphic.py": 2,
+    "tests/git/test_git_history.py": 2,
+    "tests/test_playground_bundle.py": 2,
+    "tests/test_real_files.py": 2,
+}
+# Runs pytest with the arguments after the first two, keeping only the tests whose
+# place among those collected, counted from 0, leaves the first argument as
+# remainder when divided by the second.
+PART = """import sys
+import pytest
+index, parts = int(sys.argv[1]), int(sys.argv[2])
+class Part:
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(self, config, items):
+        kept = [item for place, item in enumerate(items) if place % parts == index]
+        left = [item for place, item in enumerate(items) if place % parts != index]
+        items[:] = kept
+        config.hook.pytest_deselected(items=left)
+sys.exit(pytest.main(sys.argv[3:], plugins=[Part()]))
+"""
 QUICK = [
     "tests/test_hostile.py",
     "tests/test_hostile_objects.py",
@@ -204,11 +242,37 @@ def install(python: Path) -> bool:
 
 
 class Job:
-    """One pytest run: what it is called and the arguments it gets."""
+    """One pytest run: what it is called, the arguments it gets, and which part of
+    the tests these select it runs: (index, parts), or all of them if None."""
 
-    def __init__(self, label: str, arguments: "list[str]") -> None:
+    def __init__(
+        self,
+        label: str,
+        arguments: "list[str]",
+        part: "tuple[int, int] | None" = None,
+    ) -> None:
         self.label = label
         self.arguments = arguments
+        self.part = part
+
+
+def pytest_command(python: Path, job: Job, extra: "list[str]") -> "list[str]":
+    """The command line that runs `job` with `python`, `extra` before its arguments."""
+    if job.part is None:
+        return [str(python), *PYTEST, *extra, *job.arguments]
+    index, parts = job.part
+    command = [str(python), "-c", PART, str(index), str(parts), *PYTEST[2:]]
+    return [*command, *extra, *job.arguments]
+
+
+def in_parts(label: str, arguments: "list[str]") -> "list[Job]":
+    parts = PARTS.get(label, 1)
+    if parts == 1:
+        return [Job(label, arguments)]
+    return [
+        Job(f"{label} ({index + 1}/{parts})", arguments, (index, parts))
+        for index in range(parts)
+    ]
 
 
 def test_files() -> "list[str]":
@@ -302,9 +366,9 @@ def plan(files: "list[str]") -> "tuple[list[Job], list[str]]":
         part = [test for test in with_longer_names(part, tests) if test not in timed]
         if part:
             jobs.append(Job(path + " (part)", part))
-        jobs.append(Job(path, [path, *deselect([*timed, *part])]))
+        jobs += in_parts(path, [path, *deselect([*timed, *part])])
     if any(path.startswith(UNIT + "/") for path in files):
-        jobs.append(Job(UNIT, [UNIT, *deselect(unit)]))
+        jobs += in_parts(UNIT, [UNIT, *deselect(unit)])
     order = {label: place for place, label in enumerate(LONGEST_FIRST)}
     jobs.sort(key=lambda job: order.get(job.label.split(" ")[0], len(order)))
     return jobs, alone
@@ -355,7 +419,7 @@ class Running:
         self.output = tempfile.TemporaryFile()  # noqa: SIM115
         self.started = time.monotonic()
         self.process = subprocess.Popen(
-            [str(python), *PYTEST, *marker, *job.arguments],
+            pytest_command(python, job, marker),
             cwd=ROOT,
             stdout=self.output,
             stderr=subprocess.STDOUT,
