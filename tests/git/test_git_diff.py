@@ -469,3 +469,26 @@ def test_format_github_and_json_together_are_refused(
     code, out = run(capsys, repo, "HEAD", *options)
     assert code == 64
     assert "--format github can't be combined with --json" in out
+
+
+@pytest.mark.parametrize("verify", [True, False])
+def test_verify_with_added_and_removed_conditions(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str], verify: bool
+) -> None:
+    # Only a pair has a witness to check; the others say nothing was verified.
+    repo.commit({"a.py": module(f="x > 1", h="x == 3")})
+    repo.commit({"a.py": module(f="x >= 1", g="x < 0")})
+    options = ["--json", "--verify"] if verify else ["--json"]
+    code, out = run(capsys, repo, "HEAD", *options)
+    assert code == 1
+    items = json.loads(out)
+    assert [item["reason"] for item in items] == [
+        None,
+        "added: x < 0",
+        "removed: x == 3",
+    ]
+    if verify:
+        assert [item["verified"] for item in items] == [True, None, None]
+        assert [item["verify_detail"] for item in items[1:]] == [None, None]
+    else:
+        assert all("verified" not in item for item in items)

@@ -54,3 +54,23 @@ def test_unsupported_names_kind_text_and_position() -> None:
 def test_unsupported_shows_long_text_shortened_on_one_line() -> None:
     error = Unsupported("input too long", "x or\n" * 100_000, line=1, column=1)
     assert str(error) == f"input too long: {'x or ' * 12}... at line 1, column 1"
+
+
+@pytest.mark.parametrize(
+    ("line", "column"),
+    [(None, None), (2, None), (None, 5)],
+    ids=["none", "line", "col"],
+)
+def test_a_position_is_shown_only_when_whole(
+    line: int | None, column: int | None
+) -> None:
+    assert str(InputError("invalid syntax", line=line, column=column)) == (
+        "invalid syntax"
+    )
+
+
+def test_unsupported_text_of_exactly_60_characters_is_shown_whole() -> None:
+    whole = Unsupported("lambda", "x" * 60, line=1, column=1)
+    assert str(whole) == f"lambda: {'x' * 60} at line 1, column 1"
+    cut = Unsupported("lambda", "x" * 61, line=1, column=1)
+    assert str(cut) == f"lambda: {'x' * 60}... at line 1, column 1"
