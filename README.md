@@ -154,6 +154,8 @@ Three of the confirmed changes, as Flipline reports them:
 
 A difference is not always a bug: these three, like many others, were intended. The counts for each project are in [docs/TESTS.md](docs/TESTS.md#numbers).
 
+**On 501 real bugs.** In the fixes of [BugsInPy](https://github.com/soarsmu/BugsInPy), 22 changed conditions came out `DIFFERENT`. For all 22, `blame` showed the fix as the flip, and 13 walks reached where the old answer began. 8 named the same commit as plain `git blame`. Checked by hand, the other 5 were a formatting commit and an `if` turned into `elif`, which plain `git blame` named and Flipline rightly skipped, and three branches that Flipline names at their merge. A small sample, but in it Flipline never named a commit that left the answer unchanged ([details](docs/TESTS.md#blame-on-real-bugs-bugsinpy)).
+
 ## What the answers promise
 
 `DIFFERENT` always comes with a real input that plain Python confirms. `SAME` means "the same for every value in Flipline's model": numbers on both sides of every literal, `NaN` and infinities, text, `None`, `True` and `False`, objects and dicts with and without each attribute or key, objects that count as false, and values of the wrong type. It is not a proof for every Python object. A note says so when ordering may differ for `complex`, `Decimal` or `Fraction`, and when an object with its own `==` or truth value would break it. An answer that relies on an assumption prints it, and the other limits are under [Not handled](#not-handled).

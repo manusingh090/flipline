@@ -213,3 +213,22 @@ A difference is not always a bug: these three were intended. Flipline shows what
 | unsupported, mostly generator expressions and `:=` | 54 | 5.9% |
 
 Conditions that were rewritten too much to pair up are not compared: `diff` listed 6,677 as added and 3,999 as removed, in 156 functions as `possibly rewritten`, in 218 as `ambiguous condition match`, and 92 as duplicate conditions. Before the rules for the same parts, the same shape and the only one left, the same commits gave 832 compared conditions instead of 908.
+
+### `blame` on real bugs (BugsInPy)
+
+[BugsInPy](https://github.com/soarsmu/BugsInPy) lists 501 real bugs of 17 Python projects, each with the commit that fixed it. `python3 scripts/bugsinpy.py BugsInPy clones --jobs 6` ran `diff` on every fix, and for every changed condition that came out `DIFFERENT`, `blame` from the fix back, with the witness as the case. It compares where the old answer began with what plain `git blame` names for that line before the fix, which is the commit the SZZ method (Śliwerski, Zimmermann and Zeller, MSR 2005) takes as the one that brought the bug in. Measured on 21 December 2026; 5 minutes on the laptop. Only BugsInPy's `bug.info` files are read, and nothing in the projects is run.
+
+- **Most fixes add a check instead of changing one.** In the 501 fixes, `diff` found 477 added conditions, 165 removed, and 98 changed ones it compared: 22 `DIFFERENT`, 75 `MAYBE`, 1 `UNSUPPORTED`. The 22 are in 18 bugs.
+- **The fix is always a flip.** For all 22, `blame` showed the fix as the commit where the witness's answer changed.
+- **13 walks reached where the old answer began**, 12 where the condition was written and 1 at an earlier flip. 9 stopped before: 8 because the condition came from another function or file (`condition moved`), 1 because an older version used a name the witness does not give.
+- **8 of the 13 name the same commit as plain `git blame`.** The other 5, checked by hand:
+
+| Bug | Plain `git blame` names | Flipline names | Which is right |
+|---|---|---|---|
+| pandas-111 | `bb6135880e`, black formatting (quotes only) | `5f7e290b70`, which wrote the condition | Flipline: the formatting changed no answer |
+| pandas-106 | `045880c29e`, which turned `if` into `elif` | `49c0023cd1`, where the code was moved into this file | Neither is the true start, but Flipline skips a change that kept the answer |
+| luigi-14 | `3670b4fc9c`, "Fix pep8 issues" on a branch | `1a8460645d`, the merge of that branch | The same change; Flipline names where it reached the main line |
+| luigi-9 | `6802a80896`, `len(x)` to `x` on a branch | `c88dc560da`, the merge of that branch | The same change, as above |
+| tornado-4 | `1f45fc827a`, on a branch | `8516e6bbc7`, the merge of that branch | The same change, as above |
+
+So on these bugs Flipline never named a commit that left the answer as it was, and plain `git blame` did so twice. The sample is small: 13 conditions.
