@@ -226,6 +226,8 @@ What is new here: one value per piece of the number line, answers that say what 
 
 **`UNKNOWN` instead of a guess.** If two old conditions could both be the one you asked about, Flipline stops and says so.
 
+**Where the ideas come from.** Choosing values on and next to each boundary is domain testing (White and Cohen, *A Domain Strategy for Computer Program Testing*, IEEE TSE, 1980). Comparing two versions of a condition is a small case of what differential symbolic execution (Person, Dwyer, Elbaum and Păsăreanu, FSE 2008) and regression verification (Godlin and Strichman, DAC 2009) do for whole programs. `blame` asks the question of the SZZ method (Śliwerski, Zimmermann and Zeller, *When Do Changes Induce Fixes?*, MSR 2005), which commit introduced a behaviour, but it follows what a condition decides instead of which lines were touched.
+
 Every further decision is in [docs/NOTES.md](docs/NOTES.md), the full rules are in [SPEC.md](SPEC.md), and the modules, and how literals are handled, are in [docs/HOW_IT_IS_BUILT.md](docs/HOW_IT_IS_BUILT.md).
 
 ## Compared with other tools
@@ -239,6 +241,8 @@ Flipline evaluates with Python's own operators, gives an input as a `python3 -c`
 | Code review | as far as the reviewer remembers them | no | nothing |
 
 With the usual encoding, z3 finds `not (age < 18 or banned)` equal to `age >= 18 and not banned`, with `age` as a real number, and `x is not None and x.flag` equal to its reverse, with the parts as booleans. Flipline gives `age=NaN` and an `AttributeError`. To be fair, z3 with 64-bit floats does find `NaN`, but only once someone writes Python's rules into the encoding. And a solver can prove that two conditions agree for every value of the types it models, also with arithmetic and comparisons between variables, where Flipline only tries values. [The trial with z3 5.5.0](docs/z3_comparison.md).
+
+The nearest Python tool is [CrossHair](https://github.com/pschanely/CrossHair), which runs whole functions on symbolic values with z3 to check contracts and find inputs where two functions behave differently. It needs z3 and the code it analyses; Flipline needs neither and never runs the analysed code.
 
 ## Edge cases
 
