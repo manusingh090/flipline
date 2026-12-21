@@ -20,7 +20,7 @@ DIFFERENT (boundary)
   verified: OK, Python gives True and False
 ```
 
-**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs all 2,487 tests, several files at a time: 3 minutes on a Windows laptop from a fresh clone, installing included. `python3 scripts/test.py --quick` runs the 599 tests that catch the most in 17 s ([more](#five-minute-tour)).
+**Test command,** from a clean checkout: `python3 scripts/test.py` (`python` on Windows). It runs all 2,492 tests, several files at a time: 3 minutes on a Windows laptop from a fresh clone, installing included. `python3 scripts/test.py --quick` runs the 599 tests that catch the most in 17 s ([more](#five-minute-tour)).
 
 Why the answers can be trusted:
 
@@ -92,7 +92,7 @@ To Python `False` is `0`, and it is simpler than `0`, so Flipline shows it. Both
 
 ## Five-minute tour
 
-1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, nothing else, so `cd src && python3 -m flipline check "x > 1" "x >= 1"` works without installing anything. `python3 scripts/test.py` makes `.venv`, installs `pytest` and `hypothesis` into it and runs every test; `--quick` runs 599 tests in 17 s, and `--all` adds the 21 slow random parts. `python3 -m pytest` runs the same tests in one process, as CI does, and `python3 scripts/check_all.py` adds the linters, the README examples, the playground bundle and the planted bugs. [Installing by hand, and Windows](docs/COMMANDS.md#installing-by-hand).
+1. Install and run the tests. Flipline needs Python 3.11 or newer and `git`, nothing else, so `cd src && python3 -m flipline check "x > 1" "x >= 1"` works without installing anything. `python3 scripts/test.py` makes `.venv`, installs `pytest` and `hypothesis` into it and runs every test; `--quick` runs 599 tests in 17 s, and `--all` adds the 26 slow random parts. `python3 -m pytest` runs the same tests in one process, as CI does, and `python3 scripts/check_all.py` adds the linters, the README examples, the playground bundle and the planted bugs. [Installing by hand, and Windows](docs/COMMANDS.md#installing-by-hand).
 2. Check one pair, and let plain Python confirm the answer: `flipline check "x is not None and x.flag" "x.flag and x is not None" --verify`. The output is in [docs/COMMANDS.md](docs/COMMANDS.md#check-do-two-conditions-always-agree).
 3. Run `diff` on the small Celery repository from the story: `flipline diff HEAD --repo ../celery-demo --verify`. The output is under [`diff`](#diff-what-did-a-commit-change).
 4. `blame` is the command in the story above.
@@ -154,6 +154,8 @@ Three of the confirmed changes, as Flipline reports them:
 | pytest `32f60ccfe` | `len(data) != 24` | `len(data) != 16` | `data="aaaaaaaaaaaaaaaa"` (16 letters) |
 
 A difference is not always a bug: these three, like many others, were intended. The counts for each project are in [docs/TESTS.md](docs/TESTS.md#numbers).
+
+**On 501 real bugs.** In the fixes of [BugsInPy](https://github.com/soarsmu/BugsInPy), 22 changed conditions came out `DIFFERENT`. For all 22, `blame` showed the fix as the flip, and 13 walks reached where the old answer began. 8 named the same commit as plain `git blame`. Checked by hand, the other 5 were a formatting commit and an `if` turned into `elif`, which plain `git blame` named and Flipline rightly skipped, and three branches that Flipline names at their merge. A small sample, but in it Flipline never named a commit that left the answer unchanged ([details](docs/TESTS.md#blame-on-real-bugs-bugsinpy)).
 
 ## What the answers promise
 
@@ -227,6 +229,8 @@ What is new here: one value per piece of the number line, answers that say what 
 
 **`UNKNOWN` instead of a guess.** If two old conditions could both be the one you asked about, Flipline stops and says so.
 
+**Where the ideas come from.** Choosing values on and next to each boundary is domain testing (White and Cohen, *A Domain Strategy for Computer Program Testing*, IEEE TSE, 1980). Comparing two versions of a condition is a small case of what differential symbolic execution (Person, Dwyer, Elbaum and Păsăreanu, FSE 2008) and regression verification (Godlin and Strichman, DAC 2009) do for whole programs. `blame` asks the question of the SZZ method (Śliwerski, Zimmermann and Zeller, *When Do Changes Induce Fixes?*, MSR 2005), which commit introduced a behaviour, but it follows what a condition decides instead of which lines were touched.
+
 Every further decision is in [docs/NOTES.md](docs/NOTES.md), the full rules are in [SPEC.md](SPEC.md), and the modules, and how literals are handled, are in [docs/HOW_IT_IS_BUILT.md](docs/HOW_IT_IS_BUILT.md).
 
 ## Compared with other tools
@@ -240,6 +244,8 @@ Flipline evaluates with Python's own operators, gives an input as a `python3 -c`
 | Code review | as far as the reviewer remembers them | no | nothing |
 
 With the usual encoding, z3 finds `not (age < 18 or banned)` equal to `age >= 18 and not banned`, with `age` as a real number, and `x is not None and x.flag` equal to its reverse, with the parts as booleans. Flipline gives `age=NaN` and an `AttributeError`. To be fair, z3 with 64-bit floats does find `NaN`, but only once someone writes Python's rules into the encoding. And a solver can prove that two conditions agree for every value of the types it models, also with arithmetic and comparisons between variables, where Flipline only tries values. [The trial with z3 5.5.0](docs/z3_comparison.md).
+
+The nearest Python tool is [CrossHair](https://github.com/pschanely/CrossHair), which runs whole functions on symbolic values with z3 to check contracts and find inputs where two functions behave differently. It needs z3 and the code it analyses; Flipline needs neither and never runs the analysed code.
 
 ## Edge cases
 
@@ -285,7 +291,7 @@ Measured on 19 and 20 December 2026; each number's command, and the tables, are 
 
 - **Random pairs:** 120,000 random condition pairs compared with Python's `eval` (`python3 scripts/test.py --all`, in 20 parts): no wrong answer after the one fixed as row 121. CI runs one part, 7,500 pairs, on every push to `main`.
 - **Real commits:** `diff` on 4,000 commits of eight projects compared 908 changed conditions without a failure, and plain Python confirmed all 351 `DIFFERENT` answers, 139 of them found by trying values (`python3 scripts/real_world.py --verify`).
-- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,487 tests take 2 to 3 minutes in CI, and 3 minutes with `python3 scripts/test.py` on a Windows laptop from a fresh clone.
+- **Speed:** `diff` of a file with 10,000 `if`s takes 3 s, `blame` 4 s; the 2,492 tests take 2 to 3 minutes in CI, and 3 minutes with `python3 scripts/test.py` on a Windows laptop from a fresh clone.
 - **Coverage:** 98% of the lines and branches in `src/`: `pip install -e ".[dev]"`, then `coverage run -m pytest && coverage report`. It takes under 3 minutes in CI and 12 on a Windows laptop. CI fails under 95%, and leaves out the three tests with a time limit, because tracing slows the code.
 - **Planted bugs:** 19 of 19 caught by the tests (`python3 scripts/planted_bugs.py`).
 - **Mutants:** 1,389 of 1,639 caught, 2 that can't change an answer, 248 missed (`python3 scripts/mutants.py --out docs/mutants.txt`). Each mutant ran up to 40 of the tests that run its line, those that caught other mutants of its file first, without the random fuzz runs; one outside any function ran every test of its module. [docs/mutants.txt](docs/mutants.txt) has every mutant and what became of it.
