@@ -80,6 +80,12 @@ def _decode(data: bytes) -> str:
         encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
         return data.decode(encoding)
     except SyntaxError as error:
+        # A bad byte in the first two lines, where the encoding is looked for, comes
+        # without a line; Python names the line of the byte (SPEC.md 7).
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError as bad:
+            raise DoesNotParse(data.count(b"\n", 0, bad.start) + 1) from None
         raise DoesNotParse(error.lineno or 1) from None
     except UnicodeDecodeError as error:
         raise DoesNotParse(data.count(b"\n", 0, error.start) + 1) from None

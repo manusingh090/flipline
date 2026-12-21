@@ -500,3 +500,13 @@ def test_a_bad_byte_after_two_empty_lines_is_on_line_3() -> None:
     with pytest.raises(DoesNotParse) as raised:
         read(b"\n\nname = 'caf\xe9'\n")
     assert raised.value.line == 3
+
+
+@pytest.mark.parametrize(("data", "line"), [(b"\xff = 1\n", 1), (b"\n\xff = 1\n", 2)])
+def test_a_bad_byte_where_the_encoding_is_looked_for_is_on_its_line(
+    data: bytes, line: int
+) -> None:
+    # Python itself says "Non-UTF-8 code starting with '\xff' ... on line 2".
+    with pytest.raises(DoesNotParse) as raised:
+        read(data)
+    assert raised.value.line == line
