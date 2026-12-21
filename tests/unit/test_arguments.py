@@ -157,6 +157,15 @@ def test_internal_error_hides_traceback(
     assert capsys.readouterr().err == "error: internal error, please report\n"
 
 
+def test_internal_error_while_reading_arguments_hides_traceback(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # SPEC.md: a traceback only with --debug, which is not read yet here.
+    monkeypatch.setattr(cli, "_build_parser", _crash)
+    assert cli.main(["check", "x", "y"]) == 70
+    assert capsys.readouterr().err == "error: internal error, please report\n"
+
+
 def _interrupt(*args: object) -> Verdict:
     raise KeyboardInterrupt
 

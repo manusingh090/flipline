@@ -63,3 +63,32 @@ def test_the_false_class_is_defined_only_when_used() -> None:
         verdict = check(old, new)
         text = regression_tests(old, new, verdict.witnesses)
         assert ('F = type("F", (N,), {"__bool__": lambda s: False})' in text) is defined
+
+
+def test_the_line_about_the_file_comes_after_the_verdict(tmp_path: Path) -> None:
+    # docs/NOTES.md: "wrote 1 test" goes to stderr, after the verdict. With both
+    # streams in one pipe, the order shows that the verdict was written first.
+    path = tmp_path / "test_x.py"
+    done = subprocess.run(
+        [sys.executable, "-m", "flipline", "check", "x > 18", "x >= 18"]
+        + ["--emit-test", str(path)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 1
+    lines = done.stdout.splitlines()
+    assert lines[0] == "DIFFERENT (boundary)"
+    assert lines[-1] == f"wrote 1 test to {path}"
+    assert lines.count(f"wrote 1 test to {path}") == 1
+
+
+def test_without_emit_test_stderr_stays_empty() -> None:
+    done = subprocess.run(
+        [sys.executable, "-m", "flipline", "check", "x > 18", "x >= 18"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (done.returncode, done.stderr) == (1, "")
