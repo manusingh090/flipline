@@ -131,6 +131,10 @@ def test_diff_arguments(
         ["diff", "a", "b"],
         ["blame", "--case", "x=1"],
         ["blame", "a.py:1"],
+        # NOTES.md: option names can't be shortened.
+        ["--vers"],
+        ["diff", "HEAD", "--rep", "."],
+        ["blame", "a.py:1", "--cas", "x=1"],
     ],
 )
 def test_bad_usage(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
@@ -202,3 +206,12 @@ def test_a_test_file_that_cannot_be_written_exits_73(
     assert cli.main(argv) == 73
     err = capsys.readouterr().err
     assert err.startswith(f"error: cannot write {target}: ")
+
+
+def test_json_before_the_command_gives_a_json_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Without arguments main reads sys.argv, whose first item is the program.
+    monkeypatch.setattr("sys.argv", ["flipline", "--json", "nonsense"])
+    assert cli.main() == 64
+    assert '"verdict": "ERROR"' in capsys.readouterr().out
