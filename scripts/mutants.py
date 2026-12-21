@@ -453,6 +453,18 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "common, count = Counter(value.replay for value in values.values()).most_common(1)[0]",
         "'1' -> '2'",
     ): "the first of the two most common is the most common",
+    (
+        "odd.py",
+        "",
+        "TRIES: Final = 4_000",
+        "'4_000' -> '4001'",
+    ): "4001 is prime, so 4001 and 4000 give the same share for 5 stand-ins times any number of names",
+    (
+        "odd.py",
+        "odd_objects_differ",
+        "limit = max(1, min(TRIES, search.NODE_BUDGET // nodes))",
+        "'1' -> '2'",
+    ): "two inputs of at most 10,000 characters have far fewer than 2,000,000 nodes",
 }
 
 
