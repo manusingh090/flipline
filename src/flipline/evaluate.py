@@ -8,6 +8,7 @@ from typing import Any, Final
 from flipline.errors import Undecided
 from flipline.literals import MAX_RESULT_SIZE, is_huge
 from flipline.parse import Condition, is_unknown_call, normalised_text, raised_by
+from flipline.values.ranking import StandIn
 from flipline.verdicts import Err, Ok, Outcome
 
 _COMPARE: Final[dict[type[ast.cmpop], Callable[[Any, Any], object]]] = {
@@ -88,6 +89,15 @@ def evaluate_concrete(
         for call in unknown_calls(condition.tree)
     }
     return _outcome(condition.tree, _Values(values, answers, calls))
+
+
+def evaluate_trial(condition: Condition, values: Mapping[str, object]) -> Outcome:
+    """Evaluate on tried values: everything runs for real, calls included.
+
+    A call runs only a stand-in function from `values`; Python's order is kept, so
+    the function and its arguments are evaluated before it is called.
+    """
+    return _outcome(condition.tree, _Trial(values, {}, {}))
 
 
 def literal_error(node: ast.expr) -> Exception | None:
@@ -253,6 +263,24 @@ class _Values:
     ) -> None:
         pairs = ((self.of(key), self.of(value)) for key, value in items)
         result.update(pairs if 2 * len(items) > _STACK_LIMIT else list(pairs))
+
+
+class _Trial(_Values):
+    def of(self, node: ast.expr) -> Any:
+        if not (isinstance(node, ast.Call) and is_unknown_call(node)):
+            return super().of(node)
+        function = self.of(node.func)
+        arguments = [self.of(argument) for argument in node.args]
+        keywords = {}
+        for keyword in node.keywords:
+            if keyword.arg is None:
+                raise MissingValue("**")  # the search never gives such a call a value
+            keywords[keyword.arg] = self.of(keyword.value)
+        if isinstance(function, StandIn):
+            return function(*arguments, **keywords)
+        if callable(function):
+            raise MissingValue(type(function).__name__)  # only stand-ins ever run
+        raise TypeError(f"'{type(function).__name__}' object is not callable")
 
 
 class _Literals(_Values):
