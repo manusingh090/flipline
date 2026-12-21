@@ -14,9 +14,7 @@ takes run last, alone, so that a busy computer can't fail them. It prints a line
 for each file as it finishes, the full output of a file that fails, and a total,
 which must match what one `pytest --collect-only` finds. `--all` also runs the
 slow random runs, which pytest leaves out by default, each in a pytest of its own.
-`--quick` runs a few files that take seconds and catch the most, all side by side:
-its tests that check time, all of `tests/test_hostile.py`, in five pytests that
-start first.
+`--quick` runs a few files that take seconds and catch the most.
 
 With pytest arguments it runs one pytest with them, from the checkout, and ends
 with its exit code; `--all` still takes in the slow runs.
@@ -56,7 +54,6 @@ LONGEST_FIRST = [
 ]
 # One test runs on its own, as it takes half of the file's time.
 SPLIT = {"tests/test_fuzz.py": ["test_reported_outcomes_are_pythons_own"]}
-TIMED = "checks of time"
 # Files spread over this many pytests: the Nth of them runs every Nth test.
 PARTS = {
     "tests/test_cli.py": 6,
@@ -72,7 +69,6 @@ PARTS = {
     "tests/git/test_git_history.py": 2,
     "tests/test_playground_bundle.py": 2,
     "tests/test_real_files.py": 2,
-    TIMED: 5,
 }
 # Runs pytest with the arguments after the first two, keeping only the tests whose
 # place among those collected, counted from 0, leaves the first argument as
@@ -353,12 +349,8 @@ def with_longer_names(chosen: "list[str]", tests: "list[str]") -> "list[str]":
     return [test for test in tests if any(test.startswith(name) for name in chosen)]
 
 
-def plan(files: "list[str]", quick: bool = False) -> "tuple[list[Job], list[str]]":
-    """Return the pytest runs that go side by side, and the tests that run alone.
-
-    With `quick`, none run alone: the tests that check time go side by side too,
-    first.
-    """
+def plan(files: "list[str]") -> "tuple[list[Job], list[str]]":
+    """Return the pytest runs that go side by side, and the tests that run alone."""
     jobs, alone, unit = [], [], []
     for path in files:
         tests, timed, all_timed = tests_in(path)
@@ -379,8 +371,6 @@ def plan(files: "list[str]", quick: bool = False) -> "tuple[list[Job], list[str]
         jobs += in_parts(UNIT, [UNIT, *deselect(unit)])
     order = {label: place for place, label in enumerate(LONGEST_FIRST)}
     jobs.sort(key=lambda job: order.get(job.label.split(" ")[0], len(order)))
-    if quick and alone:
-        return [*in_parts(TIMED, alone), *jobs], []
     return jobs, alone
 
 
@@ -496,7 +486,7 @@ def run_files(python: Path, quick: bool = False, slow: bool = False) -> int:
     """Run the test files side by side, then the tests that check time, alone."""
     started = time.monotonic()
     files = QUICK if quick else test_files()
-    jobs, alone = plan(files, quick)
+    jobs, alone = plan(files)
     marker = ALL if slow else []
     count = [Job("collect", [*marker, *files])]
     if quick:
