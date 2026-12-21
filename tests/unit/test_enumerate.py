@@ -26,6 +26,7 @@ LISTS = [
     [ranked([True, False]), ranked([None, 0, "", math.nan, 1.5])],
     [ranked([18, 17, 19, "a", math.inf]), ranked([True, False]), ranked([0, 1])],
     [ranked([0, 0.0, False]), ranked([0, 0.0, False])],
+    [ranked([7]), ranked([True, False])],
 ]
 
 

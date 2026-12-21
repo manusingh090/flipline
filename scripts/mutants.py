@@ -478,6 +478,18 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "'1' -> '2'",
     ): "one of the first len + 1 names is always free, and the names are made one at a time",
     (
+        "enumerate.py",
+        "cases",
+        "waiting: list[tuple[int, int, tuple[int, ...], int]] = [(rank, tie, start, -1)]",
+        "'1' -> '2'",
+    ): "any negative place means none moved: it is only compared with 0 and raised to 0",
+    (
+        "enumerate.py",
+        "_places_by_replay",
+        "places = [0] * len(values)",
+        "'0' -> '1'",
+    ): "every entry is set in the loop that follows",
+    (
         "evaluate.py",
         "_Values.comparison",
         "result: object = True",
