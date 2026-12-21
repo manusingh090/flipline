@@ -30,7 +30,7 @@ Why the answers can be trusted:
 - **Random pairs:** 120,000 random condition pairs compared with Python's own `eval`, with no wrong answer after the one fixed as row 121 ([how](#numbers)).
 - **Real commits:** on 4,000 commits of eight projects, plain Python confirmed all 415 `DIFFERENT` answers ([the results](#on-4000-real-commits)).
 - **Coverage:** the tests reach 98% of the lines and branches in `src/`, measured on 20 December ([how it is measured](#numbers)).
-- **Mutants:** 1,550 of 1,656 small automatic changes to `src/` are caught, and 69 more can't change an answer; the 37 missed are in [docs/mutants.txt](docs/mutants.txt), sorted by why under [Numbers](#numbers).
+- **Mutants:** 1,626 of 1,714 small automatic changes to `src/` are caught, and 73 more can't change an answer; the 15 missed are in [docs/mutants.txt](docs/mutants.txt), sorted by why under [Numbers](#numbers).
 - **CI on every push to `main`:** the tests on Python 3.11 to 3.14, on Windows, and with Ubuntu 24.04's older Git, plus coverage, the planted bugs and the test command above from a fresh clone ([the workflow](.github/workflows/ci.yml)).
 
 | To judge | Look at |
