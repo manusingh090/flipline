@@ -7,7 +7,7 @@ import pytest
 from flipline.compare import check
 from flipline.parse import Reference, parse_pair
 from flipline.values import values_for
-from flipline.values.ranking import ranked
+from flipline.values.ranking import FalseObject, ranked
 from flipline.verdicts import Err, Ok, Outcome, Value
 from flipline.witness import (
     Findings,
@@ -76,6 +76,22 @@ def candidate(root: str, old: str, new: str, replay: str) -> Value:
             {"x": 2, "y": False, "z": False},
             (Ok(False), Ok(True)),
             "boundary",
+        ),
+        # The comparisons are taken per subject (docs/NOTES.md, step 5): `2 < x` and
+        # `x` test x, as `x in (0, 1)` does, and only the old condition reaches them.
+        (
+            "x in (0, 1) or 2 < x",
+            "x in (1, 0)",
+            {"x": 3},
+            (Ok(True), Ok(False)),
+            "membership",
+        ),
+        (
+            "x in (0, 1) or x",
+            "x in (1, 0)",
+            {"x": 2},
+            (Ok(True), Ok(False)),
+            "membership",
         ),
         # Next to a literal that always raises, x is evaluated but not used alone.
         (
@@ -277,7 +293,27 @@ def test_names_with_the_most_common_value_go_together() -> None:
     )
 
 
+def test_12_other_names_are_all_named() -> None:
+    # 13 values, each once: the first is the most common one (docs/NOTES.md).
+    values = named(**{f"v{i}": str(i) for i in range(13)})
+    shown = ", ".join(f"v{i}={i}" for i in range(1, 13))
+    assert shown_assignments(values) == f"{shown}, and 1 more name is 0"
+    twice = named(**{f"v{i}": str(i % 13) for i in range(14)})
+    shown = ", ".join(f"v{i}={i}" for i in range(1, 13))
+    assert shown_assignments(twice) == f"{shown}, and 2 more names are 0"
+
+
 def test_at_most_12_names_are_named() -> None:
     values = named(**{f"v{i}": str(i % 2) for i in range(30)})
     shown = ", ".join(f"v{i}=1" for i in range(1, 25, 2))
     assert shown_assignments(values) == f"{shown}, ... and 18 more"
+
+
+def test_a_name_f_does_not_hide_the_false_class() -> None:
+    values = {
+        "F": Value(FalseObject(a=True), "F(a=True)", 0),
+        "x": Value(FalseObject(b=1), "F(b=1)", 0),
+    }
+    program = replay_program("F.a and not x", "x.b == 1 and not F", values)
+    # Both are true in plain Python: F and x are objects that count as false.
+    assert run(program) == ["True", "True"]

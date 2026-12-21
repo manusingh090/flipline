@@ -423,6 +423,36 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "if sign is None or operand is None or _number(node) is not None:",
         "'or operand is None or' -> 'and operand is None and'",
     ): "a missing sign or operand raises TypeError, which is caught, and -5 folded is read as the same number as -5",
+    (
+        "witness.py",
+        "",
+        "concrete: bool = False,",
+        "'False' -> 'True'",
+    ): "the only caller passes concrete",
+    (
+        "witness.py",
+        "Findings.add",
+        "if len(self.first) < self.wanted:",
+        "'<' -> '<='",
+    ): "shown() never reaches a witness past the first wanted ones",
+    (
+        "witness.py",
+        "Findings.add",
+        "self.count += 1",
+        "'1' -> '2'",
+    ): "count is only tested for zero and used to order witnesses",
+    (
+        "witness.py",
+        "Findings.shown",
+        "break",
+        "'break' -> 'continue'",
+    ): "with as many shown as wanted, every later turn of the loop adds nothing",
+    (
+        "witness.py",
+        "shown_assignments",
+        "common, count = Counter(value.replay for value in values.values()).most_common(1)[0]",
+        "'1' -> '2'",
+    ): "the first of the two most common is the most common",
 }
 
 
