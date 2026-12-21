@@ -218,6 +218,19 @@ def test_a_file_in_parts_runs_every_nth_test(script: ModuleType) -> None:
     assert script.in_parts("tests/test_cli_x.py", ["x"])[0].part is None
 
 
+def test_quick_runs_nothing_alone(script: ModuleType) -> None:
+    jobs, alone = script.plan(script.QUICK, quick=True)
+    assert alone == []
+    timed = [job for job in jobs if job.label.startswith("checks of time")]
+    assert jobs[: len(timed)] == timed
+    assert [job.label for job in timed] == [
+        f"checks of time ({n}/5)" for n in range(1, 6)
+    ]
+    assert (
+        timed[0].arguments == script.plan(script.QUICK)[1] == ["tests/test_hostile.py"]
+    )
+
+
 def test_a_longer_name_goes_with_the_shorter(script: ModuleType) -> None:
     # --deselect leaves out every test whose name starts with the one given.
     tests = ["f.py::test_a", "f.py::test_ab", "f.py::test_b"]
