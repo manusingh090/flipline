@@ -185,7 +185,11 @@ def test_case_15_same_unknown_call(tmp_path: Path) -> None:
     assert_assumes(result, "is_valid(x)")
 
 
+STAND_IN_NOTE = "stand-in functions for {}, each returning the value shown"
+
+
 def test_case_16_other_unknown_call(tmp_path: Path) -> None:
+    # 5.4: each call is on one side only, so no function gets a stand-in.
     result = check("is_valid(x)", "is_ok(x)", cwd=tmp_path, verdict="MAYBE")
     assert_assumes(result, "is_valid(x)", "is_ok(x)")
 
@@ -993,6 +997,58 @@ def test_case_121_false_object_without_length(tmp_path: Path) -> None:
         "True",
     )
     assert FALSE_OBJECT in json_program(result.data["replay"])
+
+
+def test_case_124_stand_in_method(tmp_path: Path) -> None:
+    # A stand-in returning 0 makes `not self.is_in_memory_db()` true, and 1 is the
+    # simplest true `is_uri` (5.4, values 0 and 1 first).
+    result = check(
+        "not self.is_in_memory_db()",
+        "not is_uri and not self.is_in_memory_db()",
+        cwd=tmp_path,
+        verdict="DIFFERENT",
+    )
+    assert_found_by_trying(result)
+    assert result.data["witness"] == {
+        "self": "N(is_in_memory_db=(lambda *a, **k: 0))",
+        "is_uri": "1",
+    }
+    assert STAND_IN_NOTE.format("self.is_in_memory_db") in result.data["notes"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("isinstance(x, A)", "isinstance(x, B)"),
+        ("callback and callback()", "callback()"),
+        ("width(x) > n", "str_width(x) > n"),
+    ],
+    ids=["built-in", "function-used-as-value", "call-on-one-side"],
+)
+def test_case_125_no_stand_in(tmp_path: Path, old: str, new: str) -> None:
+    result = check(old, new, cwd=tmp_path, verdict="MAYBE")
+    assert not any("stand-in" in note for note in result.data["notes"])
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "x"),
+    [
+        ("x and x.a < y", "x and x.a <= y", N(a=0)),
+        (
+            "x is not None and not x and x.a < y",
+            "x is not None and not x and x.a <= y",
+            F(a=0),
+        ),
+    ],
+    ids=["object", "false-object"],
+)
+def test_case_126_name_alone_and_with_attribute(
+    tmp_path: Path, old: str, new: str, x: object
+) -> None:
+    result = check(
+        old, new, cwd=tmp_path, verdict="DIFFERENT", witness={"x": x, "y": 0}
+    )
+    assert_found_by_trying(result)
 
 
 # --- diff (section 7)-------------------------------------------------------------

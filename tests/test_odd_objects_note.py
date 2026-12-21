@@ -63,7 +63,7 @@ def test_the_note_keeps_exit_code_zero(tmp_path: Path) -> None:
     [
         ("x != None", "x == 1", "DIFFERENT"),
         ("x and y", "y or x", "DIFFERENT"),
-        ("x != None and f(y)", "x is not None and g(y)", "MAYBE"),
+        ("x != None and callable(y)", "x is not None and isinstance(y, A)", "MAYBE"),
     ],
     ids=["different", "different_and", "maybe"],
 )

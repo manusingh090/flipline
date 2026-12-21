@@ -483,7 +483,7 @@ def test_if_expressions_and_chains_are_judged_by_python(
     assert judge(old, new, max_witnesses=3).kind == kind
 
 
-# SPEC.md 5.4: before `MAYBE`, real values are tried where no unknown call is.
+# SPEC.md 5.4: before `MAYBE`, real values are tried, with stand-in functions.
 # Rows 18, 28, 30 and 94 of section 12 say what they show. The others can only
 # stay what they were: only errors differ, or nothing is tried.
 TRIED = [
@@ -495,7 +495,9 @@ TRIED = [
     ("a < b or True", "True", "SAME"),  # an opaque part never raises (3.1)
     ("s < 'b' or s >= 'b'", "True", "MAYBE"),
     ("x + y > 10", "y + x > 10", "MAYBE"),  # both raise, or both answer alike
-    ("f(x) < y", "y > 2", "MAYBE"),  # an unknown call
+    ("abs(x) < y", "y > 2", "MAYBE"),  # a built-in gets no stand-in function
+    ("f(x) < y", "y > 2", "MAYBE"),  # the call is on one side only
+    ("f(x) < y", "f(x) < y and y > 2", "DIFFERENT"),  # `f` returning 0, `y=1`
     ("x is SENTINEL", "x == SENTINEL", "MAYBE"),  # `is` without a singleton
 ]
 

@@ -721,19 +721,25 @@ def check_report(
 
 
 FOUND = "found by trying values"  # the note on a `DIFFERENT` of SPEC.md 5.4
+STAND_INS = "stand-in functions for {}, each returning the value shown"
 
 
 def check_tried(old: str, new: str, verdict, max_witnesses: int) -> None:
     """A `DIFFERENT` that real values showed before `MAYBE` (SPEC.md 5.4).
 
-    Values are tried only where no unknown call is, and count only where both
-    conditions answer. Their list and order are Flipline's own, so of the labels
+    Values are tried only where every unknown call can get a stand-in function,
+    and count only where both conditions answer. Their list and order are Flipline's own, so of the labels
     only what the values themselves decide is checked.
     """
-    assert list(verdict.notes) == [FOUND], verdict.notes
-    assert not oracle.unknown_calls(old, new), oracle.unknown_calls(old, new)
+    functions, refused = oracle.stand_in_functions(old, new)
+    expected = [FOUND]
+    if functions:
+        expected.append(STAND_INS.format(", ".join(sorted(functions))))
+    assert list(verdict.notes) == expected, verdict.notes
+    assert not refused, refused
     assert not oracle.loose_identities(old, new), oracle.loose_identities(old, new)
-    assert not oracle.mixed_names(old, new), oracle.mixed_names(old, new)
+    both = oracle.names_with_both_steps(old, new)
+    assert not both, both
     assert not verdict.assumptions, verdict.assumptions
     assert 1 <= len(verdict.witnesses) <= max_witnesses
     assert verdict.witness == verdict.witnesses[0]
@@ -750,7 +756,7 @@ def check_tried(old: str, new: str, verdict, max_witnesses: int) -> None:
         for text in (old, new):
             outcome = oracle.real_outcome(text, values)
             assert outcome.error is None, f"{text} raises {outcome.error}: {values}"
-        possible = tried_labels(old, new, values)
+        possible = tried_labels(old, new, _answered(values))
         assert witness.label in possible, f"{witness.label!r}, not {possible}: {values}"
 
 
@@ -772,9 +778,26 @@ def references(old: str, new: str) -> dict:
     return found
 
 
+def _answered(value: object) -> object:
+    """The value with each stand-in function replaced by what it returns."""
+    if isinstance(value, dict) and not isinstance(value, SimpleNamespace):
+        return {key: _answered(item) for key, item in value.items()}
+    if isinstance(value, SimpleNamespace):
+        made = type(value)()
+        for key, item in vars(value).items():
+            setattr(made, key, _answered(item))
+        return made
+    if callable(value) and not isinstance(value, type):
+        return _answered(value())
+    return value
+
+
 def check_listed(value: object, below: dict, where: str, listed: set) -> None:
-    """A value from the list of SPEC.md 5.4, or an object or dict holding them
-    where the pair looks up attributes or keys."""
+    """A value from the list of SPEC.md 5.4, a stand-in function returning one, or
+    an object or dict holding them where the pair looks up attributes or keys."""
+    if callable(value) and not isinstance(value, type):
+        check_listed(value(), {}, f"{where}()", listed)
+        return
     if below and isinstance(value, dict | SimpleNamespace):
         items = value if isinstance(value, dict) else vars(value)
         for step, child in items.items():

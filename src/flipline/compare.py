@@ -92,9 +92,9 @@ def _check_pair(pair: Pair, budget: int, max_witnesses: int) -> Verdict:
     if kind == "MAYBE":
         found = search.differences(pair, max_witnesses, budget)
         if found is not None:
-            tried, real = found
+            tried, real, stand_ins = found
             witnesses = real.shown()
-            note = (search.FOUND_NOTE,)
+            note = (search.FOUND_NOTE, *([stand_ins] if stand_ins else []))
             return Verdict("DIFFERENT", witnesses[0], (), None, witnesses, tried, note)
     return Verdict(kind, shown[0], assumptions, None, shown, checked, tuple(notes))
 

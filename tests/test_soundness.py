@@ -288,8 +288,8 @@ def test_numbers_compared_with_keyed_values_are_unsupported(
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("obj.count() in (None,)", "False"),
-        ("f(x) not in {True} and f(y)", "f(x) not in {True} or f(y)"),
+        ("abs(obj) in (None,)", "False"),
+        ("abs(x) not in {True} and abs(y)", "abs(x) not in {True} or abs(y)"),
     ],
 )
 def test_calls_get_the_extra_candidates_too(old: str, new: str) -> None:

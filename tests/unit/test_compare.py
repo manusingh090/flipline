@@ -63,7 +63,7 @@ def test_over_budget_a_smaller_budget_tries_fewer_cases() -> None:
 
 
 def test_over_budget_with_an_unknown_call_is_maybe_without_notes() -> None:
-    verdict = check("f(x) and a", "a", budget=3)
+    verdict = check("callable(x) and a", "a", budget=3)
     assert (verdict.kind, verdict.notes) == ("MAYBE", ())
     assert verdict.cases_checked == 3
 
@@ -132,13 +132,13 @@ def test_input_errors_are_raised() -> None:
 
 
 def test_maybe_names_calls_and_opaque_parts_as_written() -> None:
-    # The call keeps it MAYBE: no values are tried for a pair with an unknown call.
-    verdict = check("f(x) + y > 10", "x > 10")
+    # A built-in keeps it MAYBE: it gets no stand-in, so no values are tried.
+    verdict = check("abs(x) + y > 10", "x > 10")
     assert verdict.kind == "MAYBE"
     assert verdict.witness is not None
-    assert list(verdict.witness.values) == ["x", "f(x) + y > 10"]
+    assert list(verdict.witness.values) == ["x", "abs(x) + y > 10"]
     assert verdict.assumptions == (
-        "assumes f(x) + y > 10 gives a fixed yes/no without error",
+        "assumes abs(x) + y > 10 gives a fixed yes/no without error",
     )
 
 
@@ -154,10 +154,9 @@ def test_whole_number_note_for_calls_compared_with_ints() -> None:
     same = check("obj.count() > 3", "obj.count() >= 4")
     assert same.kind == "MAYBE"
     assert "SAME if obj.count() returns whole numbers" in same.notes
-    other = check("obj.count() > 3", "obj.count() >= 5")
-    assert "DIFFERENT if obj.count() returns whole numbers: obj.count()=4" in (
-        other.notes
-    )
+    # A built-in gets no stand-in (5.4), so 4 is not tried for real.
+    other = check("abs(n) > 3", "abs(n) >= 5")
+    assert "DIFFERENT if abs(n) returns whole numbers: abs(n)=4" in other.notes
     fraction = check("obj.count() > 3.5", "obj.count() >= 4")
     assert not any("whole numbers" in note for note in fraction.notes)
 

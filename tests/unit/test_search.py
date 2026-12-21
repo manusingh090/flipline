@@ -20,16 +20,18 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 
 def python_gives(condition: str, witness: Witness) -> bool:
     """Plain Python's answer for the witness, built again from its replay text."""
-    scope: dict[str, object] = {"N": SimpleNamespace}
+    false_class = type("F", (SimpleNamespace,), {"__bool__": lambda s: False})
+    made = {"N": SimpleNamespace, "F": false_class}
+    scope: dict[str, object] = dict(made)
     for name, value in witness.values.items():
-        scope[name] = eval(value.replay, {"N": SimpleNamespace})
+        scope[name] = eval(value.replay, dict(made))
     return bool(eval(condition, scope))
 
 
 def found(old: str, new: str, witnesses: int = 1) -> Verdict:
     verdict = check(old, new, max_witnesses=witnesses)
     assert verdict.kind == "DIFFERENT", verdict
-    assert verdict.notes == (search.FOUND_NOTE,)
+    assert verdict.notes[0] == search.FOUND_NOTE
     assert verdict.assumptions == ()
     for witness in verdict.witnesses:
         assert witness.old == Ok(python_gives(old, witness))
@@ -77,16 +79,13 @@ def test_several_witnesses_are_all_real() -> None:
     [
         ("a < b", "b > a", "SAME"),  # one opaque part, so nothing to search
         ("is_valid(x)", "is_valid(y)", "MAYBE"),  # an unknown call
-        ("is_valid(x) and a < b", "a <= b", "MAYBE"),
         ("x is 5", "x == 5", "MAYBE"),  # `is` with a number depends on the build
         ("x is y", "x == y", "MAYBE"),  # a replay can't make two names one object
         ('"a" * x == "aaa"', "x == 3", "MAYBE"),  # `x=3.0` only gives an error
         ("a - b == 0", "a == b", "MAYBE"),  # differences are error against answer
-        ("x and x.a < y", "x and x.a <= y", "MAYBE"),  # `x` with its own `x.a`
         ('d.a < d["a"]', 'd.a <= d["a"]', "MAYBE"),  # attribute and key on one name
         ("x.__class__ < y", "x.__class__ <= y", "MAYBE"),
-        # `items[-1]` is a constant key, as `items[1]` is.
-        ("items < items[-1] < 0", "not (items < items[-1] < 0)", "MAYBE"),
+        # Only text could hold `items[1]`, and `"ab" < "b" < 0` raises.
         ("items < items[1] < 0", "not (items < items[1] < 0)", "MAYBE"),
     ],
 )
@@ -196,3 +195,118 @@ def test_hostile_pairs_finish(old: str, new: str, kind: str) -> None:
 def test_a_negative_index_is_a_key_of_its_own() -> None:
     verdict = found("d[-1] < m", "d[-1] <= m")
     assert shown(verdict) == {"d": "{-1: 0}", "m": "0"}
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "values"),
+    [
+        # A stand-in function returning 0 makes `not f(b)` true: a function can.
+        ("f(b)", "not f(b)", {"f": "(lambda *a, **k: 0)", "b": "0"}),
+        (
+            "not self.is_in_memory_db()",
+            "not is_uri and not self.is_in_memory_db()",
+            {"self": "N(is_in_memory_db=(lambda *a, **k: 0))", "is_uri": "1"},
+        ),
+        (
+            "is_valid(x) and a < b",
+            "is_valid(x) and a <= b",
+            {"is_valid": "(lambda *a, **k: 1)", "x": "0", "a": "0", "b": "0"},
+        ),
+        ("obj.count() > 3", "obj.count() > 4", {"obj": "N(count=(lambda *a, **k: 4))"}),
+    ],
+)
+def test_a_called_function_gets_a_stand_in(
+    old: str, new: str, values: dict[str, str]
+) -> None:
+    verdict = found(old, new)
+    assert shown(verdict) == values
+    assert verdict.notes[1].startswith("stand-in functions for ")
+
+
+def test_the_note_names_each_stand_in() -> None:
+    verdict = found("is_valid(x) and is_ok(x)", "is_valid(x) or is_ok(x)")
+    assert verdict.notes == (
+        search.FOUND_NOTE,
+        "stand-in functions for is_ok, is_valid, each returning the value shown",
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        # A built-in function is never replaced: a replay with its own `isinstance`
+        # would show nothing about the real one.
+        ("isinstance(x, A)", "isinstance(x, B)"),
+        ("hasattr(x, 'a')", "not hasattr(x, 'a')"),
+        ("len(name.strip()) > 0", "len(name.strip()) > 1"),
+        # One function answers the same whatever it is given.
+        ("is_valid(x)", "is_valid(y)"),
+        # A call on one side only, as when a function is renamed: the two could
+        # well answer alike, so no stand-in shows a difference.
+        ("is_valid(x)", "is_ok(x)"),
+        ("width(x) > n", "str_width(x) > n"),
+        ("is_valid(x) and a < b", "a <= b"),
+        ("a and b", "not f(x) and a and b"),
+        # A function that is also used as a value.
+        ("callback and callback()", "callback()"),
+        # The function is not a name or a path of names.
+        ("' '.join(a) == b", "' '.join(a) != b"),
+        ("f(x)(y)", "not f(x)(y)"),
+        ("f(**k)", "not f(**k)"),
+    ],
+)
+def test_some_calls_get_no_stand_in(old: str, new: str) -> None:
+    verdict = check(old, new)
+    assert verdict.kind == "MAYBE"
+    assert search.FOUND_NOTE not in verdict.notes
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "values"),
+    [
+        ("x and x.a < y", "x and x.a <= y", {"x": "N(a=0)", "y": "0"}),
+        ('d and d["k"] < m', 'd and d["k"] <= m', {"d": '{"k": 0}', "m": "0"}),
+        ("items and items[0] < m", "items[0] <= m", {"items": "{0: 0}", "m": "0"}),
+        # Only an object that counts as false gets past `not x`.
+        (
+            "x is not None and not x and x.a < y",
+            "x is not None and not x and x.a <= y",
+            {"x": "F(a=0)", "y": "0"},
+        ),
+        (
+            "x and x.check()",
+            "x and not x.check()",
+            {"x": "N(check=(lambda *a, **k: 0))"},
+        ),
+    ],
+)
+def test_a_name_used_alone_and_with_steps_holds_them(
+    old: str, new: str, values: dict[str, str]
+) -> None:
+    assert shown(found(old, new)) == values
+
+
+def test_a_name_used_alone_and_by_key_can_be_text() -> None:
+    # `"a" < "a"` is false, so the chain stops before `< 0` can raise.
+    old = "items < items[-1] < 0"
+    verdict = found(old, f"not ({old})")
+    assert shown(verdict) == {"items": '"a"'}
+
+
+def test_a_name_used_alone_can_also_be_a_plain_value() -> None:
+    # A dict holding `d["k"]` answers alike on both sides; `d=0` does not.
+    verdict = found('d and d["k"] < m', 'd == 0 or d["k"] < m')
+    assert shown(verdict)["d"] == "0"
+
+
+def test_a_stand_in_returns_a_fresh_value_each_call() -> None:
+    # A lambda builds a new list each call, so `[nan] == [nan]` is false for two.
+    verdict = check("f() == f()", "f() == f() or True")
+    assert verdict.kind == "DIFFERENT"
+    assert verdict.witness is not None
+    assert verdict.witness.old == Ok(python_gives("f() == f()", verdict.witness))
+
+
+def test_the_replay_of_a_stand_in_and_a_false_holder() -> None:
+    assert search._replay(search.StandIn(True)) == "(lambda *a, **k: True)"
+    assert search._replay(search.FalseObject(a=1)) == "F(a=1)"

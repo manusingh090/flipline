@@ -210,11 +210,11 @@ FIXED_PARTS = ['x in {"a": 1}', 'x in ""', "x in [[]]", "x == []"]
 
 
 # Section 13: these are fixed yes/no answers, unless a tried input shows a
-# difference (5.4). Values are tried only when neither condition has an unknown
-# call, so `f(y)` keeps each part a fixed answer here: MAYBE, with its assumption.
+# difference (5.4). No values are tried for a pair calling a built-in, so
+# `callable(y)` keeps each part a fixed answer here: MAYBE, with its assumption.
 @pytest.mark.parametrize("part", FIXED_PARTS)
 def test_not_handled_parts_treated_as_a_fixed_answer(tmp_path: Path, part: str) -> None:
-    result = run_cli("check", f"{part} and f(y)", "f(y)", cwd=tmp_path)
+    result = run_cli("check", f"{part} and callable(y)", "callable(y)", cwd=tmp_path)
     assert result.code == 2, result.text
     assert result.first_line.startswith("MAYBE")
     normalised = ast.unparse(ast.parse(part))
