@@ -237,6 +237,96 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "if value > first:",
         "'>' -> '>='",
     ): "on a tie the second best equals the best, so nothing is returned either way",
+    (
+        "values/ranking.py",
+        "",
+        "KIND_STEP: Final = 10**12",
+        "'10' -> '11'",
+    ): "a larger step still exceeds every sum of places, so the order is the same",
+    (
+        "values/ranking.py",
+        "",
+        "KIND_STEP: Final = 10**12",
+        "'12' -> '13'",
+    ): "a larger step still exceeds every sum of places, so the order is the same",
+    (
+        "values/ranking.py",
+        "Built",
+        "missing: int = 0  # how many children it lacks, at any depth",
+        "'0' -> '1'",
+    ): "both places that make a Built give every field",
+    (
+        "values/ranking.py",
+        "Built",
+        "has_false: bool = False  # whether it is or holds a FalseObject, at any depth",
+        "'False' -> 'True'",
+    ): "both places that make a Built give every field",
+    (
+        "values/ranking.py",
+        "ranked_with_built",
+        "if first <= value.rank < first + KIND_STEP:",
+        "'<=' -> '<'",
+    ): "no plain candidate of a node with steps is an object: the uses that add one conflict with steps (3.2)",
+    (
+        "values/ranking.py",
+        "ranked_with_built",
+        "if first <= value.rank < first + KIND_STEP:",
+        "'<' -> '<='",
+    ): "no plain candidate of a node with steps is a fraction: numbers conflict with steps (3.2)",
+    (
+        "values/ranking.py",
+        "ranked_with_built",
+        "if first <= value.rank < first + KIND_STEP:",
+        "'+' -> '-'",
+    ): "no plain candidate of a node with steps is an object: the uses that add one conflict with steps (3.2)",
+    (
+        "values/ranking.py",
+        "ranked_with_built",
+        "keys.append((value, (holds_false(value), 0, value.rank - first)))",
+        "'0' -> '1'",
+    ): "never runs: no plain candidate of a node with steps is an object (3.2)",
+    (
+        "values/ranking.py",
+        "ranked_with_built",
+        "keys.append((value, (holds_false(value), 0, value.rank - first)))",
+        "'-' -> '+'",
+    ): "never runs: no plain candidate of a node with steps is an object (3.2)",
+    (
+        "values/ranking.py",
+        "replay",
+        "if len(value) > _SHOWN_LENGTH and len(set(value)) == 1:",
+        "'>' -> '>='",
+    ): 'a text of 20 equal letters is then written as "a" * 20: the same value',
+    (
+        "values/ranking.py",
+        "replay",
+        "if isinstance(value, list) and len(value) > _SHOWN_LENGTH:",
+        "'>' -> '>='",
+    ): "the only lists are [0] * n, so [0] * 20 is the same value",
+    (
+        "values/ranking.py",
+        "replay",
+        "if isinstance(value, set) and len(value) > _SHOWN_LENGTH:",
+        "'>' -> '>='",
+    ): "the only sets are set(range(n)), so set(range(20)) is the same value",
+    (
+        "values/ranking.py",
+        "replay",
+        "if isinstance(value, int) and value.bit_length() > 10_000:",
+        "'>' -> '>='",
+    ): "an int of 10,000 bits has under 4,300 digits: repr and hex write the same value",
+    (
+        "values/ranking.py",
+        "replay",
+        "if isinstance(value, int) and value.bit_length() > 10_000:",
+        "'10_000' -> '10001'",
+    ): "an int of 10,001 bits has under 4,300 digits: repr and hex write the same value",
+    (
+        "values/ranking.py",
+        "_size",
+        "return 0",
+        "'0' -> '1'",
+    ): "NaN is alone in the last kind, so its size orders nothing",
 }
 
 

@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from flipline.compare import check
 from flipline.values.ranking import FalseObject, ranked, replay
 
 
@@ -73,3 +74,21 @@ def test_ints_too_large_for_a_float_are_ranked_by_size() -> None:
     huge = 10**400
     found = [value.py for value in ranked([huge + 1, math.inf, huge, 0, math.nan])]
     assert found == [0, huge, huge + 1, math.inf, math.nan]
+
+
+def test_an_object_with_every_attribute_is_not_labelled_missing() -> None:
+    verdict = check("user.age > 18 and user.active", "user.active and user.age >= 18")
+    assert verdict.witness is not None
+    assert verdict.witness.label == "boundary"
+    assert verdict.witness.values["user"].replay == "N(age=18, active=True)"
+
+
+def test_none_and_false_keep_their_kinds_beside_objects() -> None:
+    # y=True, x=None has the ranks of a bool and None; y=False, x=N(a=False) those of
+    # a bool and an object, which come later (SPEC 6.1). Both disagree.
+    verdict = check(
+        "not y and not (not x.a and y is None)", "not (not x.a or y is False)"
+    )
+    assert verdict.witness is not None
+    shown = {name: value.replay for name, value in verdict.witness.values.items()}
+    assert shown == {"y": "True", "x": "None"}
