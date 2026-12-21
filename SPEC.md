@@ -57,7 +57,7 @@ Measured with `scripts/real_world.py` on the last 500 non-merge commits touching
 
 ### 3.2 Unsupported
 
-Only these are `UNSUPPORTED`, naming the node kind, source text, line and column:
+Only these are `UNSUPPORTED`, naming the node kind, source text, line and column. The text shown is its first 61 characters with each run of white space made one space, cut to 60 characters and followed by `...` when the text is longer than 60:
 
 - `:=`, `lambda`, `await`, `yield`, comprehensions and generator expressions, starred expressions
 - one root reached both by attribute and by key (`x.a` and `x["a"]` in the same pair)
@@ -87,7 +87,7 @@ Collect every number literal the reference is compared with. A unary minus is pa
 
 - each literal `c`, as given (int stays int, float stays float)
 - the nearest values on each side of `c`: `c-1` and `c+1` for an int literal; `math.nextafter(c, -inf)` and `math.nextafter(c, inf)` for a float literal
-- for every gap between neighbouring literals `a < b`: one int inside it if one exists, and one float strictly inside it if one exists (e.g. `0.5` between `0` and `1`; none between `1.0` and `1.0000000000000002`)
+- for every gap between neighbouring literals `a < b`: one int inside it if one exists, and one float strictly inside it if one exists (e.g. `0.5` between `0` and `1`; none between `1.0` and `1.0000000000000002`). The int is the one just above `a`, or just below `b` in the gap below the smallest literal, or `0` when there are no literals. The float is the first of `a + 0.5`, `b - 0.5`, the middle, the first float above `a` and the one after that which lies inside the gap and is not a whole number; if each of them inside is a whole number, the first of those
 - `-inf`, `inf`, `0`, `NaN`
 
 Ints are exact Python ints at any size. There is no 2^53 limit.
@@ -128,7 +128,7 @@ The same rules apply at **every** node of the tree, not only the root. Candidate
 
 ### 4.7 Subscript keys
 
-Keys are text or int literals. A dict node additionally gets `{}` as a candidate. A reference used both with `len()` and with subscripts in the same pair (`len(items) > 0 and items[0] > 1`) is `UNSUPPORTED` in v1, because the text model for `len()` and the dict model for keys would conflict. A witness built as a dict is still a real Python input that shows the difference; with a real list, the same pair would raise `IndexError` where the dict raises `KeyError`, on both sides alike. `items[0]` means key `0`: lists and tuples, and therefore `IndexError`, are not modelled (section 13).
+Keys are text or int literals, an int with or without a minus sign. Any other subscript, such as `d[1.5]` or `d[None]`, is an opaque part. A dict node additionally gets `{}` as a candidate. A reference used both with `len()` and with subscripts in the same pair (`len(items) > 0 and items[0] > 1`) is `UNSUPPORTED` in v1, because the text model for `len()` and the dict model for keys would conflict. A witness built as a dict is still a real Python input that shows the difference; with a real list, the same pair would raise `IndexError` where the dict raises `KeyError`, on both sides alike. `items[0]` means key `0`: lists and tuples, and therefore `IndexError`, are not modelled (section 13).
 
 ### 4.8 Unknown calls
 
@@ -173,7 +173,7 @@ The number of combinations is computed **before** enumerating: the product, over
 
 | Verdict / class | Meaning | Exit |
 |---|---|---|
-| `SAME` | All combinations agree. Always prints `checked <n> cases` (`checked 1 case` for one) and any assumptions (unknown calls, nodes with more than 4 children). | 0 |
+| `SAME` | All combinations agree. Always prints `checked <n> cases` (`checked 1 case` for one) and any assumptions (unknown calls, nodes with more than 4 children, one line for each node in the order of their paths). | 0 |
 | `DIFFERENT` | A combination disagrees. Shows witness, both outcomes, kind label, replay command. | 1 |
 | `MAYBE` | A disagreement exists, but the conditions contain unknown calls (4.8). Shows the combination and the assumed call answers. | 2 |
 | `UNKNOWN` | Over budget, length too large, history lost, ambiguous match. Gives the reason. | 3 |
@@ -198,7 +198,7 @@ Before `MAYBE` is given for conditions without an unknown call, `check` tries a 
 
 No values are tried, and the verdict stays `MAYBE`, when either condition uses `is` or `is not` without `None`, `True` or `False` on one side (as in row 82), or uses a name both on its own and with an attribute or key, or with both attributes and keys.
 
-The values, in this order: 0, 1, -1 and 2; each literal of the two conditions, followed for a number by the numbers one lower and one higher, for a tuple or list by the same with its last number one lower and one higher, and then by a list holding the literal; then `""`, `"a"`, `None`, `False`, `True`, `1.5`, NaN, `"b"`, `"ab"`, `()`, `(0,)`, `("a",)`, `[]`, `[0]`, `["a"]`, `{}`, `{"a": 1}` and `{0: 1}`, each once. Combinations go by the sum of their places, at most 4,000, fewer for a long pair or a smaller `--budget`; a DIFFERENT found this way has the note `found by trying values` and no assumptions.
+The values, in this order: 0, 1, -1 and 2; each literal of the two conditions that is small (a text of at most 100 characters, a whole number of at most 64 bits, a tuple or list of at most 20 items that are each small), followed for a number by the numbers one lower and one higher, for a tuple or list by the same with its last number one lower and one higher, and then by a list holding the literal; then `""`, `"a"`, `None`, `False`, `True`, `1.5`, NaN, `"b"`, `"ab"`, `()`, `(0,)`, `("a",)`, `[]`, `[0]`, `["a"]`, `{}`, `{"a": 1}` and `{0: 1}`, each once. Combinations go by the sum of their places, at most 4,000, fewer for a long pair or a smaller `--budget`; a DIFFERENT found this way has the note `found by trying values` and no assumptions.
 
 ### 5.5 Labels
 
@@ -263,7 +263,7 @@ A test runs every printed replay with `subprocess` and checks the two printed li
 
 ### 6.4 `--json`
 
-Every command accepts `--json`. Keys, always present (null when not applicable): `verdict`, `label`, `witness` (variable → replay text), `old`, `new`, `assumptions` (list), `reason`, `replay`, `cases_checked` (int, or `null` when nothing was enumerated), `notes` (list of text), `witnesses` (list of objects with keys `label`, `witness`, `old`, `new`, `replay`, in the order shown). The top-level `label`, `witness`, `old`, `new` and `replay` are always identical to `witnesses[0]`'s, or `null` when the list is empty. `diff` and `blame` wrap these per item, plus `file`, `line`, `commit`, `date`. Key order is fixed. List keys (`assumptions`, `witnesses`) are always lists, `[]` when empty, never `null`; every other key is `null` when it does not apply (for example `witness`, `old`, `new`, `label` and `replay` on `SAME`, `UNKNOWN` and `UNSUPPORTED`).
+Every command accepts `--json`, indented by two spaces. Keys, always present (null when not applicable): `verdict`, `label`, `witness` (variable → replay text), `old`, `new`, `assumptions` (list), `reason`, `replay`, `cases_checked` (int, or `null` when nothing was enumerated), `notes` (list of text), `witnesses` (list of objects with keys `label`, `witness`, `old`, `new`, `replay`, in the order shown). The top-level `label`, `witness`, `old`, `new` and `replay` are always identical to `witnesses[0]`'s, or `null` when the list is empty. `diff` and `blame` wrap these per item, plus `file`, `line`, `commit`, `date`. Key order is fixed. List keys (`assumptions`, `witnesses`) are always lists, `[]` when empty, never `null`; every other key is `null` when it does not apply (for example `witness`, `old`, `new`, `label` and `replay` on `SAME`, `UNKNOWN` and `UNSUPPORTED`).
 
 With `--json`, an error prints an object with the keys `verdict` (`ERROR`), `error` and `exit_code` to standard output. The message on standard error and the exit code don't change.
 
