@@ -20,6 +20,9 @@ def test_the_other_text_equals_no_literal() -> None:
         ([3], [0, 2, 3, 4]),
         ([3, 10], [0, 2, 3, 4, 9, 10, 11]),
         ([0], [0, 1]),
+        # k - 1, k, k + 1 for k = 0 too; a fraction is rounded down (SPEC 4.5, 4.9).
+        ([0, 5], [0, 1, 4, 5, 6]),
+        ([0.5, 5], [0, 1, 4, 5, 6]),
         ([-4], [0, 1]),
         ([], [0, 1]),
         (["a", None], [0, 1]),

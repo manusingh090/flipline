@@ -465,6 +465,18 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "limit = max(1, min(TRIES, search.NODE_BUDGET // nodes))",
         "'1' -> '2'",
     ): "two inputs of at most 10,000 characters have far fewer than 2,000,000 nodes",
+    (
+        "values/objects.py",
+        "_patterns",
+        "for size in range(len(steps) + 1):",
+        "'1' -> '2'",
+    ): "there are no combinations of more steps than there are",
+    (
+        "values/objects.py",
+        "_filled_without_children",
+        'names = ("other" + "_" * size for size in range(len(node.children) + 1))',
+        "'1' -> '2'",
+    ): "one of the first len + 1 names is always free, and the names are made one at a time",
 }
 
 
