@@ -405,6 +405,18 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "if job is not None:",
         "'is not' -> 'is'",
     ): "closing a job only frees a handle; nothing in it ends, so no answer changes",
+    (
+        "limits.py",
+        "_syntax_tree",
+        "line = error.lineno or 1",
+        "'1' -> '2'",
+    ): "only null bytes give a SyntaxError without a line, and they are refused before parsing",
+    (
+        "limits.py",
+        "_syntax_tree",
+        "for line, column, text in long_numbers(source)[:1]:",
+        "'1' -> '2'",
+    ): "the loop raises on its first pass",
 }
 
 

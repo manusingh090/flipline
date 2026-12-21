@@ -1,5 +1,6 @@
 import ast
 import math
+import sys
 import time
 import tracemalloc
 import warnings
@@ -1037,3 +1038,43 @@ def test_a_dict_with_a_name_is_opaque_even_where_it_raises(operand: str) -> None
     assert verdict.assumptions == (
         f"assumes x == {operand} gives a fixed yes/no without error",
     )
+
+
+@pytest.mark.parametrize(
+    ("source", "kind"),
+    [
+        ("x" * 10_001, "input too long"),
+        # Python's parser gives up on this without saying where.
+        ("-" * 9_998 + "x", "too deeply nested"),
+    ],
+)
+def test_a_refusal_of_the_whole_input_is_placed_at_its_start(
+    source: str, kind: str
+) -> None:
+    verdict = check(source, "x")
+    assert verdict.kind == "UNSUPPORTED"
+    assert verdict.reason is not None
+    assert verdict.reason.startswith(f"{kind}: ")
+    assert verdict.reason.endswith(" at line 1, column 1")
+
+
+@pytest.mark.skipif(
+    sys.version_info[:2] != (3, 11), reason="only Python 3.11 gives no position"
+)
+def test_a_syntax_error_python_cannot_place_is_at_the_start() -> None:
+    with pytest.raises(InputError) as raised:
+        parse(" f'''{(\n (% b\"q\"\n)\n)!r:>{(x)}}é\n{(1)}'''")
+    assert (raised.value.line, raised.value.column) == (1, 1)
+
+
+def test_a_number_of_4300_digits_is_not_too_long() -> None:
+    allowed, refused = "1" * 4300, "1" * 4301
+    verdict = check(f"x == {allowed} or y == {refused}", "x")
+    assert verdict.reason is not None
+    column = len(f"x == {allowed} or y == ") + 1
+    assert verdict.reason.endswith(f" at line 1, column {column}")
+
+
+def test_a_part_over_two_lines_keeps_its_text_after_an_indent() -> None:
+    verdict = check("  (lambda:\nx) == 1", "x")
+    assert verdict.reason == "lambda: lambda: x at line 1, column 4"
