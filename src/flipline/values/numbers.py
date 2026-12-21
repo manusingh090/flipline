@@ -48,7 +48,7 @@ def _int_inside(low: Number, high: Number) -> list[int]:
         found = 0 if high == math.inf else math.ceil(high) - 1
     else:
         found = math.floor(low) + 1
-    return [found] if low < found < high else []
+    return [found] if found < high else []  # found > low already
 
 
 def _float_inside(low: Number, high: Number) -> list[float]:

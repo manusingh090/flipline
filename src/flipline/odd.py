@@ -12,7 +12,7 @@ from typing import Final, NoReturn
 
 from flipline import search
 from flipline.errors import Undecided
-from flipline.evaluate import MissingValue, evaluate_concrete, unknown_calls
+from flipline.evaluate import evaluate_concrete, unknown_calls
 from flipline.parse import Pair, normalised_text
 
 ODD_NOTE: Final = (
@@ -113,8 +113,6 @@ def odd_objects_differ(pair: Pair) -> bool:
                     new = evaluate_concrete(pair.new, values, answers)
                 except Undecided:
                     continue
-                except MissingValue:
-                    return False
                 if old != new:
                     return True
     return False

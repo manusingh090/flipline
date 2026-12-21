@@ -97,7 +97,10 @@ class Use:
     """
 
     kind: UseKind
-    node: ast.expr = field(repr=False, compare=False)
+    node: ast.expr = field(
+        repr=False,
+        compare=False,
+    )
     literals: tuple[LiteralValue, ...] = ()
     with_len: bool = False
     in_set: bool = False
@@ -383,7 +386,7 @@ def _step_use(
     left: ast.expr,
     op: ast.cmpop,
     right: ast.expr,
-    set_is_a_name: bool = False,
+    set_is_a_name: bool,
 ) -> Use | None:
     if isinstance(op, _ORDER + _EQUALITY) and _literal(left):
         left, right = right, left

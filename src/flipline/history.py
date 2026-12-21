@@ -266,17 +266,17 @@ class Repository:
                     versions.append(self._unlisted(commit, versions, path))
                 full, date = entry.split(" ")
                 commit = Commit(full, short[full], date)
-                continue
-            assert commit is not None
-            status = entry.split()[-1]
-            blob = entry.split()[3]
-            changed = next(fields)
-            if status[0] in "RC":
+            else:
+                assert commit is not None
+                status = entry.split()[-1]
+                blob = entry.split()[3]
                 changed = next(fields)
-            # A deleted file ends the walk with `file not present` (SPEC.md 8, step 6).
-            gone = status[0] == "D" or set(blob) <= _NO_BLOB
-            versions.append(Version(commit, changed, None if gone else blob))
-            commit = None
+                if status[0] in "RC":
+                    changed = next(fields)
+                # A deleted file ends the walk with `file not present` (SPEC.md 8, 6).
+                gone = status[0] == "D" or set(blob) <= _NO_BLOB
+                versions.append(Version(commit, changed, None if gone else blob))
+                commit = None
         if commit is not None:
             versions.append(self._unlisted(commit, versions, path))
         return versions

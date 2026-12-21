@@ -351,13 +351,14 @@ def _clear_best(limits: list[float], exact: Callable[[int], Fraction]) -> int | 
     Candidates are compared in order of their limits, and only until the others can
     neither win nor come close enough to the best one to matter.
     """
-    best, first, second = None, Fraction(0), Fraction(0)
+    best: int | None = None
+    first = second = Fraction(0)
     for index in sorted(range(len(limits)), key=lambda index: -limits[index]):
         limit = limits[index]
         # A best ratio less than 0.1 ahead is no evidence of which condition was edited,
         # so it pairs nothing (SPEC.md 7, rule 4).
         contested = first - second < MARGIN
-        if limit < MIN_RATIO and first < MIN_RATIO:
+        if limit < MIN_RATIO > first:  # both under it
             return None
         if contested and limit < first + MARGIN:
             return None
