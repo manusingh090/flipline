@@ -3,6 +3,7 @@ from types import SimpleNamespace as N
 
 import pytest
 
+from flipline.compare import check
 from flipline.parse import Reference, parse, parse_pair
 from flipline.values import count_values, values_for
 from flipline.verdicts import Value
@@ -37,6 +38,11 @@ def test_every_pattern_of_three_keys() -> None:
 
 def test_four_children_still_give_every_pattern() -> None:
     assert len(texts("x", "x.a", "x.b", "x.c", "x.d")) == 1 + 3**4
+    # Only more than 4 children are an assumption (SPEC.md 4.6).
+    verdict = check(
+        "not (x.a and x.b and x.c and x.d)", "not x.a or not (x.b and x.c and x.d)"
+    )
+    assert (verdict.kind, verdict.assumptions) == ("SAME", ())
 
 
 def test_five_children_give_all_present_and_each_one_missing() -> None:

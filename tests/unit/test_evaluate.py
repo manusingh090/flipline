@@ -211,3 +211,12 @@ def test_a_literal_that_always_raises_raises_after_the_left_side() -> None:
     assert evaluate_model(condition, {"x": None}, {}) == Err("AttributeError")
     assert evaluate_model(condition, {"x": N(a=1)}, {}) == Err("ZeroDivisionError")
     assert evaluate_concrete(condition, {"x": None}, {}) == Err("AttributeError")
+
+
+@pytest.mark.parametrize(
+    ("source", "x"),
+    [("{**{}, 1: 2} == x", {1: 2}), ("{**{0: 1}, 1: 2} == x", {0: 1, 1: 2})],
+)
+def test_keys_after_an_unpacked_dict_are_kept(source: str, x: object) -> None:
+    found = evaluate_concrete(parse(source), {"x": x}, {})
+    assert found == python_outcome(source, {"x": x}) == Ok(True)

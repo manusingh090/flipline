@@ -48,6 +48,7 @@ def test_equals_signs_inside_values_and_comparisons() -> None:
         ("   ", "empty"),
         ("x", "not name=value: x"),
         ("x=1,", "empty part"),
+        (",x=1", "empty part"),
         ("x=1, , y=2", "empty part"),
         ("x=", "no value for x"),
         ("x=1 y=2", "x is not valid: 1 y=2"),
@@ -128,3 +129,27 @@ def test_bool_of_a_name_needs_the_name_itself() -> None:
         check_needed(parse_case("bool(x)=True, y=1"), "bool(x) or y")
     check_needed(parse_case("x=0, y=1"), "bool(x) or y")
     check_needed(parse_case("y=1, bool(x)=True"), "bool(x) == y")
+
+
+def test_parts_without_spaces_after_commas() -> None:
+    assert parse_case("x=1,y=2").values == {"x": 1, "y": 2}
+
+
+@pytest.mark.parametrize("case", ["x==1", "x<=1", "x>=1", "x!=1", "x == 1"])
+def test_a_comparison_is_not_name_value(case: str) -> None:
+    # Only a lone `=` splits a part; one next to `=`, `<`, `>` or `!` is a comparison.
+    with pytest.raises(InputError) as raised:
+        parse_case(case)
+    assert str(raised.value) == f"--case part is not name=value: {case}"
+
+
+def test_quotes_inside_strings_do_not_end_them() -> None:
+    assert parse_case("s='\\'', t=1").values == {"s": "'", "t": 1}
+    assert parse_case("s='''a', b''', t=1").values == {"s": "a', b", "t": 1}
+    assert parse_case('s="""a" = "b""", t=1').values == {"s": 'a" = "b', "t": 1}
+
+
+def test_names_beside_an_unknown_call_are_still_needed() -> None:
+    # The call's answer stands for its arguments, not for the rest of the condition.
+    with pytest.raises(InputError, match=r"needs a value for y, z$"):
+        check_needed(parse_case("is_valid(x)=True"), "y and is_valid(x) and z")

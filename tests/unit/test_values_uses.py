@@ -81,6 +81,8 @@ def test_set_membership_adds_an_unhashable_value() -> None:
 
 def test_set_membership_with_truthiness_adds_a_truthy_unhashable_value() -> None:
     assert {"[]", "[0]"} <= set(texts("x and x in {1, 2}"))
+    # Only together with truthiness (SPEC.md 4.9).
+    assert "[0]" not in texts("x in {1, 2}")
 
 
 def test_set_membership_with_len_adds_unhashable_values_of_each_length() -> None:
@@ -110,6 +112,11 @@ def test_an_empty_dict_beside_a_set_adds_sets(
 )
 def test_no_sets_without_both_an_empty_dict_and_a_set(sources: tuple[str, ...]) -> None:
     assert not any("set" in text or "{" in text for text in texts(*sources))
+
+
+def test_no_set_of_one_element_without_truthiness() -> None:
+    # `{0}` only if the reference is also used for truthiness (SPEC.md 4.4).
+    assert "{0}" not in texts("x in {}", "x in {1}")
 
 
 def test_sets_tell_an_empty_dict_from_an_empty_set_as_python_does() -> None:
@@ -153,6 +160,8 @@ def test_empty_text_adds_something_else_that_is_empty() -> None:
     assert "()" in texts("not x or x == ''")
     assert "()" in texts("len(x) == 0 or x == ''")
     assert "()" not in texts("len(x) == 0 or x == 'a'")
+    # Only with truthiness or len() (SPEC.md 4.9).
+    assert "()" not in texts("x == ''")
 
 
 @pytest.mark.parametrize(

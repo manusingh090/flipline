@@ -1,5 +1,6 @@
 """Looking for a real input before answering MAYBE (SPEC.md 5.4)."""
 
+import ast
 import math
 import os
 import subprocess
@@ -231,6 +232,31 @@ def test_the_note_names_each_stand_in() -> None:
     )
 
 
+# Each of these texts is the printed form of exactly one value of SPEC 5.4's fixed
+# list, built without a literal of that value or of a number in it (arithmetic on
+# number literals is folded), so only the list itself can give it.
+@pytest.mark.parametrize(
+    ("printed", "value"),
+    [
+        ('f"{1 > 2}"', "False"),
+        ('f"{1 < 2}"', "True"),
+        ('"(" + "0,)"', "(0,)"),
+        ('"[" + "0]"', "[0]"),
+        ('"{\'a\': " + f"{3 - 2}" + "}"', '{"a": 1}'),
+        ('"{" + f"{3 - 3}: {3 - 2}" + "}"', "{0: 1}"),
+    ],
+)
+def test_each_value_of_the_fixed_list_is_tried(printed: str, value: str) -> None:
+    verdict = found(f'f"{{x}}" == {printed}', 'f"{x}" == f"{x}!"')
+    assert shown(verdict) == {"x": value}
+
+
+@pytest.mark.parametrize("singleton", ["None", "True", "False"])
+def test_is_with_none_true_or_false_is_searched(singleton: str) -> None:
+    verdict = found(f"a < b and x is {singleton}", f"a <= b and x is {singleton}")
+    assert shown(verdict) == {"a": "0", "b": "0", "x": singleton}
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     [
@@ -256,6 +282,23 @@ def test_the_note_names_each_stand_in() -> None:
     ],
 )
 def test_some_calls_get_no_stand_in(old: str, new: str) -> None:
+    verdict = check(old, new)
+    assert verdict.kind == "MAYBE"
+    assert search.FOUND_NOTE not in verdict.notes
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        # 0 is not 0.0 although 0 == 0.0, but `is` with a number is not searched.
+        ("x is 0.0", "x == 0.0"),
+        # The `is` is not the first node of the condition.
+        ("a < b or x is 0.0", "a <= b or x is 0.0"),
+        # None is a third operand of the chain, not one of the two `is` compares.
+        ("a < b or x is b + 0 == None", "a <= b or x is b + 0 == None"),
+    ],
+)
+def test_is_with_another_value_stays_maybe(old: str, new: str) -> None:
     verdict = check(old, new)
     assert verdict.kind == "MAYBE"
     assert search.FOUND_NOTE not in verdict.notes
@@ -322,3 +365,66 @@ def test_an_input_is_shown_once_when_steps_are_left_out() -> None:
         for witness in verdict.witnesses
     ]
     assert len(shown_inputs) == len(set(shown_inputs))
+
+
+def test_a_path_of_two_steps_is_built_whole() -> None:
+    verdict = found("u.p.q < m", "u.p.q <= m")
+    assert shown(verdict) == {"u": "N(p=N(q=0))", "m": "0"}
+
+
+def test_a_name_with_an_attribute_and_a_key_of_one_name_is_not_searched() -> None:
+    # Built as a dict, `d.a` is never reached at d={"a": 0}, m=0, which would show
+    # a difference; SPEC 5.4 still tries no values here.
+    old = '(m < 0 and d.a < m) or d["a"] < m'
+    new = '(m < 0 and d.a < m) or d["a"] <= m'
+    verdict = check(old, new)
+    assert verdict.kind == "MAYBE"
+    assert search.FOUND_NOTE not in verdict.notes
+
+
+def test_a_literal_none_is_tried_in_its_place() -> None:
+    # The literals of the conditions come before "" and the later None (SPEC 5.4).
+    verdict = found("[x] == [None]", '[x] == [""]')
+    assert shown(verdict) == {"x": "None"}
+
+
+def test_the_search_stops_at_the_first_difference() -> None:
+    assert found("a < b", "a <= b").cases_checked == 1
+
+
+def test_at_most_4000_inputs_are_tried() -> None:
+    # Two witnesses are wanted, but every difference has the label boundary, so the
+    # search goes on as long as it may.
+    verdict = found("x + y + z == 0", "False", witnesses=2)
+    assert len(verdict.witnesses) == 2
+    assert verdict.cases_checked == 4000
+
+
+def test_a_long_pair_gets_fewer_tries() -> None:
+    # The same pair, made longer: 2,000,000 node evaluations in all (NOTES.md).
+    old = "x + y + z == 0" + " and 0 < 1" * 300
+    trees = [ast.parse(condition, mode="eval").body for condition in (old, "False")]
+    nodes = sum(1 for tree in trees for _ in ast.walk(tree))
+    verdict = found(old, "False", witnesses=2)
+    assert nodes > 1000
+    assert verdict.cases_checked == 2_000_000 // nodes
+
+
+@pytest.mark.parametrize(
+    "literal",
+    [
+        repr(tuple(range(20))),  # 20 items
+        repr("a" * 100),  # 100 characters
+        str(2**64 - 1),  # 64 bits
+    ],
+)
+def test_long_literals_are_tried_too(literal: str) -> None:
+    # Only the literal itself is equal to it, and SPEC 5.4 tries each literal.
+    verdict = found(f"[v] < [{literal}]", f"[v] <= [{literal}]")
+    assert verdict.witness is not None
+    assert verdict.witness.values["v"].py == ast.literal_eval(literal)
+
+
+def test_a_key_with_a_dot_is_not_a_path() -> None:
+    verdict = found('d["x.y"] < d["x"]["y"]', 'd["x.y"] <= d["x"]["y"]')
+    assert shown(verdict) == {"d": '{"x.y": 0, "x": {"y": 0}}'}

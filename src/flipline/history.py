@@ -4,6 +4,7 @@ import math
 import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -136,19 +137,27 @@ class Repository:
         pipe = subprocess.PIPE
         try:
             process = subprocess.Popen(
-                command, stdin=pipe, stdout=pipe, stderr=pipe, env=env
+                command,
+                stdin=pipe,
+                stdout=pipe,
+                stderr=pipe,
+                env=env,
+                creationflags=_START_FLAGS,
             )
         except (OSError, ValueError) as error:
             raise GitError(f"cannot run git: {error}") from None
+        job = _hold(process.pid)
         try:
             out, err = process.communicate(stdin, self.timeout)
         except subprocess.TimeoutExpired:
-            _stop(process)
+            _stop(process, job)
             seconds = f"{self.timeout:g}"
             raise GitError(f"git timed out after {seconds} s") from None
         except BaseException:
-            _stop(process)
+            _stop(process, job)
             raise
+        finally:
+            _close_job(job)
         return subprocess.CompletedProcess(command, process.returncode, out, err)
 
     def is_shallow(self) -> bool:
@@ -279,28 +288,78 @@ class Repository:
         return Version(commit, path, self.blob(commit.full, path))
 
 
-def _stop(process: "subprocess.Popen[bytes]") -> None:
+def _stop(process: "subprocess.Popen[bytes]", job: int | None) -> None:
     """End Git without waiting for programs it started, such as ssh.
 
     They keep the output pipes open, so reading to the end could take far longer
     than the time limit.
     """
-    if os.name == "nt":
-        # Windows does not stop them along with Git.
-        system = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32")
-        subprocess.run(
-            [
-                os.path.join(system, "taskkill.exe"),
-                "/F",
-                "/T",
-                "/PID",
-                str(process.pid),
-            ],
-            capture_output=True,
-            check=False,
-        )
+    if job is not None:
+        _end_job(job)
     process.kill()
     process.wait()
+
+
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
+    # Windows does not end the programs Git started along with Git. `taskkill /T`
+    # would, but it also ends any process whose long-gone parent had the same
+    # process id. A job object holds Git and exactly the programs it starts.
+    _KERNEL32: Final = ctypes.WinDLL("kernel32", use_last_error=True)
+    _KERNEL32.CreateJobObjectW.restype = wintypes.HANDLE
+    _KERNEL32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+    _KERNEL32.OpenProcess.restype = wintypes.HANDLE
+    _KERNEL32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    _KERNEL32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    _KERNEL32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
+    _KERNEL32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    _NTDLL: Final = ctypes.WinDLL("ntdll")
+    _NTDLL.NtResumeProcess.argtypes = (wintypes.HANDLE,)
+    # Git starts suspended: git.exe is itself a launcher that starts the real Git
+    # at once, which would otherwise run before it is in the job.
+    _START_FLAGS: Final = 0x00000004
+    # PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_SUSPEND_RESUME
+    _ACCESS: Final = 0x0100 | 0x0001 | 0x0800
+
+    def _hold(pid: int) -> int | None:
+        """Put the new process in a new job object, then let it run.
+
+        Returns the job, or None if Windows refuses one; Git runs either way.
+        """
+        process = _KERNEL32.OpenProcess(_ACCESS, False, pid)
+        if not process:
+            return None
+        job = _KERNEL32.CreateJobObjectW(None, None)
+        held = bool(job) and bool(_KERNEL32.AssignProcessToJobObject(job, process))
+        _NTDLL.NtResumeProcess(process)
+        _KERNEL32.CloseHandle(process)
+        if job and not held:
+            _KERNEL32.CloseHandle(job)
+        return int(job) if held else None
+
+    def _end_job(job: int) -> None:
+        _KERNEL32.TerminateJobObject(job, 1)
+
+    def _close_job(job: int | None) -> None:
+        # Closing it leaves anything still in it running, such as a daemon Git
+        # started on purpose.
+        if job is not None:
+            _KERNEL32.CloseHandle(job)
+
+else:
+    # Elsewhere only Git is ended, as before: nothing waits for its pipes afterwards.
+    _START_FLAGS: Final = 0
+
+    def _hold(pid: int) -> int | None:
+        return None
+
+    def _end_job(job: int) -> None:
+        pass
+
+    def _close_job(job: int | None) -> None:
+        pass
 
 
 def _is_file(mode: str, blob: str) -> bool:

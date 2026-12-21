@@ -1,11 +1,13 @@
 import os
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
 import pytest
 from repos import GitRepo
 
+from flipline import history
 from flipline.errors import GitError, InputError
 from flipline.history import Change, Repository
 
@@ -227,3 +229,84 @@ def test_file_history_marks_a_deleted_file(repo: GitRepo) -> None:
     assert [v.commit.full for v in history][:2] == [back, deleted]
     assert history[0].blob is not None
     assert history[1].blob is None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows needs a job object")
+def test_stopping_git_ends_what_it_started_and_nothing_else() -> None:
+    # `taskkill /T` did this before, but it also ended processes whose long-gone
+    # parent had Git's process id; the job holds exactly what Git started. Here cmd
+    # stands in for Git and ping for the ssh it starts, which holds the output.
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    other = subprocess.Popen([str(system / "ping.exe"), "-n", "30", "127.0.0.1"])
+    git = subprocess.Popen(
+        [str(system / "cmd.exe"), "/c", "ping -n 30 127.0.0.1"],
+        stdout=subprocess.PIPE,
+        creationflags=history._START_FLAGS,
+    )
+    job = history._hold(git.pid)
+    try:
+        assert job is not None
+        time.sleep(1)
+        history._stop(git, job)
+        started = time.monotonic()
+        assert git.stdout is not None
+        git.stdout.read()
+        assert time.monotonic() - started < 5
+        assert other.poll() is None
+    finally:
+        history._close_job(job)
+        other.kill()
+        other.wait()
+
+
+def test_a_folder_called_git_on_the_path_is_passed_over(
+    repo: GitRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decoy = tmp_path / "decoy"
+    (decoy / ("git.exe" if os.name == "nt" else "git")).mkdir(parents=True)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(decoy), os.environ["PATH"]]))
+    real = shutil.which("git")
+    assert real is not None
+    found = Repository(str(repo.path))
+    assert Path(found.program).resolve() == Path(real).resolve()
+
+
+def test_a_bare_repository_is_a_repository(repo: GitRepo, tmp_path: Path) -> None:
+    wanted = repo.commit({"a.py": "x = 1\n"})
+    bare = tmp_path / "bare.git"
+    subprocess.run(
+        ["git", "clone", "--quiet", "--bare", str(repo.path), str(bare)],
+        check=True,
+        capture_output=True,
+    )
+    assert Repository(str(bare)).commit("HEAD").full == wanted
+
+
+def test_a_failing_git_command_says_what_git_said(repo: GitRepo) -> None:
+    repo.commit({"a.py": "x = 1\n"})
+    missing = "0" * 40
+    done = subprocess.run(
+        ["git", "cat-file", "-t", missing],
+        cwd=repo.path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    said = done.stderr.strip().splitlines()
+    assert done.returncode != 0 and len(said) == 1
+    with pytest.raises(GitError) as raised:
+        Repository(str(repo.path)).is_folder(missing)
+    assert str(raised.value) == f"git cat-file failed: {said[0]}"
+
+
+def test_a_submodule_is_no_changed_file(repo: GitRepo) -> None:
+    repo.commit({"a.py": "x = 1\n"})
+    # A gitlink names a commit of another repository, which is not in this one.
+    commits = []
+    for number in (1, 2):
+        repo.git(
+            "update-index", "--add", "--cacheinfo", f"160000,{str(number) * 40},sub"
+        )
+        repo.git("commit", "--quiet", "-m", f"submodule {number}")
+        commits.append(repo.head())
+    assert Repository(str(repo.path)).changed_files(*commits) == []

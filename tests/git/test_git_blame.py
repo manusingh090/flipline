@@ -5,7 +5,10 @@ from pathlib import Path
 import pytest
 from repos import GitRepo
 
+from flipline import blame as blame_module
+from flipline.blame import parse_location
 from flipline.cli import main
+from flipline.errors import InputError
 from flipline.match import read
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
@@ -424,3 +427,54 @@ def test_a_line_past_the_end_of_the_file_says_so(
     code = main(["blame", place, "--repo", str(repo.path), "--case", "x=1"])
     assert code == 64
     assert capfd.readouterr().err == f"error: {message}\n"
+
+
+def test_json_items_of_two_flips(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Three shown rows, so each item's `old` must be the next older row's answer.
+    first = repo.commit({"a.py": module(f="x > 18")})
+    second = repo.commit({"a.py": module(f="x >= 18")})
+    third = repo.commit({"a.py": module(f="x >= 19")})
+    code, out = run(
+        capsys, "blame", "a.py:2", "--repo", str(repo.path), "--case", "x=18", "--json"
+    )
+    assert code == 1
+    items = json.loads(out)
+    assert [item["commit"] for item in items] == [third, second, first]
+    assert [(item["old"], item["new"]) for item in items] == [
+        ("True", "False"),
+        ("False", "True"),
+        (None, "False"),
+    ]
+    assert [item["reason"] for item in items] == [None, None, "introduced"]
+
+
+@pytest.mark.parametrize(("commits", "last"), [(2, "introduced"), (3, "stopped")])
+def test_the_walk_stops_after_the_most_commits(
+    repo: GitRepo,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    commits: int,
+    last: str,
+) -> None:
+    # SPEC 8, walk step 2: at most 2,000 commits. Two stand for them here, so a
+    # history of exactly the most is walked to its start and one more is not.
+    assert blame_module.MAX_COMMITS == 2000
+    monkeypatch.setattr(blame_module, "MAX_COMMITS", 2)
+    for number in range(commits):
+        repo.commit({"a.py": module(f="x > 18") + f"# {number}\n"})
+    code, rows, out = blame(capsys, repo, "a.py:2", "x=18")
+    assert code == 0
+    assert len(rows) == 1
+    if last == "introduced":
+        assert rows[0][2] == "introduced"
+    else:
+        assert out.endswith("stopped after 2 commits\n")
+
+
+def test_a_line_number_has_at_most_18_digits() -> None:
+    # Longer numbers are refused before int() sees them; no file has that many lines.
+    assert parse_location("a.py:" + "9" * 18) == ("a.py", 10**18 - 1)
+    with pytest.raises(InputError, match="expected FILE:LINE"):
+        parse_location("a.py:1" + "0" * 18)

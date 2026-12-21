@@ -1,9 +1,12 @@
 import math
 import operator
+import sys
 from collections.abc import Sequence
+from fractions import Fraction
 
 import pytest
 
+from flipline.values import numbers
 from flipline.values.numbers import number_values
 
 COMPARISONS = (operator.lt, operator.le, operator.eq)
@@ -92,3 +95,89 @@ def test_nan_is_no_border_and_never_the_literal_itself() -> None:
     values = number_values([1, nan])
     assert values == number_values([1])
     assert all(value is not nan for value in values)
+
+
+INF = math.inf
+
+# Gaps between two neighbouring literals, with some that hold one number or none.
+GAPS: list[tuple[int | float, int | float]] = [
+    (0, 1),
+    (0, 1.0),
+    (0.5, 1.5),
+    (0.5, 2),
+    (1, 1.0000000000000002),
+    (1.0, 1.0000000000000002),
+    (1.0, 1.0000000000000004),
+    (0.9999999999999999, 1.0000000000000002),
+    (-0.5, 0.5),
+    (-1e300, 1e300),
+    (2**60, 2**60 + 1),
+    (2**60, 2**61),
+    (-(10**400), -(10**300)),
+    (-(10**400), 5),
+    # float() of the upper end is above it, so only the floats above -inf are inside.
+    (-(10**400), -(int(1e300) + 1)),
+    (10**300, 10**400),
+    (10**400, 10**401),
+    (-INF, 5),
+    (-INF, 5.5),
+    (5, INF),
+    (-INF, INF),
+    (-INF, -(10**400)),
+]
+
+
+def exact(number: float) -> Fraction | float:
+    return (
+        number if isinstance(number, float) and math.isinf(number) else Fraction(number)
+    )
+
+
+def strictly_inside(low: float, value: float, high: float) -> bool:
+    return exact(low) < exact(value) < exact(high)
+
+
+def floats_inside(low: float, high: float) -> list[float]:
+    """The two smallest floats above low that lie below high, found by plain Python."""
+    largest = sys.float_info.max
+    if low == -INF or exact(low) < -largest:
+        value = -largest
+    elif exact(low) >= largest:
+        return []
+    else:
+        value = float(low)
+        if Fraction(value) <= exact(low):
+            value = math.nextafter(value, INF)
+    found: list[float] = []
+    while len(found) < 2 and strictly_inside(low, value, high):
+        found.append(value)
+        value = math.nextafter(value, INF)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("low", "high"), GAPS, ids=[f"gap{i}" for i in range(len(GAPS))]
+)
+def test_one_int_strictly_inside_each_gap_if_one_exists(
+    low: float, high: float
+) -> None:
+    found = numbers._int_inside(low, high)
+    # Below any number there are ints; otherwise the first int above low decides.
+    exists = low == -INF or strictly_inside(low, math.floor(exact(low)) + 1, high)
+    assert len(found) == (1 if exists else 0)
+    assert all(type(n) is int and strictly_inside(low, n, high) for n in found)
+
+
+@pytest.mark.parametrize(
+    ("low", "high"), GAPS, ids=[f"gap{i}" for i in range(len(GAPS))]
+)
+def test_one_float_strictly_inside_each_gap_if_one_exists(
+    low: float, high: float
+) -> None:
+    # Never 0.0, which is false where the rest of its gap is true (SPEC 4.1).
+    found = numbers._float_inside(low, high)
+    exists = [value for value in floats_inside(low, high) if value != 0]
+    assert len(found) == (1 if exists else 0)
+    assert all(
+        type(f) is float and f != 0 and strictly_inside(low, f, high) for f in found
+    )

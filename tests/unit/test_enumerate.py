@@ -21,16 +21,20 @@ def brute_force(lists: list[list[Value]]) -> list[tuple[Value, ...]]:
     )
 
 
+# Raw values, ranked inside the test, so that a broken `ranked` fails the test
+# instead of the loading of this file.
 LISTS = [
-    [ranked([True, False])],
-    [ranked([True, False]), ranked([None, 0, "", math.nan, 1.5])],
-    [ranked([18, 17, 19, "a", math.inf]), ranked([True, False]), ranked([0, 1])],
-    [ranked([0, 0.0, False]), ranked([0, 0.0, False])],
+    [[True, False]],
+    [[True, False], [None, 0, "", math.nan, 1.5]],
+    [[18, 17, 19, "a", math.inf], [True, False], [0, 1]],
+    [[0, 0.0, False], [0, 0.0, False]],
+    [[7], [True, False]],
 ]
 
 
-@pytest.mark.parametrize("lists", LISTS, ids=range(len(LISTS)))
-def test_order_is_sum_of_ranks_then_replay_text(lists: list[list[Value]]) -> None:
+@pytest.mark.parametrize("raw", LISTS, ids=range(len(LISTS)))
+def test_order_is_sum_of_ranks_then_replay_text(raw: list[list[object]]) -> None:
+    lists = [ranked(values) for values in raw]
     assert list(cases(lists)) == brute_force(lists)
 
 

@@ -1,5 +1,6 @@
 import ast
 import math
+import sys
 import time
 import tracemalloc
 import warnings
@@ -9,10 +10,12 @@ from types import SimpleNamespace as N
 
 import pytest
 
+from flipline.compare import check
 from flipline.errors import FliplineError, InputError, Unsupported, exit_code
 from flipline.evaluate import unknown_calls
 from flipline.limits import TOO_LONG_NUMBER
 from flipline.parse import Attribute, Key, Reference, Use, parse, parse_pair
+from flipline.values import values_for
 
 
 @pytest.mark.parametrize(
@@ -932,3 +935,147 @@ def test_literals_build_at_most_a_million_items_in_all(
     source: str, evaluated: bool
 ) -> None:
     assert (not parse(source).unknowns) is evaluated
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        # A name in one condition of the pair makes the call in the other an unknown.
+        ("x in set()", "set"),
+        ('x < float("inf")', "float"),
+        ("bool(x)", "bool"),
+    ],
+)
+def test_a_name_in_the_other_condition_makes_the_call_unknown(
+    old: str, new: str
+) -> None:
+    verdict = check(old, new)
+    assert verdict.kind == "MAYBE"
+    assert f"assumes {normalised(old)} gives a fixed yes/no without error" in (
+        verdict.assumptions
+    )
+
+
+def normalised(source: str) -> str:
+    return ast.unparse(ast.parse(source, mode="eval").body)
+
+
+def test_bool_of_an_operand_is_the_operand() -> None:
+    verdict = check("bool(x)", "x")
+    assert verdict.kind == "SAME"
+    assert verdict.assumptions == ()
+
+
+def test_a_chain_around_one_call_is_modelled_whole() -> None:
+    # Every step is `<`, so the chain is modelled and `f()` is one unknown with
+    # numbers as candidates (SPEC 3, 4.8).
+    verdict = check("0 < f() < 1", "f() > 0 and f() < 1")
+    assert verdict.kind == "SAME"
+    assert verdict.assumptions == ("assumes f() gives a fixed value without error",)
+
+
+def test_a_chain_with_in_around_a_call_is_one_opaque_part() -> None:
+    # A built-in, so no stand-in shows the difference (5.4).
+    verdict = check("0 < abs(n) in (1, 2)", "abs(n) == 1")
+    assert verdict.kind == "MAYBE"
+    assert "assumes 0 < abs(n) in (1, 2) gives a fixed yes/no without error" in (
+        verdict.assumptions
+    )
+
+
+def test_a_chain_of_opaque_steps_is_its_steps() -> None:
+    verdict = check("a < b < c", "a < b and b < c")
+    assert verdict.kind == "SAME"
+    assert verdict.assumptions == (
+        "assumes a < b gives a fixed yes/no without error",
+        "assumes b < c gives a fixed yes/no without error",
+    )
+
+
+def test_an_operand_after_one_that_raises_is_not_used_alone() -> None:
+    # `x` is never asked yes or no, so a witness of false values is not truthiness.
+    verdict = check("(1 / 0 < x) if z else y", "(1 / 0 < x) if z else not y")
+    assert verdict.witness is not None
+    assert {k: v.replay for k, v in verdict.witness.values.items()} == {
+        "z": "False",
+        "x": "False",
+        "y": "False",
+    }
+    assert verdict.witness.label == "boundary"
+
+
+@pytest.mark.parametrize("operand", ["{a: 1}", "{1: a}"])
+def test_a_dict_with_a_name_in_it_is_an_opaque_part(operand: str) -> None:
+    verdict = check(operand, "True")
+    assert verdict.kind == "MAYBE"
+    assert verdict.assumptions == (
+        f"assumes {operand} gives a fixed yes/no without error",
+    )
+
+
+def test_a_collection_of_exactly_1000_literals_is_modelled() -> None:
+    every = ", ".join(str(number) for number in range(1000))
+    fewer = ", ".join(str(number) for number in range(999))
+    verdict = check(f"x in ({every})", f"x in ({fewer})")
+    assert verdict.kind == "DIFFERENT"
+    assert verdict.notes == ()  # not found by trying values
+    assert verdict.witness is not None
+    assert verdict.witness.values["x"].replay == "999"
+    assert verdict.witness.label == "membership"
+
+
+def test_no_set_is_a_candidate_without_an_empty_dict() -> None:
+    # SPEC 4.4 adds sets only for membership in `{}` together with a set.
+    pair = parse_pair("x in {1} or x", "x")
+    values = values_for(Reference("x"), pair.references)
+    assert not [value for value in values if isinstance(value.py, (set, frozenset))]
+
+
+@pytest.mark.parametrize("operand", ["{1 / 0: a}", "{1 / 0: 1, a: 1}"])
+def test_a_dict_with_a_name_is_opaque_even_where_it_raises(operand: str) -> None:
+    # It holds a name, so it is not made of literals alone (SPEC 3, 3.1).
+    verdict = check(f"x == {operand}", "False")
+    assert verdict.kind == "MAYBE"
+    assert verdict.assumptions == (
+        f"assumes x == {operand} gives a fixed yes/no without error",
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "kind"),
+    [
+        ("x" * 10_001, "input too long"),
+        # Python's parser gives up on this without saying where.
+        ("-" * 9_998 + "x", "too deeply nested"),
+    ],
+)
+def test_a_refusal_of_the_whole_input_is_placed_at_its_start(
+    source: str, kind: str
+) -> None:
+    verdict = check(source, "x")
+    assert verdict.kind == "UNSUPPORTED"
+    assert verdict.reason is not None
+    assert verdict.reason.startswith(f"{kind}: ")
+    assert verdict.reason.endswith(" at line 1, column 1")
+
+
+@pytest.mark.skipif(
+    sys.version_info[:2] != (3, 11), reason="only Python 3.11 gives no position"
+)
+def test_a_syntax_error_python_cannot_place_is_at_the_start() -> None:
+    with pytest.raises(InputError) as raised:
+        parse(" f'''{(\n (% b\"q\"\n)\n)!r:>{(x)}}é\n{(1)}'''")
+    assert (raised.value.line, raised.value.column) == (1, 1)
+
+
+def test_a_number_of_4300_digits_is_not_too_long() -> None:
+    allowed, refused = "1" * 4300, "1" * 4301
+    verdict = check(f"x == {allowed} or y == {refused}", "x")
+    assert verdict.reason is not None
+    column = len(f"x == {allowed} or y == ") + 1
+    assert verdict.reason.endswith(f" at line 1, column {column}")
+
+
+def test_a_part_over_two_lines_keeps_its_text_after_an_indent() -> None:
+    verdict = check("  (lambda:\nx) == 1", "x")
+    assert verdict.reason == "lambda: lambda: x at line 1, column 4"

@@ -420,3 +420,83 @@ def test_follow_names_what_a_condition_may_be_rewritten_from() -> None:
         ("not explanation",)
     )
     assert follow(newer[0], newer, found("p", "q")) == Rewritten(("p", "q"))
+
+
+def test_a_ratio_below_0_6_does_not_pair() -> None:
+    old, new = "abcdefghijklmnopqrst", "abcdefghijkXXXXXXXXX"
+    assert ratio(old, new) == Fraction(11, 20)
+    assert _similar_pairs(found(old), found(new)) == []
+
+
+def test_a_ratio_of_exactly_0_6_pairs_against_a_far_rival() -> None:
+    old, near, far = "abcdefghij", "abcdefXYZW", "zzzzzzzzzz"
+    assert ratio(old, near) == Fraction(6, 10)
+    assert pairs_of(found(old), found(near, far)) == [(old, near)]
+
+
+def test_a_lead_just_under_0_1_does_not_pair() -> None:
+    old, near, far = "abcdefghij", "abcdefgXYZ", "abcdefgXYZWVU"
+    assert ratio(old, near) == Fraction(7, 10)
+    assert ratio(old, far) == Fraction(14, 23)  # 0.0913 behind
+    assert pairs_of(found(old), found(near, far)) == []
+
+
+def test_follow_calls_a_rival_of_exactly_0_6_unclear() -> None:
+    newer = found("abcdefghij")
+    older = found("abcdefXYZW", "abcdefXYZV")
+    assert [ratio(old.text, newer[0].text) for old in older] == [Fraction(6, 10)] * 2
+    assert follow(newer[0], newer, older) == "ambiguous"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        # Only operands of the same `and` or `or` are flattened.
+        ("a and (b or c)", "a and b and c"),
+        ("a or (b and c)", "a or b or c"),
+    ],
+)
+def test_operands_of_the_other_word_are_not_flattened(old: str, new: str) -> None:
+    assert _same_parts_pairs(found(old), found(new)) == []
+
+
+def test_nested_operands_of_the_same_word_are_flattened() -> None:
+    old, new = found("a and (b and c)"), found("(c and a) and b")
+    assert _same_parts_pairs(old, new) == [(old[0], new[0])]
+
+
+def many(prefix: str, count: int, last: str) -> list[Found]:
+    # Names that are less than 0.6 alike, then one condition that has a clear pair.
+    return found(*(f"{prefix}_{i}_{prefix}" for i in range(count - 1)), last)
+
+
+def test_the_similarity_rule_runs_for_250000_comparisons() -> None:
+    old, new = many("old", 500, "total < 5"), many("new", 500, "total <= 5")
+    assert len(old) * len(new) == 250_000
+    assert [(a.text, b.text) for a, b in _similar_pairs(old, new)] == [
+        ("total < 5", "total <= 5")
+    ]
+
+
+def test_the_similarity_rule_is_skipped_over_250000_comparisons() -> None:
+    old, new = many("old", 89, "total < 5"), many("new", 2809, "total <= 5")
+    assert len(old) * len(new) == 250_001
+    assert _similar_pairs(old, new) == []
+
+
+def test_a_name_of_underscores_is_a_condition_like_any_other() -> None:
+    # The name is as long as a number Python refuses, but it is a name.
+    name = "_" * 4300
+    assert where(f"if {name}:\n    pass\n".encode()) == [(MODULE, 1, name)]
+
+
+def test_a_file_too_deep_for_the_parser_does_not_parse_at_line_1() -> None:
+    with pytest.raises(DoesNotParse) as raised:
+        read(b"x = " + b"-" * 200_000 + b"1\n")
+    assert raised.value.line == 1
+
+
+def test_a_bad_byte_after_two_empty_lines_is_on_line_3() -> None:
+    with pytest.raises(DoesNotParse) as raised:
+        read(b"\n\nname = 'caf\xe9'\n")
+    assert raised.value.line == 3

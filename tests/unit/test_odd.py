@@ -26,6 +26,20 @@ from flipline.compare import NUMBER_NOTE, check
         ("x.a != None", "x.a is not None", True),
         ('d["k"] == None', 'd["k"] is None', True),
         ("x", "x", False),
+        # Only an object equal to everything, with `!=` false, is both 1 and 2 and not
+        # unequal to 3; y must be true as well, which the first mix of the others is.
+        ("x == 1 and x == 2 and not (x != 3)", "x == 1 and x == 2 and False", True),
+        (
+            "x == 1 and x == 2 and not (x != 3) and y",
+            "x == 1 and x == 2 and False and y",
+            True,
+        ),
+        # With y true the text is too large to build; with y false it is not.
+        (
+            '"a" * (1000000 + y) != "" and x == 1 and x == 2 and not (x != 3)',
+            '"a" * (1000000 + y) != "" and x == 1 and x == 2 and False',
+            True,
+        ),
     ],
 )
 def test_the_note_on_same(old: str, new: str, noted: bool) -> None:
@@ -93,3 +107,14 @@ def test_a_long_pair_finishes() -> None:
     assert verdict.kind == "SAME"
     assert odd.ODD_NOTE in verdict.notes
     assert time.perf_counter() - start < 20
+
+
+def test_a_long_pair_counts_its_nodes_once() -> None:
+    # 8,860 nodes: 2,000,000 // 8,860 = 225 tries, 11 for each of 4 names and 5
+    # stand-ins (docs/NOTES.md). The note needs y, z and w all false, the 8th mix.
+    tail = "not y and not z and not w and (" + "0," * 4400 + ")"
+    old = f"x == 1 and x == 2 and not (x != 3) and {tail}"
+    new = f"x == 1 and x == 2 and False and {tail}"
+    verdict = check(old, new)
+    assert verdict.kind == "SAME"
+    assert odd.ODD_NOTE in verdict.notes
