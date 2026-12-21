@@ -257,3 +257,56 @@ def test_stopping_git_ends_what_it_started_and_nothing_else() -> None:
         history._close_job(job)
         other.kill()
         other.wait()
+
+
+def test_a_folder_called_git_on_the_path_is_passed_over(
+    repo: GitRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    decoy = tmp_path / "decoy"
+    (decoy / ("git.exe" if os.name == "nt" else "git")).mkdir(parents=True)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(decoy), os.environ["PATH"]]))
+    real = shutil.which("git")
+    assert real is not None
+    found = Repository(str(repo.path))
+    assert Path(found.program).resolve() == Path(real).resolve()
+
+
+def test_a_bare_repository_is_a_repository(repo: GitRepo, tmp_path: Path) -> None:
+    wanted = repo.commit({"a.py": "x = 1\n"})
+    bare = tmp_path / "bare.git"
+    subprocess.run(
+        ["git", "clone", "--quiet", "--bare", str(repo.path), str(bare)],
+        check=True,
+        capture_output=True,
+    )
+    assert Repository(str(bare)).commit("HEAD").full == wanted
+
+
+def test_a_failing_git_command_says_what_git_said(repo: GitRepo) -> None:
+    repo.commit({"a.py": "x = 1\n"})
+    missing = "0" * 40
+    done = subprocess.run(
+        ["git", "cat-file", "-t", missing],
+        cwd=repo.path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    said = done.stderr.strip().splitlines()
+    assert done.returncode != 0 and len(said) == 1
+    with pytest.raises(GitError) as raised:
+        Repository(str(repo.path)).is_folder(missing)
+    assert str(raised.value) == f"git cat-file failed: {said[0]}"
+
+
+def test_a_submodule_is_no_changed_file(repo: GitRepo) -> None:
+    repo.commit({"a.py": "x = 1\n"})
+    # A gitlink names a commit of another repository, which is not in this one.
+    commits = []
+    for number in (1, 2):
+        repo.git(
+            "update-index", "--add", "--cacheinfo", f"160000,{str(number) * 40},sub"
+        )
+        repo.git("commit", "--quiet", "-m", f"submodule {number}")
+        commits.append(repo.head())
+    assert Repository(str(repo.path)).changed_files(*commits) == []

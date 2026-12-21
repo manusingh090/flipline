@@ -339,6 +339,72 @@ EQUIVALENT: dict[tuple[str, str, str, str], str] = {
         "return math.inf if number > 0 else -math.inf",
         "'0' -> '1'",
     ): "only an int too large for a float gets here, and it is never 1",
+    (
+        "history.py",
+        "Repository.first_parent",
+        'header = self.run("cat-file", "commit", commit.full).split(b"\\n\\n", 1)[0]',
+        "'1' -> '2'",
+    ): "the first part is the same however many times the rest is split",
+    (
+        "history.py",
+        "Repository.changed_files",
+        "break",
+        "'break' -> 'continue'",
+    ): "the -z output has an empty field only at its end",
+    (
+        "history.py",
+        "Repository.file_history",
+        'gone = status[0] == "D" or set(blob) <= _NO_BLOB',
+        "'or' -> 'and'",
+    ): "Git lists a blob of zeros exactly for a deleted file",
+    (
+        "history.py",
+        "Repository.file_history",
+        'gone = status[0] == "D" or set(blob) <= _NO_BLOB',
+        "'<=' -> '<'",
+    ): "Git lists a blob of zeros exactly for a deleted file, and no blob is empty",
+    (
+        "history.py",
+        "",
+        '_KERNEL32: Final = ctypes.WinDLL("kernel32", use_last_error=True)',
+        "'True' -> 'False'",
+    ): "ctypes.get_last_error is never read",
+    (
+        "history.py",
+        "",
+        "_ACCESS: Final = 0x0100 | 0x0001 | 0x0800",
+        "'0x0100' -> '257'",
+    ): "257 is 0x0100 | 0x0001, and 0x0001 is in the mask already",
+    (
+        "history.py",
+        "",
+        "_ACCESS: Final = 0x0100 | 0x0001 | 0x0800",
+        "'0x0800' -> '2049'",
+    ): "2049 is 0x0800 | 0x0001, and 0x0001 is in the mask already",
+    (
+        "history.py",
+        "_hold",
+        "process = _KERNEL32.OpenProcess(_ACCESS, False, pid)",
+        "'False' -> 'True'",
+    ): "the handle is closed before Flipline starts another process",
+    (
+        "history.py",
+        "_end_job",
+        "_KERNEL32.TerminateJobObject(job, 1)",
+        "'1' -> '2'",
+    ): "the exit code of a Git that is ended is never read: the timeout is reported",
+    (
+        "history.py",
+        "_close_job",
+        "if job is not None:",
+        "'job is not None' -> 'not (job is not None)'",
+    ): "closing a job only frees a handle; nothing in it ends, so no answer changes",
+    (
+        "history.py",
+        "_close_job",
+        "if job is not None:",
+        "'is not' -> 'is'",
+    ): "closing a job only frees a handle; nothing in it ends, so no answer changes",
 }
 
 
