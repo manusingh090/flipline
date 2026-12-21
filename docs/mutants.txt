@@ -5,7 +5,7 @@
 # caught: a test failed. loops: a test ran over a minute.
 # MISSED: every test it ran passed.
 # same: gives the same answers as the real code (reason in brackets).
-# 1389 of 1639 mutants caught, 2 give the same answers, 248 missed.
+# 1400 of 1656 mutants caught, 2 give the same answers, 254 missed.
 caught  __main__.py:13  '130' -> '131'  in  main: return 130  # errors.EXIT_INTERRUPTED, which may not be imported yet
 caught  blame.py:31  '2000' -> '2001'  in  module: MAX_COMMITS: Final = 2000
 caught  blame.py:75  '!=' -> '=='  in  Blame.flips: newer.outcome != older.outcome
@@ -539,102 +539,119 @@ caught  evaluate.py:271  'and' -> 'or'  in  _Literals.of: if isinstance(node, as
 caught  evaluate.py:273  'self.size > MAX_RESULT_SIZE' -> 'not (self.size > MAX_RESULT_SIZE)'  in  _Literals.of: if self.size > MAX_RESULT_SIZE:
 MISSED  evaluate.py:273  '>' -> '>='  in  _Literals.of: if self.size > MAX_RESULT_SIZE:
 caught  evaluate.py:286  'is_huge(op, left, right)' -> 'not (is_huge(op, left, right))'  in  _binary: if is_huge(op, left, right):
-caught  history.py:60  'False' -> 'True'  in  Change: old_blob: str | None = field(default=None, compare=False)
-caught  history.py:61  'False' -> 'True'  in  Change: new_blob: str | None = field(default=None, compare=False)
-caught  history.py:67  'text is None' -> 'not (text is None)'  in  timeout_seconds: if text is None:
-caught  history.py:67  'is' -> 'is not'  in  timeout_seconds: if text is None:
-caught  history.py:73  'not ' -> ''  in  timeout_seconds: if not (math.isfinite(seconds) and seconds > 0):
-caught  history.py:73  'not (math.isfinite(seconds) and seconds > 0)' -> 'not (not (math.isfinite(seconds) and seconds > 0))'  in  timeout_seconds: if not (math.isfinite(seconds) and seconds > 0):
-caught  history.py:73  'and' -> 'or'  in  timeout_seconds: if not (math.isfinite(seconds) and seconds > 0):
-caught  history.py:73  '>' -> '>='  in  timeout_seconds: if not (math.isfinite(seconds) and seconds > 0):
-caught  history.py:73  '0' -> '1'  in  timeout_seconds: if not (math.isfinite(seconds) and seconds > 0):
-caught  history.py:84  'os.name == "nt"' -> 'not (os.name == "nt")'  in  git_program: name = "git.exe" if os.name == "nt" else "git"
-caught  history.py:84  '==' -> '!='  in  git_program: name = "git.exe" if os.name == "nt" else "git"
-MISSED  history.py:88  'and' -> 'or'  in  git_program: usable = os.path.isfile(program) and os.access(program, os.X_OK)
-caught  history.py:89  'os.path.isabs(folder) and usable' -> 'not (os.path.isabs(folder) and usable)'  in  git_program: if os.path.isabs(folder) and usable:
-caught  history.py:89  'and' -> 'or'  in  git_program: if os.path.isabs(folder) and usable:
-caught  history.py:103  'top is None and self._try("rev-parse", "--git-dir") is None' -> 'not (top is None and self._try("rev-parse", "--git-dir") is None)'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
-caught  history.py:103  'is' -> 'is not'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
-MISSED  history.py:103  'and' -> 'or'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
-caught  history.py:103  'is' -> 'is not'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
-caught  history.py:105  'top' -> 'not (top)'  in  Repository.__init__: if top:
-caught  history.py:111  'done.returncode != 0' -> 'not (done.returncode != 0)'  in  Repository.run: if done.returncode != 0:
-caught  history.py:111  '!=' -> '=='  in  Repository.run: if done.returncode != 0:
-caught  history.py:111  '0' -> '1'  in  Repository.run: if done.returncode != 0:
-MISSED  history.py:113  '1' -> '2'  in  Repository.run: detail = message[-1] if message else f"exit {done.returncode}"
-MISSED  history.py:113  'message' -> 'not (message)'  in  Repository.run: detail = message[-1] if message else f"exit {done.returncode}"
-caught  history.py:120  'done.returncode != 0' -> 'not (done.returncode != 0)'  in  Repository.prefix: if done.returncode != 0:
-caught  history.py:120  '!=' -> '=='  in  Repository.prefix: if done.returncode != 0:
-caught  history.py:120  '0' -> '1'  in  Repository.prefix: if done.returncode != 0:
-caught  history.py:126  'done.returncode == 0' -> 'not (done.returncode == 0)'  in  Repository._try: return done.stdout if done.returncode == 0 else None
-caught  history.py:126  '==' -> '!='  in  Repository._try: return done.stdout if done.returncode == 0 else None
-caught  history.py:126  '0' -> '1'  in  Repository._try: return done.stdout if done.returncode == 0 else None
-caught  history.py:131  'or' -> 'and'  in  Repository._call: command = [self.program, "-C", folder or self.path, *_SETTINGS, *args]
-caught  history.py:132  'not in' -> 'in'  in  Repository._call: env = {k: v for k, v in os.environ.items() if k not in _OTHER_REPOSITORY}
-caught  history.py:155  '==' -> '!='  in  Repository.is_shallow: return self.run("rev-parse", "--is-shallow-repository").strip() == b"true"
-caught  history.py:161  '+' -> '-'  in  Repository.commit: target = revision + "^{commit}"
-caught  history.py:165  'or' -> 'and'  in  Repository.commit: full = (found or b"").decode().strip()
-caught  history.py:167  'not ' -> ''  in  Repository.commit: if not _HASH.fullmatch(full):
-caught  history.py:167  'not _HASH.fullmatch(full)' -> 'not (not _HASH.fullmatch(full))'  in  Repository.commit: if not _HASH.fullmatch(full):
-loops   history.py:174  '1' -> '2'  in  Repository.first_parent: header = self.run("cat-file", "commit", commit.full).split(b"\n\n", 1)[0]
-caught  history.py:174  '0' -> '1'  in  Repository.first_parent: header = self.run("cat-file", "commit", commit.full).split(b"\n\n", 1)[0]
-caught  history.py:176  '1' -> '2'  in  Repository.first_parent: line.split()[1].decode()
-caught  history.py:180  'not ' -> ''  in  Repository.first_parent: if not parents:
-caught  history.py:180  'not parents' -> 'not (not parents)'  in  Repository.first_parent: if not parents:
-caught  history.py:182  'self._try("cat-file", "-e", parents[0] + "^{commit}") is None' -> 'not (self._try("cat-file", "-e", parents[0] + "^{commit}") is None)'  in  Repository.first_parent: if self._try("cat-file", "-e", parents[0] + "^{commit}") is None:
-caught  history.py:182  '0' -> '1'  in  Repository.first_parent: if self._try("cat-file", "-e", parents[0] + "^{commit}") is None:
-caught  history.py:182  '+' -> '-'  in  Repository.first_parent: if self._try("cat-file", "-e", parents[0] + "^{commit}") is None:
-caught  history.py:182  'is' -> 'is not'  in  Repository.first_parent: if self._try("cat-file", "-e", parents[0] + "^{commit}") is None:
-caught  history.py:187  '0' -> '1'  in  Repository.first_parent: return self.commit(parents[0])
-caught  history.py:201  'not ' -> ''  in  Repository.changed_files: if not line:
-caught  history.py:201  'not line' -> 'not (not line)'  in  Repository.changed_files: if not line:
-MISSED  history.py:202  'break' -> 'continue'  in  Repository.changed_files: break
-MISSED  history.py:203  '1' -> '2'  in  Repository.changed_files: old_mode, new_mode, old_blob, new_blob, status = line[1:].split(" ")
-caught  history.py:205  'status[0] in "RC"' -> 'not (status[0] in "RC")'  in  Repository.changed_files: if status[0] in "RC":
-caught  history.py:205  '0' -> '1'  in  Repository.changed_files: if status[0] in "RC":
-caught  history.py:205  'in' -> 'not in'  in  Repository.changed_files: if status[0] in "RC":
-caught  history.py:209  'before or after' -> 'not (before or after)'  in  Repository.changed_files: if before or after:
-caught  history.py:209  'or' -> 'and'  in  Repository.changed_files: if before or after:
-caught  history.py:212  'before' -> 'not (before)'  in  Repository.changed_files: old_path if before else None,
-caught  history.py:213  'after' -> 'not (after)'  in  Repository.changed_files: new_path if after else None,
-caught  history.py:214  'before' -> 'not (before)'  in  Repository.changed_files: old_blob if before else None,
-caught  history.py:215  'after' -> 'not (after)'  in  Repository.changed_files: new_blob if after else None,
-caught  history.py:223  'found' -> 'not (found)'  in  Repository.blob: return found.decode().strip() if found else None
-caught  history.py:227  '==' -> '!='  in  Repository.is_folder: return self.run("cat-file", "-t", name).strip() == b"tree"
-caught  history.py:243  '2' -> '3'  in  Repository.file_history: short = dict(zip(names[::2], names[1::2], strict=True))
-caught  history.py:243  '1' -> '2'  in  Repository.file_history: short = dict(zip(names[::2], names[1::2], strict=True))
-caught  history.py:243  '2' -> '3'  in  Repository.file_history: short = dict(zip(names[::2], names[1::2], strict=True))
-caught  history.py:253  'not ' -> ''  in  Repository.file_history: if not entry:
-caught  history.py:253  'not entry' -> 'not (not entry)'  in  Repository.file_history: if not entry:
-MISSED  history.py:254  'continue' -> 'break'  in  Repository.file_history: continue
-caught  history.py:255  'not ' -> ''  in  Repository.file_history: if not entry.startswith(":"):
-caught  history.py:255  'not entry.startswith(":")' -> 'not (not entry.startswith(":"))'  in  Repository.file_history: if not entry.startswith(":"):
-caught  history.py:256  'commit is not None' -> 'not (commit is not None)'  in  Repository.file_history: if commit is not None:
-caught  history.py:256  'is not' -> 'is'  in  Repository.file_history: if commit is not None:
-caught  history.py:260  'continue' -> 'break'  in  Repository.file_history: continue
-caught  history.py:261  'is not' -> 'is'  in  Repository.file_history: assert commit is not None
-caught  history.py:262  '1' -> '2'  in  Repository.file_history: status = entry.split()[-1]
-caught  history.py:263  '3' -> '4'  in  Repository.file_history: blob = entry.split()[3]
-caught  history.py:265  'status[0] in "RC"' -> 'not (status[0] in "RC")'  in  Repository.file_history: if status[0] in "RC":
-caught  history.py:265  '0' -> '1'  in  Repository.file_history: if status[0] in "RC":
-caught  history.py:265  'in' -> 'not in'  in  Repository.file_history: if status[0] in "RC":
-caught  history.py:268  '0' -> '1'  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
-caught  history.py:268  '==' -> '!='  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
-MISSED  history.py:268  'or' -> 'and'  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
-MISSED  history.py:268  '<=' -> '<'  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
-caught  history.py:269  'gone' -> 'not (gone)'  in  Repository.file_history: versions.append(Version(commit, changed, None if gone else blob))
-caught  history.py:271  'commit is not None' -> 'not (commit is not None)'  in  Repository.file_history: if commit is not None:
-caught  history.py:271  'is not' -> 'is'  in  Repository.file_history: if commit is not None:
-MISSED  history.py:277  'newer' -> 'not (newer)'  in  Repository._unlisted: if newer:
-MISSED  history.py:278  '1' -> '2'  in  Repository._unlisted: path = newer[-1].path
-MISSED  history.py:288  'os.name == "nt"' -> 'not (os.name == "nt")'  in  _stop: if os.name == "nt":
-MISSED  history.py:288  '==' -> '!='  in  _stop: if os.name == "nt":
-MISSED  history.py:299  'True' -> 'False'  in  _stop: capture_output=True,
-MISSED  history.py:300  'False' -> 'True'  in  _stop: check=False,
-caught  history.py:308  '!=' -> '=='  in  _is_file: return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
-caught  history.py:308  'and' -> 'or'  in  _is_file: return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
-caught  history.py:308  'not ' -> ''  in  _is_file: return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
-caught  history.py:308  '<=' -> '<'  in  _is_file: return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
+caught  history.py:61  'False' -> 'True'  in  Change: old_blob: str | None = field(default=None, compare=False)
+caught  history.py:62  'False' -> 'True'  in  Change: new_blob: str | None = field(default=None, compare=False)
+caught  history.py:68  'text is None' -> 'not (text is None)'  in  timeout_seconds: if text is None:
+caught  history.py:68  'is' -> 'is not'  in  timeout_seconds: if text is None:
+caught  history.py:74  'not ' -> ''  in  timeout_seconds: if not (math.isfinite(seconds) and seconds > 0):
+caught  history.py:74  'not (math.isfinite(seconds) and seconds > 0)' -> 'not (not (math.isfinite(seconds) and seconds > 0))'  in  timeout_seconds: if not (math.isfinite(seconds) and seconds > 0):
+caught  history.py:74  'and' -> 'or'  in  timeout_seconds: if not (math.isfinite(seconds) and seconds > 0):
+caught  history.py:74  '>' -> '>='  in  timeout_seconds: if not (math.isfinite(seconds) and seconds > 0):
+caught  history.py:74  '0' -> '1'  in  timeout_seconds: if not (math.isfinite(seconds) and seconds > 0):
+caught  history.py:85  'os.name == "nt"' -> 'not (os.name == "nt")'  in  git_program: name = "git.exe" if os.name == "nt" else "git"
+caught  history.py:85  '==' -> '!='  in  git_program: name = "git.exe" if os.name == "nt" else "git"
+MISSED  history.py:89  'and' -> 'or'  in  git_program: usable = os.path.isfile(program) and os.access(program, os.X_OK)
+caught  history.py:90  'os.path.isabs(folder) and usable' -> 'not (os.path.isabs(folder) and usable)'  in  git_program: if os.path.isabs(folder) and usable:
+caught  history.py:90  'and' -> 'or'  in  git_program: if os.path.isabs(folder) and usable:
+caught  history.py:104  'top is None and self._try("rev-parse", "--git-dir") is None' -> 'not (top is None and self._try("rev-parse", "--git-dir") is None)'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
+caught  history.py:104  'is' -> 'is not'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
+MISSED  history.py:104  'and' -> 'or'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
+caught  history.py:104  'is' -> 'is not'  in  Repository.__init__: if top is None and self._try("rev-parse", "--git-dir") is None:
+caught  history.py:106  'top' -> 'not (top)'  in  Repository.__init__: if top:
+caught  history.py:112  'done.returncode != 0' -> 'not (done.returncode != 0)'  in  Repository.run: if done.returncode != 0:
+caught  history.py:112  '!=' -> '=='  in  Repository.run: if done.returncode != 0:
+caught  history.py:112  '0' -> '1'  in  Repository.run: if done.returncode != 0:
+MISSED  history.py:114  '1' -> '2'  in  Repository.run: detail = message[-1] if message else f"exit {done.returncode}"
+MISSED  history.py:114  'message' -> 'not (message)'  in  Repository.run: detail = message[-1] if message else f"exit {done.returncode}"
+caught  history.py:121  'done.returncode != 0' -> 'not (done.returncode != 0)'  in  Repository.prefix: if done.returncode != 0:
+caught  history.py:121  '!=' -> '=='  in  Repository.prefix: if done.returncode != 0:
+caught  history.py:121  '0' -> '1'  in  Repository.prefix: if done.returncode != 0:
+caught  history.py:127  'done.returncode == 0' -> 'not (done.returncode == 0)'  in  Repository._try: return done.stdout if done.returncode == 0 else None
+caught  history.py:127  '==' -> '!='  in  Repository._try: return done.stdout if done.returncode == 0 else None
+caught  history.py:127  '0' -> '1'  in  Repository._try: return done.stdout if done.returncode == 0 else None
+caught  history.py:132  'or' -> 'and'  in  Repository._call: command = [self.program, "-C", folder or self.path, *_SETTINGS, *args]
+MISSED  history.py:133  'not in' -> 'in'  in  Repository._call: env = {k: v for k, v in os.environ.items() if k not in _OTHER_REPOSITORY}
+caught  history.py:164  '==' -> '!='  in  Repository.is_shallow: return self.run("rev-parse", "--is-shallow-repository").strip() == b"true"
+caught  history.py:170  '+' -> '-'  in  Repository.commit: target = revision + "^{commit}"
+caught  history.py:174  'or' -> 'and'  in  Repository.commit: full = (found or b"").decode().strip()
+caught  history.py:176  'not ' -> ''  in  Repository.commit: if not _HASH.fullmatch(full):
+caught  history.py:176  'not _HASH.fullmatch(full)' -> 'not (not _HASH.fullmatch(full))'  in  Repository.commit: if not _HASH.fullmatch(full):
+MISSED  history.py:183  '1' -> '2'  in  Repository.first_parent: header = self.run("cat-file", "commit", commit.full).split(b"\n\n", 1)[0]
+caught  history.py:183  '0' -> '1'  in  Repository.first_parent: header = self.run("cat-file", "commit", commit.full).split(b"\n\n", 1)[0]
+caught  history.py:185  '1' -> '2'  in  Repository.first_parent: line.split()[1].decode()
+caught  history.py:189  'not ' -> ''  in  Repository.first_parent: if not parents:
+caught  history.py:189  'not parents' -> 'not (not parents)'  in  Repository.first_parent: if not parents:
+caught  history.py:191  'self._try("cat-file", "-e", parents[0] + "^{commit}") is None' -> 'not (self._try("cat-file", "-e", parents[0] + "^{commit}") is None)'  in  Repository.first_parent: if self._try("cat-file", "-e", parents[0] + "^{commit}") is None:
+caught  history.py:191  '0' -> '1'  in  Repository.first_parent: if self._try("cat-file", "-e", parents[0] + "^{commit}") is None:
+caught  history.py:191  '+' -> '-'  in  Repository.first_parent: if self._try("cat-file", "-e", parents[0] + "^{commit}") is None:
+caught  history.py:191  'is' -> 'is not'  in  Repository.first_parent: if self._try("cat-file", "-e", parents[0] + "^{commit}") is None:
+caught  history.py:196  '0' -> '1'  in  Repository.first_parent: return self.commit(parents[0])
+caught  history.py:210  'not ' -> ''  in  Repository.changed_files: if not line:
+caught  history.py:210  'not line' -> 'not (not line)'  in  Repository.changed_files: if not line:
+MISSED  history.py:211  'break' -> 'continue'  in  Repository.changed_files: break
+MISSED  history.py:212  '1' -> '2'  in  Repository.changed_files: old_mode, new_mode, old_blob, new_blob, status = line[1:].split(" ")
+caught  history.py:214  'status[0] in "RC"' -> 'not (status[0] in "RC")'  in  Repository.changed_files: if status[0] in "RC":
+caught  history.py:214  '0' -> '1'  in  Repository.changed_files: if status[0] in "RC":
+caught  history.py:214  'in' -> 'not in'  in  Repository.changed_files: if status[0] in "RC":
+caught  history.py:218  'before or after' -> 'not (before or after)'  in  Repository.changed_files: if before or after:
+caught  history.py:218  'or' -> 'and'  in  Repository.changed_files: if before or after:
+caught  history.py:221  'before' -> 'not (before)'  in  Repository.changed_files: old_path if before else None,
+caught  history.py:222  'after' -> 'not (after)'  in  Repository.changed_files: new_path if after else None,
+caught  history.py:223  'before' -> 'not (before)'  in  Repository.changed_files: old_blob if before else None,
+caught  history.py:224  'after' -> 'not (after)'  in  Repository.changed_files: new_blob if after else None,
+caught  history.py:232  'found' -> 'not (found)'  in  Repository.blob: return found.decode().strip() if found else None
+caught  history.py:236  '==' -> '!='  in  Repository.is_folder: return self.run("cat-file", "-t", name).strip() == b"tree"
+caught  history.py:252  '2' -> '3'  in  Repository.file_history: short = dict(zip(names[::2], names[1::2], strict=True))
+caught  history.py:252  '1' -> '2'  in  Repository.file_history: short = dict(zip(names[::2], names[1::2], strict=True))
+caught  history.py:252  '2' -> '3'  in  Repository.file_history: short = dict(zip(names[::2], names[1::2], strict=True))
+caught  history.py:262  'not ' -> ''  in  Repository.file_history: if not entry:
+caught  history.py:262  'not entry' -> 'not (not entry)'  in  Repository.file_history: if not entry:
+MISSED  history.py:263  'continue' -> 'break'  in  Repository.file_history: continue
+caught  history.py:264  'not ' -> ''  in  Repository.file_history: if not entry.startswith(":"):
+caught  history.py:264  'not entry.startswith(":")' -> 'not (not entry.startswith(":"))'  in  Repository.file_history: if not entry.startswith(":"):
+caught  history.py:265  'commit is not None' -> 'not (commit is not None)'  in  Repository.file_history: if commit is not None:
+caught  history.py:265  'is not' -> 'is'  in  Repository.file_history: if commit is not None:
+caught  history.py:269  'continue' -> 'break'  in  Repository.file_history: continue
+caught  history.py:270  'is not' -> 'is'  in  Repository.file_history: assert commit is not None
+caught  history.py:271  '1' -> '2'  in  Repository.file_history: status = entry.split()[-1]
+caught  history.py:272  '3' -> '4'  in  Repository.file_history: blob = entry.split()[3]
+caught  history.py:274  'status[0] in "RC"' -> 'not (status[0] in "RC")'  in  Repository.file_history: if status[0] in "RC":
+caught  history.py:274  '0' -> '1'  in  Repository.file_history: if status[0] in "RC":
+caught  history.py:274  'in' -> 'not in'  in  Repository.file_history: if status[0] in "RC":
+caught  history.py:277  '0' -> '1'  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
+caught  history.py:277  '==' -> '!='  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
+MISSED  history.py:277  'or' -> 'and'  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
+MISSED  history.py:277  '<=' -> '<'  in  Repository.file_history: gone = status[0] == "D" or set(blob) <= _NO_BLOB
+caught  history.py:278  'gone' -> 'not (gone)'  in  Repository.file_history: versions.append(Version(commit, changed, None if gone else blob))
+caught  history.py:280  'commit is not None' -> 'not (commit is not None)'  in  Repository.file_history: if commit is not None:
+caught  history.py:280  'is not' -> 'is'  in  Repository.file_history: if commit is not None:
+MISSED  history.py:286  'newer' -> 'not (newer)'  in  Repository._unlisted: if newer:
+MISSED  history.py:287  '1' -> '2'  in  Repository._unlisted: path = newer[-1].path
+caught  history.py:297  'job is not None' -> 'not (job is not None)'  in  _stop: if job is not None:
+caught  history.py:297  'is not' -> 'is'  in  _stop: if job is not None:
+caught  history.py:303  'sys.platform == "win32"' -> 'not (sys.platform == "win32")'  in  module: if sys.platform == "win32":
+caught  history.py:303  '==' -> '!='  in  module: if sys.platform == "win32":
+MISSED  history.py:310  'True' -> 'False'  in  module: _KERNEL32: Final = ctypes.WinDLL("kernel32", use_last_error=True)
+caught  history.py:322  '0x00000004' -> '5'  in  module: _START_FLAGS: Final = 0x00000004
+MISSED  history.py:324  '0x0100' -> '257'  in  module: _ACCESS: Final = 0x0100 | 0x0001 | 0x0800
+caught  history.py:324  '0x0001' -> '2'  in  module: _ACCESS: Final = 0x0100 | 0x0001 | 0x0800
+MISSED  history.py:324  '0x0800' -> '2049'  in  module: _ACCESS: Final = 0x0100 | 0x0001 | 0x0800
+MISSED  history.py:331  'False' -> 'True'  in  _hold: process = _KERNEL32.OpenProcess(_ACCESS, False, pid)
+caught  history.py:332  'not ' -> ''  in  _hold: if not process:
+caught  history.py:332  'not process' -> 'not (not process)'  in  _hold: if not process:
+caught  history.py:335  'and' -> 'or'  in  _hold: held = bool(job) and bool(_KERNEL32.AssignProcessToJobObject(job, process))
+caught  history.py:338  'job and not held' -> 'not (job and not held)'  in  _hold: if job and not held:
+caught  history.py:338  'and' -> 'or'  in  _hold: if job and not held:
+caught  history.py:338  'not ' -> ''  in  _hold: if job and not held:
+caught  history.py:340  'held' -> 'not (held)'  in  _hold: return int(job) if held else None
+MISSED  history.py:343  '1' -> '2'  in  _end_job: _KERNEL32.TerminateJobObject(job, 1)
+MISSED  history.py:348  'job is not None' -> 'not (job is not None)'  in  _close_job: if job is not None:
+MISSED  history.py:348  'is not' -> 'is'  in  _close_job: if job is not None:
+MISSED  history.py:353  '0' -> '1'  in  module: _START_FLAGS: Final = 0
+caught  history.py:367  '!=' -> '=='  in  _is_file: return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
+caught  history.py:367  'and' -> 'or'  in  _is_file: return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
+caught  history.py:367  'not ' -> ''  in  _is_file: return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
+caught  history.py:367  '<=' -> '<'  in  _is_file: return mode != _SUBMODULE and not set(blob) <= _NO_BLOB
 caught  limits.py:12  '10_000' -> '10001'  in  module: MAX_LENGTH: Final = 10_000
 caught  limits.py:13  '200' -> '201'  in  module: MAX_DEPTH: Final = 200
 caught  limits.py:15  '4_300' -> '4301'  in  module: MAX_DIGITS: Final = 4_300
